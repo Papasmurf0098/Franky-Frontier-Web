@@ -7,7 +7,7 @@ import re
 import shutil
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
+from typing import Dict, List, Optional
 
 from .store import Store
 from .timeutil import iso, now_utc
@@ -17,7 +17,14 @@ MAX_REPORTS = 60
 REPOSITORY = re.compile(r"^[\w.-]+/[\w.-]+$")
 
 
-def build_site(store: Store, site_source: Path, out_dir: Path, repository: str = "", now: Optional[datetime] = None) -> Path:
+def build_site(
+    store: Store,
+    site_source: Path,
+    out_dir: Path,
+    repository: str = "",
+    now: Optional[datetime] = None,
+    sources: Optional[List[Dict]] = None,
+) -> Path:
     out_dir = Path(out_dir)
     if out_dir.exists():
         shutil.rmtree(str(out_dir))
@@ -34,6 +41,16 @@ def build_site(store: Store, site_source: Path, out_dir: Path, repository: str =
         published.add("reports/%s" % report.name)
 
     data = store.dashboard_data()
+    if sources is not None:
+        # History retains retired feeds. Only report health for the current scan configuration.
+        states = {row["url"]: row for row in data["sources"]}
+        active = []
+        for source in sources:
+            if source.get("enabled", True):
+                url = source["url"]
+                row = states.get(url, {"url": url, "status": "", "last_checked": "", "detail": ""})
+                active.append(dict(row, name=source["name"]))
+        data["sources"] = sorted(active, key=lambda row: row["name"])
     for summary in data["summaries"]:
         if summary["link_to_report"] not in published:
             summary["link_to_report"] = ""

@@ -21,14 +21,15 @@ The site appears at `https://<your-username>.github.io/<repo-name>/`, and it upd
 
 ## What's on the page
 
-The site has four pages. The home page moves, and the others stand still.
+- **Home** pairs the five highest-ranked findings with a rolling **Just in** timeline. Select a priority badge to see what you could do at home and how the scanner scored the story. Use the dots or arrows to choose a story.
+- **Headline activity** shows the last 24 hours or the last 7 or 30 calendar days. Choose a bar to open those headlines on the Wire. The desk counts alongside it open the same period filtered to one desk.
+- **Wire** groups headlines by desk, newest first. Combine the search box with date, desk and source filters. **Show more** works during a search too.
+- **Radar** shows findings in batches of 24, with filters for priority, device, scan and repeat coverage. Select any score for a breakdown. The scan memo, watchlist and tools are also here.
+- **Sources** lists enabled feeds with problems first. **Needs attention** isolates failures, paused feeds and unchecked sources. Select a headline count to read that source on the Wire.
 
-- **Home:** a tape of the latest headlines across the top, a spotlight that turns through the top five radar stories, and **Just in** rolling beside it. Below are the numbers, a chart of headlines by the hour, the radar in large type, a tile for each desk that turns through its newest headlines, a tape of how many headlines each source filed, three rolling boards, and a tape of releases. A clock counts down to the next scan.
-- **Wire:** the six desks (Labs, Industry, Research, Builders, Community and Releases), newest first, with a button to show more.
-- **Radar:** the headlines scored for something you can use at home, with filters, plus the scan memo, watchlist and tools.
-- **Sources:** whether each source was read, with failures first.
+Press `/` to focus search. Search covers the Wire and Radar. Use **Pause motion** to stop all movement, or pause each tape, board and slideshow separately. The site respects the system's reduced motion setting.
 
-Every moving part has its own pause button, and **Pause motion** in the top bar stops everything, the background included. The search box searches every headline and the radar at once.
+Charts cover the headlines available on the Wire, up to 150 per desk. The hourly chart excludes items without an exact publication time. Daily charts use local dates and count undated items when first seen. Desk totals include those items too.
 
 An open page checks for new data every 5 minutes, and whenever you come back to its tab.
 

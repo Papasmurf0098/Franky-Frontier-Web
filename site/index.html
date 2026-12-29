@@ -4,32 +4,33 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark" />
-  <meta name="theme-color" content="#050709" />
+  <meta name="theme-color" content="#070b10" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'" />
-  <title>Franky Frontier</title>
+  <title>Franky Frontier | AI news and opportunity radar</title>
+  <meta name="description" content="Follow AI headlines, research and releases across six news desks. Explore the radar for tools and ideas you can use at home." />
   <style>
     :root {
       color-scheme: dark;
 
       /* Obsidian with one accent. Amber and coral are only for warnings and failures. */
-      --obsidian-950: #050709;
+      --obsidian-950: #070b10;
       --obsidian-900: #0a0e11;
       --obsidian-800: #10161a;
       --obsidian-700: #18222a;
-      --turquoise-400: #35e2d0;
-      --turquoise-200: #a6f5ec;
+      --turquoise-400: #40ead4;
+      --turquoise-200: #a5fff2;
       --ink-on-turquoise: #04211e;
 
       --text: #f2f6f7;
       --text-soft: #c3ced1;
-      --text-faint: #94a3a8;
+      --text-faint: #9baebd;
       --amber: #ffc978;
       --coral: #ff9aa8;
 
       /* Blur is costly, so only the top tape, top bar, spotlight, Just in and side panels use it. */
-      --glass: rgba(14, 20, 24, 0.55);
-      --glass-card: rgba(18, 26, 31, 0.5);
-      --glass-bar: rgba(5, 7, 9, 0.72);
+      --glass: rgba(15, 23, 32, 0.9);
+      --glass-card: rgba(19, 29, 40, 0.8);
+      --glass-bar: rgba(8, 13, 20, 0.94);
       --glass-solid: #10161a;
       --line: rgba(255, 255, 255, 0.07);
       --line-soft: rgba(255, 255, 255, 0.045);
@@ -41,12 +42,14 @@
       --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
 
-      --radius-xl: 28px;
-      --radius-l: 22px;
+      --radius-xl: 18px;
+      --radius-l: 16px;
       --radius-m: 16px;
       --radius-s: 12px;
-      --ticker-h: 40px;
-      --bar-h: 56px;
+      --ticker-h: 42px;
+      --bar-h: 72px;
+      --gutter: clamp(24px, 4vw, 64px);
+      --split: minmax(0, 1.93fr) minmax(0, 1fr);
       --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 
       --z-bar: 20;
@@ -93,33 +96,15 @@
     }
     .skip-link:focus { top: 8px; }
 
-    /* The background image: a slab of obsidian. Fractured facets catch a little light, their
-       edges glint turquoise, and a fine grid fades out toward the bottom. It is drawn here, so
-       nothing is loaded from outside, and it sits on a fixed layer that costs nothing to scroll. */
+    /* Subtle light behind the dashboard. The detailed landscape is painted once in the spotlight. */
     .backdrop {
       position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden;
-      background:
-        radial-gradient(70vw 55vh at 8% -10%, rgba(53, 226, 208, 0.13), transparent 70%),
-        radial-gradient(60vw 60vh at 100% 105%, rgba(53, 226, 208, 0.07), transparent 70%),
-        linear-gradient(175deg, #0b1013 0%, #050709 50%, #070a0c 100%);
-    }
-    .backdrop::before {
-      content: ""; position: absolute; inset: 0;
-      background-image:
-        linear-gradient(rgba(255, 255, 255, 0.022) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
-      background-size: 64px 64px;
-      -webkit-mask-image: radial-gradient(120% 90% at 50% 0%, #000 25%, transparent 78%);
-      mask-image: radial-gradient(120% 90% at 50% 0%, #000 25%, transparent 78%);
-    }
-    .backdrop::after {
-      content: ""; position: absolute; inset: 0; background-size: cover; background-position: center;
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 1000' preserveAspectRatio='xMidYMid slice'%3E%3Cg fill='%23fff'%3E%3Cpath fill-opacity='.022' d='M0 0h560L300 400z'/%3E%3Cpath fill-opacity='.01' d='M560 0h420L720 330z'/%3E%3Cpath fill-opacity='.026' d='M980 0h620v260L1240 420z'/%3E%3Cpath fill-opacity='.008' d='M0 400h300l180 340L0 900z'/%3E%3Cpath fill-opacity='.018' d='M300 400l420-70 160 420-400-10z'/%3E%3Cpath fill-opacity='.008' d='M720 330l520 90-120 400-240-70z'/%3E%3Cpath fill-opacity='.016' d='M1240 420l360-160v500l-480 60z'/%3E%3Cpath fill-opacity='.012' d='M0 900l480-160 400 10-120 250H0z'/%3E%3Cpath fill-opacity='.02' d='M880 750l240 70 480-60v240H760z'/%3E%3C/g%3E%3Cg fill='none' stroke='%2335e2d0' stroke-width='1'%3E%3Cpath stroke-opacity='.1' d='M560 0 300 400l180 340M980 0 720 330l160 420'/%3E%3Cpath stroke-opacity='.06' d='M300 400l420-70 520 90 360-160M480 740l400 10 240 70 480-60'/%3E%3Cpath stroke-opacity='.05' d='M0 400h300M1240 420l-120 400M0 900l480-160M880 750l-120 250'/%3E%3C/g%3E%3Cg fill='%2335e2d0'%3E%3Ccircle cx='300' cy='400' r='2.2' fill-opacity='.5'/%3E%3Ccircle cx='720' cy='330' r='2.2' fill-opacity='.45'/%3E%3Ccircle cx='1240' cy='420' r='2.2' fill-opacity='.5'/%3E%3Ccircle cx='480' cy='740' r='1.8' fill-opacity='.35'/%3E%3Ccircle cx='880' cy='750' r='1.8' fill-opacity='.4'/%3E%3Ccircle cx='1120' cy='820' r='1.8' fill-opacity='.3'/%3E%3C/g%3E%3C/svg%3E");
+      background: radial-gradient(80% 70% at 55% 0%, #101e27, transparent), var(--obsidian-950);
     }
     /* One soft light that drifts slowly across the stone. Pause motion stops it. */
     .backdrop-glow {
       position: absolute; left: -20vw; top: 10vh; width: 80vw; height: 80vh;
-      background: radial-gradient(closest-side, rgba(53, 226, 208, 0.09), transparent);
+      background: radial-gradient(closest-side, rgba(53, 226, 208, 0.035), transparent);
       animation: drift 46s ease-in-out infinite alternate;
       will-change: transform;
     }
@@ -129,7 +114,7 @@
       background: var(--glass);
       -webkit-backdrop-filter: var(--glass-blur);
       backdrop-filter: var(--glass-blur);
-      box-shadow: var(--edge), 0 24px 60px rgba(0, 0, 0, 0.35);
+      box-shadow: var(--edge), 0 12px 32px rgba(0, 0, 0, 0.13);
     }
 
     /* A small light beside each tape's name. */
@@ -152,13 +137,18 @@
     .ticker::after { bottom: 0; }
     /* Only the top tape is sticky and blurred. The others scroll with the page. */
     .ticker.is-top {
-      position: sticky; top: 0; z-index: var(--z-ticker);
+      position: sticky; top: var(--bar-h); z-index: var(--z-ticker);
+      padding-inline: max(var(--gutter), (100% - 1536px) / 2 + var(--gutter));
       background: var(--glass-bar);
       -webkit-backdrop-filter: var(--glass-blur);
       backdrop-filter: var(--glass-blur);
     }
+    .ticker.is-top .ticker-label { padding: 0 16px 0 4px; box-shadow: inset -1px 0 0 var(--line); margin: 12px 0; }
+    .ticker.is-top .ticker-toggle { width: 32px; }
+    .ticker.is-top .ticker-source { font: 600 0.8rem/1 var(--sans); letter-spacing: 0; text-transform: none; }
+    .ticker.is-top .ticker-when { display: none; }
     .ticker.is-top::before { display: none; }
-    .ticker.is-top::after { background: linear-gradient(90deg, transparent, rgba(53, 226, 208, 0.35), transparent); }
+    .ticker.is-top::after { background: linear-gradient(90deg, transparent, var(--line), transparent); }
     .ticker-label {
       flex: none; display: flex; align-items: center; gap: 9px; padding: 0 4px 0 20px;
       font: 600 0.68rem/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--turquoise-400);
@@ -235,6 +225,21 @@
     .board-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; font: 500 0.68rem/1.3 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-faint); }
     .board-source { color: var(--turquoise-400); }
 
+    #tickerWire { grid-template-rows: auto minmax(0, 1fr) auto; contain: size; height: auto; min-height: 410px; padding: 0 22px; border-radius: var(--radius-xl); }
+    #tickerWire .ticker-track { animation-delay: 2s; }
+    #tickerWire .board-head { padding: 17px 0 10px; }
+    #tickerWire .ticker-label, .panel-heading { display: flex; align-items: center; gap: 10px; font: 600 1.16rem/1.25 var(--sans); color: var(--text); text-transform: none; letter-spacing: -0.025em; }
+    #tickerWire .ticker-label svg, .panel-heading svg { color: var(--turquoise-400); }
+    #tickerWire .ticker-toggle { height: 32px; width: 32px; border-radius: 50%; background: var(--line-soft); }
+    #tickerWire .ticker-viewport { mask-image: linear-gradient(transparent, black 12px, black calc(100% - 16px), transparent); }
+    #tickerWire .board-item { padding: 13px 2px 13px 20px; position: relative; gap: 6px; box-shadow: none; }
+    #tickerWire .board-item::before { content: ""; position: absolute; inset: 0 auto 0 4px; width: 1px; background: #284248; }
+    #tickerWire .board-item::after { content: ""; position: absolute; left: 1px; top: 17px; width: 7px; height: 7px; border-radius: 50%; background: var(--turquoise-400); box-shadow: 0 0 0 4px #101922; }
+    #tickerWire .board-meta { font: 500 0.75rem/1.3 var(--sans); letter-spacing: 0; text-transform: none; }
+    #tickerWire .board-source { font-weight: 600; }
+    #tickerWire h3 { font-weight: 500; font-size: 0.98rem; line-height: 1.34; }
+    .view-wire { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 14px 0; box-shadow: inset 0 1px 0 var(--line); font-size: .86rem; font-weight: 600; color: var(--turquoise-400); }
+    .view-wire:hover { color: var(--turquoise-200); }
     @media (hover: hover) {
       .ticker-viewport:hover .ticker-track { animation-play-state: paused; }
     }
@@ -248,30 +253,32 @@
 
     /* ---------- Top bar ---------- */
 
-    .wrap { width: min(100%, 1440px); margin: 0 auto; padding-left: 28px; padding-right: 28px; }
+    .wrap { width: min(100%, 1536px); margin: 0 auto; padding-inline: var(--gutter); }
 
     .topbar {
-      position: sticky; top: var(--ticker-h); z-index: var(--z-bar);
+      position: sticky; top: 0; z-index: var(--z-bar);
       background: var(--glass-bar);
       -webkit-backdrop-filter: var(--glass-blur);
       backdrop-filter: var(--glass-blur);
       box-shadow: inset 0 -1px 0 var(--line-soft);
     }
-    .topbar-inner { display: flex; align-items: center; gap: 10px 20px; min-height: var(--bar-h); }
+    .topbar-inner { display: flex; align-items: center; gap: 10px 16px; min-height: var(--bar-h); }
     .brand { flex: none; display: flex; align-items: center; gap: 11px; }
-    .brand-mark { flex: none; width: 26px; height: 26px; }
-    .brand h1 { font: 600 1.06rem/1 var(--sans); letter-spacing: -0.02em; white-space: nowrap; }
+    .brand-mark { flex: none; width: 38px; height: 38px; }
+    .brand h1 { font: 700 1.32rem/1 var(--sans); letter-spacing: -0.045em; white-space: nowrap; }
 
-    .nav-links { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+    .brand span { color: var(--turquoise-400); }
+    .nav-links { display: flex; align-items: center; margin-left: clamp(6px, 3vw, 48px); gap: 8px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
     .nav-links::-webkit-scrollbar { display: none; }
     .nav-link {
-      position: relative; flex: none; display: inline-flex; align-items: center; min-height: 36px; padding: 0 13px; border-radius: 999px;
-      font-size: 0.88rem; font-weight: 500; color: var(--text-faint); white-space: nowrap;
+      position: relative; flex: none; display: inline-flex; align-items: center; min-height: var(--bar-h); padding: 0 12px; gap: 8px;
+      font-size: 0.94rem; font-weight: 500; color: var(--text-soft); white-space: nowrap;
       transition: color 160ms var(--ease), background-color 160ms var(--ease);
     }
     .nav-link:hover { color: var(--text); }
-    .nav-link[aria-current="page"] { color: var(--text); background: rgba(255, 255, 255, 0.06); }
-    .nav-link[aria-current="page"]::after { content: ""; position: absolute; left: 50%; bottom: 3px; width: 14px; height: 2px; margin-left: -7px; border-radius: 2px; background: var(--turquoise-400); }
+    .nav-link[aria-current="page"] { color: var(--turquoise-400); }
+    .nav-link[aria-current="page"]::after { content: ""; position: absolute; inset: auto 6px 0; height: 2px; background: var(--turquoise-400); }
+    .nav-link:focus-visible { outline-offset: -3px; }
 
     .search { position: relative; flex: 0 1 250px; min-width: 150px; display: block; }
     .search svg { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: var(--text-faint); pointer-events: none; }
@@ -280,7 +287,9 @@
       background: rgba(255, 255, 255, 0.05); box-shadow: inset 0 0 0 1px var(--line); color: var(--text);
       transition: box-shadow 160ms var(--ease), background-color 160ms var(--ease);
     }
-    .search input { padding: 0 14px 0 36px; }
+    .search input { padding: 0 12px 0 38px; font-size: 0.88rem; border-radius: 10px; }
+    .search kbd { position: absolute; top: 50%; right: 11px; transform: translateY(-50%); color: var(--text-faint); padding: 0 6px; box-shadow: var(--edge); border-radius: 5px; font: 0.78rem/20px var(--mono); }
+    .search:focus-within kbd, .search input:not(:placeholder-shown) + kbd { display: none; }
     .search input::placeholder { color: var(--text-faint); opacity: 1; }
     .search input:hover, .field select:hover { background: rgba(255, 255, 255, 0.08); }
     .search input:focus-visible, .field select:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--turquoise-400), 0 0 0 4px rgba(53, 226, 208, 0.14); }
@@ -292,6 +301,8 @@
       font-weight: 500; font-size: 0.86rem; color: var(--text-soft); white-space: nowrap;
       transition: background-color 160ms var(--ease), color 160ms var(--ease);
     }
+    .pause-all { border-radius: 10px; }
+    .pause-all svg { color: var(--turquoise-400); }
     .btn:hover { background: rgba(255, 255, 255, 0.1); color: var(--text); }
     .btn[aria-pressed="true"] { color: var(--amber); box-shadow: inset 0 0 0 1px rgba(255, 201, 120, 0.5); }
     .btn .icon-play { display: none; }
@@ -311,6 +322,7 @@
     /* ---------- Pages ---------- */
 
     .page { display: grid; gap: 44px; padding-top: 28px; padding-bottom: 40px; }
+    .page[data-page="home"] { padding-top: 0; gap: 24px; }
     .page > *, .section > * { min-width: 0; }
     .section { display: grid; gap: 20px; }
 
@@ -322,7 +334,9 @@
     .kicker { display: flex; align-items: center; gap: 9px; font: 600 0.68rem/1.2 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--turquoise-400); }
 
     /* The line under the top bar on the home page: the date, a clock, and the scan times. */
-    .statusline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 22px; font-size: 0.84rem; color: var(--text-faint); }
+    .statusline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 16px; padding-block: 20px; margin-bottom: -24px; font-size: 0.81rem; color: var(--text-faint); }
+    .statusline svg { display: inline-block; vertical-align: -3px; margin-right: 7px; }
+    .statusline .mono { color: var(--turquoise-400); }
     .statusline strong { font-weight: 500; color: var(--text); }
     .statusline .clock { font: 500 0.84rem/1.5 var(--mono); font-variant-numeric: tabular-nums; color: var(--turquoise-200); }
     .statusline .push { margin-left: auto; }
@@ -330,30 +344,54 @@
 
     /* ---------- Home: spotlight and Just in ---------- */
 
-    .hero { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 20px; }
-
+    .hero, .insights { display: grid; grid-template-columns: var(--split); gap: 20px; }
+    .hero > :first-child:has(+ [hidden]), .hero > [hidden] + * { grid-column: 1 / -1; }
+    .hero:has(> [hidden] + [hidden]) { display: none; }
     .spot {
-      position: relative; display: flex; flex-direction: column; min-height: 440px;
-      padding: 36px 36px 18px; border-radius: var(--radius-xl); overflow: hidden;
+      position: relative; isolation: isolate; display: flex; flex-direction: column; min-height: 418px;
+      padding: clamp(26px, 2.6vw, 42px); border-radius: var(--radius-xl); overflow: hidden;
+      background: #09131d;
     }
+    #terrain { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -2; }
     .spot::before {
-      content: ""; position: absolute; inset: 0; pointer-events: none;
-      background: radial-gradient(90% 80% at 0% 0%, rgba(53, 226, 208, 0.16), transparent 60%);
+      content: ""; position: absolute; inset: 0; pointer-events: none; z-index: -1; box-shadow: var(--edge); border-radius: inherit;
+      background: linear-gradient(90deg, #0a141efc, #0a141ee8 29%, #0a141ecf 51%, transparent 76%),
+        linear-gradient(0deg, #060d16eb, transparent 26%);
     }
-    .spot-body { position: relative; flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 14px; }
-    .spot-body.is-in { animation: rise-in 520ms var(--ease) both; }
+    .spot-body { flex: 1; display: grid; }
+    .spot-slide { grid-area: 1 / 1; min-width: 0; display: flex; flex-direction: column; align-items: start; gap: 15px; }
+    .spot-slide[inert] { visibility: hidden; }
+    body:has(dialog[open]) { overflow: hidden; }
+    body:has(dialog[open]) .spot-progress span { animation-play-state: paused; }
+    .spot-body .kicker { flex-wrap: wrap; font: 700 0.73rem/1.3 var(--sans); letter-spacing: 0.13em; }
+    .spot-priority { white-space: nowrap; background: #103435; color: var(--turquoise-400); font-size: 0.72rem; line-height: 1.8; letter-spacing: 0; text-transform: none; padding: 0 9px; border-radius: 6px; margin-left: 4px; }
+    .spot .meta { max-width: 68%; color: var(--text-soft); }
+    .spot .meta-source { color: var(--text); font-weight: 600; }
+    .read-story { display: inline-flex; align-items: center; gap: 12px; padding: 11px 18px; font: 600 .9rem/1.4 var(--sans); background: var(--turquoise-400); color: var(--ink-on-turquoise); border-radius: 9px; }
+    .read-story:hover { background: var(--turquoise-200); }
+    .read-story svg { width: 17px; height: 17px; }
+    .spot-body.is-in { animation: rise-in 320ms var(--ease) both; }
     @keyframes rise-in { from { opacity: 0; transform: translate3d(0, 14px, 0); } }
-    .spot h2 { font: 600 clamp(1.9rem, 3.5vw, 3.3rem)/1.05 var(--sans); letter-spacing: -0.04em; text-wrap: balance; }
-    .spot-summary { font-size: 1.08rem; line-height: 1.5; color: var(--text-soft); max-width: 60ch; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-    .spot-bar { position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; margin-top: 22px; }
-    .spot-count { font: 500 0.74rem/1 var(--mono); color: var(--text-faint); font-variant-numeric: tabular-nums; margin-left: 6px; }
-    .spot-progress { flex: 1; height: 2px; margin-left: 10px; border-radius: 2px; background: var(--line); overflow: hidden; }
+    .spot h2 { margin-top: 5px; font: 700 clamp(2.05rem, 3.06vw, 3rem)/1.08 var(--sans); letter-spacing: -0.042em; text-wrap: balance; }
+    .spot h2, .spot-summary { width: 67%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; text-shadow: 0 1px 12px #08131e; }
+    .spot-summary { font-size: 1rem; line-height: 1.48; color: #cddae2; -webkit-line-clamp: 3; width: 61%; }
+    .spot-bar { display: flex; align-items: center; gap: 8px; margin-top: 26px; }
+    .spot-bar .icon-btn { box-shadow: var(--edge); background: #0c1823ba; color: var(--text); }
+    .spot-bar .icon-btn:hover { background: #1e3a42; }
+    .spot-count { margin-left: auto; display: flex; align-items: center; gap: 4px; margin-right: 12px; }
+    .spot-count button { display: grid; place-items: center; border: 0; background: none; padding: 0; width: 16px; height: 36px; }
+    .spot-count button::before { content: ""; width: 6px; height: 6px; border-radius: 5px; background: #abc0cf99; }
+    .spot-count button[aria-current] { width: 28px; }
+    .spot-count button[aria-current]::before { width: 24px; background: var(--turquoise-400); }
+    .spot-progress { position: absolute; bottom: 0; left: 0; right: 0; height: 2px; }
     .spot-progress span { display: block; height: 100%; background: var(--turquoise-400); transform-origin: left; transform: scaleX(0); }
     /* When this line fills, the next story comes up. Pausing the line pauses the rotation. */
     .spot.is-running .spot-progress span { animation: fill 9s linear forwards; }
     @keyframes fill { to { transform: scaleX(1); } }
     .spot:hover .spot-progress span, .spot:focus-within .spot-progress span, .spot.is-paused .spot-progress span { animation-play-state: paused; }
 
+    .spot .story-link::after { display: none; }
+    .spot .story-link:focus-visible { color: var(--turquoise-200); text-decoration: underline; }
     .story-link::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
     .story-link:focus-visible { outline: none; }
     .story-link:focus-visible::after { outline: 2px solid var(--turquoise-400); outline-offset: -2px; }
@@ -376,27 +414,38 @@
 
     /* ---------- Home: numbers and the activity chart ---------- */
 
-    .pulse { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 20px 44px; align-items: end; }
-    .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px 8px; }
+    .stats, .activity, .breakdown { background: linear-gradient(115deg, #111c27, #0e151f); box-shadow: var(--edge); border-radius: var(--radius-l); }
+    .stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); padding: 20px 0; }
     .stat {
-      display: grid; gap: 6px; padding: 4px 14px; text-align: left; border: 0; background: transparent;
-      box-shadow: inset 1px 0 0 var(--line);
-      transition: box-shadow 160ms var(--ease);
+      display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center; gap: 5px 14px;
+      padding: 0 4px; text-align: left; border: 0; background: transparent;
     }
-    .stat:hover { box-shadow: inset 2px 0 0 var(--turquoise-400); }
-    .stat-value { font: 300 clamp(1.9rem, 3vw, 2.7rem)/1 var(--sans); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; color: var(--text); }
-    .stat:hover .stat-value { color: var(--turquoise-200); }
-    .stat-label { font-size: 0.78rem; line-height: 1.3; color: var(--text-faint); }
-
-    .activity { display: grid; gap: 10px; }
-    .activity figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font-size: 0.78rem; color: var(--text-faint); }
-    .bars { display: flex; align-items: flex-end; gap: 4px; height: 96px; }
-    .bar { flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; }
+    .stat + .stat { box-shadow: inset 1px 0 0 var(--line); }
+    .stat svg { grid-row: span 2; color: var(--turquoise-400); }
+    .stat-value { font: 600 1.8rem/1 var(--sans); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+    .stat:hover .stat-value, .stat:hover .stat-label { color: var(--turquoise-400); }
+    .stat-label { font-size: 0.82rem; line-height: 1.3; color: var(--text-faint); }
+    .insights > * { min-width: 0; padding: 20px 24px; }
+    .activity { display: grid; align-content: space-between; gap: 12px; }
+    .activity figcaption, .breakdown header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+    .breakdown header { margin-bottom: 14px; }
+    .desk-meter { min-height: 26px; width: 100%; display: grid; grid-template-columns: 86px 1fr 32px; align-items: center; gap: 10px; text-align: left; border: 0; background: none; padding: 3px 0; color: var(--text-soft); font-size: .84rem; }
+    .desk-meter:hover { color: var(--turquoise-400); }
+    .desk-meter b { text-align: right; font-variant-numeric: tabular-nums; }
+    .desk-meter i { height: 5px; background: var(--line); border-radius: 4px; }
+    .desk-meter i::before { content: ""; display: block; height: 100%; width: var(--share); background: var(--turquoise-400); border-radius: inherit; }
+    #activityNote, #deskPeriod { font-size: .78rem; color: var(--text-faint); }
+    #periods button[aria-pressed=true] { color: var(--turquoise-400); background: #174042; }
+    #activityNote { min-height: 1.6em; }
+    .bars { display: flex; align-items: flex-end; gap: clamp(3px, 0.6vw, 10px); height: 108px; background: repeating-linear-gradient(0deg, var(--line-soft) 0 1px, transparent 1px 25%); }
+    .bar { flex: 1; padding: 0; border: 0; background: transparent; justify-content: center; min-width: 0; height: 100%; display: flex; align-items: flex-end; }
     .bar i {
-      display: block; width: 100%; height: var(--h, 2%); min-height: 2px; border-radius: 3px 3px 1px 1px;
+      display: block; width: 100%; max-width: 38px; height: var(--h, 2%); min-height: 2px; border-radius: 3px 3px 1px 1px;
       background: linear-gradient(180deg, var(--turquoise-400), rgba(53, 226, 208, 0.18));
       transform-origin: bottom; animation: grow 900ms var(--ease) both; animation-delay: calc(var(--i) * 28ms);
     }
+    .bar:disabled { cursor: default; }
+    .bar:hover i, .bar:focus-visible i { background: var(--turquoise-200); }
     .bar.is-zero i { background: var(--line); }
     @keyframes grow { from { transform: scaleY(0); } }
     .bar-axis { display: flex; justify-content: space-between; font: 500 0.66rem/1 var(--mono); color: var(--text-faint); }
@@ -440,6 +489,10 @@
 
     /* ---------- Wire page: the desks, standing still ---------- */
 
+    .wire-options { grid-template-columns: repeat(3, minmax(0, 250px)) auto; justify-content: start; gap: 10px; }
+    .wire-options select { min-width: 0; font-size: .9rem; }
+    .desks:has(.desk:only-child) { grid-template-columns: minmax(0, 800px); }
+    .source-grid .text-link { margin: 4px 0 0 16px; border: 0; padding: 0; background: transparent; font-size: .78rem; }
     .desk-nav { display: flex; flex-wrap: wrap; gap: 6px; }
     .desks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 36px 40px; align-items: start; }
     /* Desk columns have no box at all: a name, a count, and a list on the stone. */
@@ -565,6 +618,21 @@
     .tool-use { font-size: 0.84rem; color: var(--text-soft); }
     .tool-access { font-size: 0.76rem; color: var(--text-faint); }
     .show-more { width: 100%; }
+    #radarMore { margin-top: 20px; }
+
+    .score-btn { position: relative; display: inline-flex; align-items: center; gap: 6px; border: 0; color: var(--turquoise-400); min-height: 24px; }
+    .score-btn:hover { color: var(--turquoise-200); }
+    .top-item .score-btn, .card .score-btn { background: none; font-size: .8rem; width: fit-content; padding: 0; margin-top: 4px; grid-column: 2; }
+    #findingDialog { width: min(560px, 94vw); max-height: 88dvh; background: #101b26; color: var(--text); box-shadow: var(--edge); padding: 20px 24px 26px; border: 0; border-radius: var(--radius-xl); }
+    #findingDialog::backdrop { background: #010509cc; }
+    #findingContent { display: grid; gap: 14px; margin-top: 12px; overflow-wrap: anywhere; font-size: .92rem; color: var(--text-soft); }
+    #findingContent h2 { font-size: 1.5rem; line-height: 1.13; letter-spacing: -.03em; color: var(--text); }
+    #findingContent h3 { padding-top: 16px; box-shadow: inset 0 1px 0 var(--line); }
+    #findingContent h3 span { color: var(--turquoise-400); margin-left: 6px; }
+    #findingContent dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 24px; font-size: .85rem; }
+    #findingContent dl div { display: flex; justify-content: space-between; }
+    #findingContent dd { margin: 0; color: var(--text); }
+    #findingContent .read-story { justify-self: start; }
 
     /* ---------- Sources page ---------- */
 
@@ -584,39 +652,121 @@
 
     /* ---------- Responsive ---------- */
 
-    @media (max-width: 1100px) {
+    h2, h3, h4, .meta, .source-name, .board-meta, .wire-meta, .spot-summary, .card, .rail-list { overflow-wrap: anywhere; }
+    @media (max-width: 1150px) {
+      .nav-links { margin-left: 0; gap: 2px; }
+      .nav-link { padding: 0 9px; }
+      .search { flex-basis: 210px; }
+      .stat { column-gap: 8px; }
+      :root { --split: minmax(0, 1.72fr) minmax(0, 1fr); }
       .columns { grid-template-columns: minmax(0, 1fr); }
       .rail { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); align-items: start; }
-      .pulse { grid-template-columns: minmax(0, 1fr); }
       .tiles, .boards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      #tickerWire, .insights > * { padding-inline: 16px; }
+      .spot h2 { width: 76%; }
+      .spot-summary { width: 72%; }
+      .statusline { font-size: .76rem; gap: 4px 10px; }
     }
-
+    @media (max-width: 1020px) {
+      .nav-link svg, .search kbd { display: none; }
+      .stat svg { width: 20px; }
+      .stat-label { font-size: .76rem; }
+      .spot-count { margin-right: 2px; }
+      .spot-bar { gap: 4px; }
+      .statusline .clock { display: none; }
+      .statusline .push { max-width: 45%; }
+    }
     @media (max-width: 880px) {
-      /* The top bar becomes two rows: name and pause, then the pages and search. */
-      .topbar-inner { flex-wrap: wrap; padding-top: 10px; padding-bottom: 10px; }
+      :root { --split: minmax(0, 1fr); --bar-h: 110px; }
+      .topbar-inner { flex-wrap: wrap; padding-top: 12px; gap: 6px 12px; }
       .brand { flex: 1; }
-      .nav-links { order: 3; flex: 1 1 auto; }
-      .search { order: 4; flex: 1 1 180px; }
-      .hero { grid-template-columns: minmax(0, 1fr); }
-      .spot { min-height: 0; }
-      .spot-body { padding-top: 40px; }
+      .nav-links { order: 4; flex: 1 0 100%; justify-content: space-between; }
+      .nav-link { min-height: 48px; }
+      .nav-link svg { display: block; }
+      .search { flex: 0 1 210px; }
+      .spot { min-height: 380px; }
+      .spot h2, .spot-summary { width: 68%; }
+      .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 24px; }
+      .stat:nth-child(4) { box-shadow: none; }
+      .stat { grid-template-columns: 26px 96px; gap: 5px 12px; }
+      .stat svg { width: 24px; }
+      .stat-label { font-size: .82rem; }
+      #tickerWire { height: 410px; }
+      .statusline .push { order: 3; flex-basis: 100%; max-width: none; margin: 0; }
+      .statusline p:last-child { margin-left: auto; }
     }
-
-    @media (max-width: 720px) {
+    @media (max-width: 680px) {
+      :root { --gutter: 16px; --ticker-h: 38px; }
       html { scroll-padding-top: calc(var(--ticker-h) + 12px); }
-      .wrap { padding-left: 16px; padding-right: 16px; }
       .topbar { position: static; }
-      .page { padding-top: 18px; gap: 32px; }
-      .spot { padding: 24px 22px 14px; border-radius: var(--radius-l); }
-      .spot-summary { font-size: 1rem; }
-      .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .ticker.is-top { top: 0; }
+      .topbar-inner { gap: 4px 8px; }
+      .brand { gap: 6px; }
+      .brand-mark { width: 30px; height: 32px; }
+      .brand h1 { font-size: 1.1rem; }
+      .search { flex: 0 0 40px; min-width: 0; }
+      .search input { padding: 0; font-size: 16px; color: transparent; cursor: pointer; }
+      .search input::placeholder { color: transparent; }
+      .search input::-webkit-search-cancel-button { display: none; }
+      .search:focus-within, .search:has(input:not(:placeholder-shown)) { flex: 1; }
+      .topbar-inner:has(.search:focus-within) .brand, .topbar-inner:has(input:not(:placeholder-shown)) .brand { display: none; }
+      .search:focus-within input, .search input:not(:placeholder-shown) { padding: 0 10px 0 36px; color: var(--text); cursor: text; }
+      .search:focus-within input::placeholder { color: var(--text-faint); }
+      .search input:not(:placeholder-shown)::-webkit-search-cancel-button { display: block; }
+      .pause-all { padding-inline: 12px; }
+      #pauseAllText { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      .nav-link { font-size: .88rem; padding-inline: 4px; gap: 5px; }
+      .nav-link svg { width: 16px; }
+      .page, .page[data-page="home"] { gap: 16px; }
+      .hero, .insights { gap: 16px; }
+      .statusline { padding: 14px var(--gutter); margin-bottom: -16px; font-size: .72rem; }
+      .statusline svg { display: none; }
+      .statusline .push { font-size: .7rem; }
+      .spot { padding: 22px; }
+      #terrain { width: 130%; left: -30%; height: 68%; top: auto; mask-image: linear-gradient(transparent, black 40%); }
+      .spot::before { background: linear-gradient(180deg, #0a141e 0%, #0a141ed9 30%, transparent 70%, #060d16e6), linear-gradient(90deg, #0a141ee0, #0a141eb3 57%, transparent 100%); }
+      .spot-slide { gap: 12px; }
+      .spot h2 { width: 100%; font-size: clamp(1.7rem, 6.9vw, 2rem); }
+      .spot-summary { width: 85%; font-size: .94rem; }
+      .spot-bar { flex-wrap: wrap; margin-top: 40px; gap: 6px; }
+      .spot-count { position: absolute; top: 14px; right: 18px; gap: 0; }
+      .spot-count button { width: 13px; }
+      .spot-count button[aria-current] { width: 20px; }
+      .spot-count button[aria-current]::before { width: 17px; }
+      .spot-bar .read-story { margin-right: auto; padding-inline: 12px; gap: 5px; }
+      .stat { grid-template-columns: auto; text-align: center; }
+      .stat svg { display: none; }
+      .stat-value { font-size: 1.5rem; }
+      .stat-label { font-size: .74rem; }
       .tiles, .boards { grid-template-columns: minmax(0, 1fr); }
+      .wire-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .wire-options select { padding: 0 6px; }
+      #wireSource { grid-column: 1 / -1; }
       .ticker.is-board { height: 360px; }
       .ticker-label { padding-left: 16px; }
       .ticker-link { font-size: 0.82rem; }
       .ticker.is-marquee { height: 60px; }
       .ticker.is-marquee .ticker-headline { font-size: 1.25rem; }
-      .statusline .push { margin-left: 0; }
+      .panel-heading { font-size: 1rem; gap: 6px; }
+      #periods button { padding-inline: 8px; }
+    }
+    @media (max-width: 510px) {
+      .spot-count { position: static; order: 5; margin: 0 auto; flex: 1 0 100%; justify-content: center; gap: 5px; }
+      .spot-count button { width: 24px; height: 26px; }
+      .spot { padding: 20px 18px 10px; }
+      .spot-bar { margin-top: 30px; }
+      .spot-priority { margin-left: 0; padding-inline: 6px; }
+      .spot-summary { text-shadow: 0 1px 5px #071520, 0 0 12px #071520; }
+      .spot .meta { max-width: 78%; }
+      .nav-link { font-size: .84rem; }
+    }
+    @media (max-width: 360px) {
+      .nav-link svg { display: none; }
+      .spot-bar { gap: 3px; }
+      .spot-bar .icon-btn { width: 36px; }
+      .read-story { font-size: .8rem; }
+      .spot-body .kicker { font-size: .62rem; flex-wrap: wrap; }
+      .stat-label { font-size: .67rem; }
     }
 
     @media (pointer: coarse) {
@@ -660,6 +810,35 @@
   <div class="backdrop" aria-hidden="true"><div class="backdrop-glow"></div></div>
   <a class="skip-link" href="#main">Skip to the news</a>
 
+  <header class="topbar">
+    <div class="topbar-inner wrap">
+      <a class="brand" href="#home">
+        <svg class="brand-mark" viewBox="0 0 42 36" aria-hidden="true">
+          <path fill="#40ead4" d="M0 32 17 3h8L8 32zM13 32 27 8l14 24h-9l-5-9-5 9z"/>
+          <path fill="#169e97" d="M27 23l4-7 10 16h-9z"/>
+        </svg>
+        <h1>Franky <span>Frontier</span></h1>
+      </a>
+      <nav class="nav-links" id="navLinks" aria-label="Pages">
+        <a class="nav-link" href="#home" data-nav="home"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>Home</a>
+        <a class="nav-link" href="#wire" data-nav="wire"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h3v12a2 2 0 0 1-4 0V6h1M6 18V3h16v15a2 2 0 0 1-2 2H4M10 8h8m-8 4h8m-8 4h4"/></svg>Wire</a>
+        <a class="nav-link" href="#radar" data-nav="radar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.7 9.5A10 10 0 1 1 14.5 2.3M17.9 11A6 6 0 1 1 13 6.1M12 12 21 3M13 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0"/></svg>Radar</a>
+        <a class="nav-link" href="#sources" data-nav="sources"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>Sources</a>
+      </nav>
+      <label class="search">
+        <span class="sr-only">Search every headline</span>
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="m10.6 10.6 3.4 3.4"/></svg>
+        <input id="searchFilter" type="search" placeholder="Search headlines" autocomplete="off" aria-keyshortcuts="/" />
+        <kbd aria-hidden="true">/</kbd>
+      </label>
+      <button class="btn pause-all" id="pauseAll" type="button" aria-pressed="false">
+        <svg class="icon-pause" width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3" y="2" width="3.5" height="12" rx="1"/><rect x="9.5" y="2" width="3.5" height="12" rx="1"/></svg>
+        <svg class="icon-play" width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.6c0-.8.9-1.3 1.6-.8l8 5.4c.6.4.6 1.2 0 1.6l-8 5.4c-.7.5-1.6 0-1.6-.8z"/></svg>
+        <span id="pauseAllText">Pause motion</span>
+      </button>
+    </div>
+  </header>
+
   <section class="ticker is-top" id="ticker" aria-label="Latest headlines">
     <div class="ticker-label"><span class="beat" aria-hidden="true"></span>Latest</div>
     <div class="ticker-viewport">
@@ -671,35 +850,6 @@
     </button>
   </section>
 
-  <header class="topbar">
-    <div class="topbar-inner wrap">
-      <a class="brand" href="#home">
-        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
-          <defs><linearGradient id="gem" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a6f5ec"/><stop offset="1" stop-color="#12a394"/></linearGradient></defs>
-          <path d="M16 2 28 11 23 29H9L4 11z" fill="url(#gem)"/>
-          <path d="M16 2 11 11.5 16 29l5-17.5zM4 11h24" fill="none" stroke="#050709" stroke-opacity=".6" stroke-width="1.2" stroke-linejoin="round"/>
-        </svg>
-        <h1>Franky Frontier</h1>
-      </a>
-      <nav class="nav-links" id="navLinks" aria-label="Pages">
-        <a class="nav-link" href="#home" data-nav="home">Home</a>
-        <a class="nav-link" href="#wire" data-nav="wire">Wire</a>
-        <a class="nav-link" href="#radar" data-nav="radar">Radar</a>
-        <a class="nav-link" href="#sources" data-nav="sources">Sources</a>
-      </nav>
-      <label class="search">
-        <span class="sr-only">Search every headline</span>
-        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="m10.6 10.6 3.4 3.4"/></svg>
-        <input id="searchFilter" type="search" placeholder="Search every headline" autocomplete="off" />
-      </label>
-      <button class="btn pause-all" id="pauseAll" type="button" aria-pressed="false">
-        <svg class="icon-pause" width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3" y="2" width="3.5" height="12" rx="1"/><rect x="9.5" y="2" width="3.5" height="12" rx="1"/></svg>
-        <svg class="icon-play" width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.6c0-.8.9-1.3 1.6-.8l8 5.4c.6.4.6 1.2 0 1.6l-8 5.4c-.7.5-1.6 0-1.6-.8z"/></svg>
-        <span id="pauseAllText">Pause motion</span>
-      </button>
-    </div>
-  </header>
-
   <div class="notice" id="notice" role="alert" hidden><div class="notice-inner wrap" id="noticeText"></div></div>
 
   <main id="main" tabindex="-1">
@@ -707,16 +857,19 @@
     <!-- Home: the floor. Everything here moves. -->
     <div class="page" data-page="home">
       <section class="statusline wrap" aria-label="Scan status">
-        <p id="editionDate"></p>
+        <p><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7q0-2 2-2h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2zM7 3v4m10-4v4M3 10h18"/></svg><span id="editionDate"></span></p>
         <p class="clock" id="clock"></p>
         <p class="scan-status push" id="scanStatus" role="status">Loading...</p>
-        <p id="nextScan" title="GitHub starts scheduled scans late when it is busy."></p>
+        <p title="GitHub starts scheduled scans late when it is busy."><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2"/></svg><span id="nextScan"></span></p>
       </section>
 
       <section class="hero wrap" aria-label="Front page">
         <article class="spot glass" id="spot" aria-roledescription="carousel" aria-label="Top of the radar" hidden>
+          <canvas id="terrain" width="1680" height="880" aria-hidden="true"></canvas>
           <div class="spot-body" id="spotBody"></div>
           <div class="spot-bar">
+            <a class="read-story" id="readStory" target="_blank" rel="noopener noreferrer" hidden>Read story<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+            <span class="spot-count" id="spotCount"></span>
             <button class="icon-btn" id="spotPrev" type="button" aria-label="Previous top story" title="Previous top story">
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg>
             </button>
@@ -727,30 +880,45 @@
             <button class="icon-btn" id="spotNext" type="button" aria-label="Next top story" title="Next top story">
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg>
             </button>
-            <span class="spot-count" id="spotCount"></span>
             <div class="spot-progress" aria-hidden="true"><span id="spotProgress"></span></div>
           </div>
         </article>
 
         <section class="ticker is-board glass" id="tickerWire" aria-label="Just in" hidden>
           <div class="board-head">
-            <div class="ticker-label"><span class="beat" aria-hidden="true"></span>Just in</div>
+            <div class="ticker-label"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>Just in</div>
             <button class="ticker-toggle" type="button">
               <svg class="icon-pause" width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3" y="2" width="3.5" height="12" rx="1"/><rect x="9.5" y="2" width="3.5" height="12" rx="1"/></svg>
               <svg class="icon-play" width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.6c0-.8.9-1.3 1.6-.8l8 5.4c.6.4.6 1.2 0 1.6l-8 5.4c-.7.5-1.6 0-1.6-.8z"/></svg>
             </button>
           </div>
           <div class="ticker-viewport"><div class="ticker-track"></div></div>
+          <a class="view-wire" href="#wire">View full wire<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
         </section>
       </section>
 
-      <section class="pulse wrap" aria-label="At a glance">
+      <section class="wrap" aria-label="At a glance">
         <div class="stats" id="stats"></div>
-        <figure class="activity" id="activityBox" hidden>
-          <figcaption><span>Headlines by the hour they were published, last 24 hours</span><span id="activityNote"></span></figcaption>
-          <div class="bars" id="activity" role="img"></div>
+      </section>
+
+      <section class="insights wrap" aria-label="Wire activity">
+        <figure class="activity" id="activityBox">
+          <figcaption>
+            <h2 class="panel-heading"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20V4M3 20h18M7 16l5-6 4 2 5-8"/></svg>Headline activity</h2>
+            <div class="toggle-group" id="periods" role="group" aria-label="Activity range">
+              <button type="button" data-days="1" aria-pressed="true">24h</button>
+              <button type="button" data-days="7" aria-pressed="false">7d</button>
+              <button type="button" data-days="30" aria-pressed="false">30d</button>
+            </div>
+          </figcaption>
+          <div class="bars" id="activity" role="group"></div>
           <div class="bar-axis" id="activityAxis" aria-hidden="true"></div>
+          <p id="activityNote"></p>
         </figure>
+        <section class="breakdown" aria-labelledby="deskHeading">
+          <header><h2 class="panel-heading" id="deskHeading"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18M3 12h12M3 19h7"/></svg>Headlines by desk</h2><span id="deskPeriod"></span></header>
+          <div id="deskBreakdown"></div>
+        </section>
       </section>
 
       <section class="ticker is-marquee is-reverse" id="tickerRadar" aria-label="Top of the radar" hidden>
@@ -835,6 +1003,17 @@
           <h2 id="desksTitle">The wire</h2>
           <p class="section-note"><span id="wireStatus" role="status">Loading headlines...</span> <a class="text-link" id="radarHits" href="#radar" hidden></a></p>
         </div>
+        <div class="wire-options field">
+          <select id="wirePeriod" aria-label="Headline period">
+            <option value="">All dates</option>
+            <option value="1">Last 24 hours</option>
+            <option value="7">Last 7 days</option>
+            <option value="30">Last 30 days</option>
+          </select>
+          <select id="wireDesk" aria-label="Filter by desk"><option value="">All desks</option></select>
+          <select id="wireSource" aria-label="Filter by source"><option value="">All sources</option></select>
+          <button class="btn" id="resetWire" type="button" hidden>Clear filters</button>
+        </div>
         <nav class="desk-nav" id="deskLinks" aria-label="Desks"></nav>
         <div class="desks" id="deskGrid"></div>
       </section>
@@ -918,6 +1097,7 @@
             </div>
 
             <div class="feed" id="findingsGrid"></div>
+            <button class="btn show-more" type="button" id="radarMore" hidden></button>
           </div>
 
           <aside class="rail" aria-label="Scan memo, watchlist, and tools">
@@ -945,6 +1125,10 @@
           <h2 id="sourcesTitle">Sources</h2>
           <p class="section-note" id="sourcesSummary">No sources checked yet</p>
         </div>
+        <div class="tabs" role="group" aria-label="Source health">
+          <button class="tab" type="button" id="allSources" aria-pressed="true">All sources</button>
+          <button class="tab" type="button" id="sourceIssues" aria-pressed="false">Needs attention</button>
+        </div>
         <ul class="source-grid" id="sourceGrid"></ul>
         <a class="text-link" id="runScanLink" target="_blank" rel="noopener noreferrer" hidden>Run a scan now (repo owner only)</a>
       </section>
@@ -961,6 +1145,14 @@
     <footer class="footer">Headlines link to their publishers. Scanned every few hours on GitHub. Nothing is saved to your device.</footer>
   </main>
 
+  <dialog id="findingDialog" aria-labelledby="findingTitle">
+    <div class="section-head">
+      <p class="kicker">Radar details</p>
+      <button class="icon-btn" id="closeFinding" type="button" aria-label="Close radar details" autofocus>✕</button>
+    </div>
+    <div id="findingContent"></div>
+  </dialog>
+
   <script>
     // Relative, because GitHub Pages serves this from /<repo>/, not from the root of the site.
     const FRANKY_CONFIG = { dataUrl: "data.json" };
@@ -975,7 +1167,7 @@
     const TOP_STORIES = 4;
     const DESK_PREVIEW = 7;
     const DESK_STEP = 10;
-    const DESK_SEARCH_LIMIT = 40;
+    const RADAR_STEP = 24;
     const WATCH_PREVIEW = 6;
     const HOUR_MS = 3600000;
     const DAY_MS = 24 * HOUR_MS;
@@ -1020,6 +1212,10 @@
       meta: {},
       watchExpanded: false,
       deskShown: {},
+      radarShown: RADAR_STEP,
+      asOf: Date.now(),
+      activityDays: 1,
+      range: null,
       statsCounted: false,
       filters: { view: "all", runId: "", priority: "", access: "", repeat: "", search: "" },
       sort: "top",
@@ -1034,7 +1230,6 @@
       spotCount: byId("spotCount"),
       spotProgress: byId("spotProgress"),
       spotToggle: byId("spotToggle"),
-      activityBox: byId("activityBox"),
       activity: byId("activity"),
       activityAxis: byId("activityAxis"),
       activityNote: byId("activityNote"),
@@ -1201,6 +1396,7 @@
         access: pick(item, "device_access_technical_barrier"),
         priority: pick(item, "priority"),
         score: Number(pick(item, "score")) || 0,
+        breakdown: item.score_breakdown || {},
         repeat: pick(item, "repeat_relevance_marker"),
         status: pick(item, "status"),
         notes: pick(item, "notes")
@@ -1373,7 +1569,9 @@
     function fixedLabel(item) {
       const published = parseMoment(item.publishedAt);
       if (published) return clockLabel(item.publishedAt);
-      return item.date ? shortDay(item.date) : "";
+      if (item.date) return shortDay(item.date);
+      const seen = clockLabel(item.capturedAt);
+      return seen ? `Seen ${seen}` : "Date unknown";
     }
 
     function whenTag(item) {
@@ -1423,7 +1621,7 @@
     }
 
     const fromDesks = (...desks) => state.headlines.filter(item => desks.includes(item.desk));
-    const inLastDay = item => item.when >= Date.now() - DAY_MS;
+    const inLastDay = item => item.when >= state.asOf - DAY_MS && item.when <= state.asOf;
 
     function sourceActivity() {
       const counts = new Map();
@@ -1444,7 +1642,7 @@
     const TICKERS = [
       { id: "ticker", name: "headlines", speed: 70, item: wireTickerItem, pick: () => state.headlines.slice(0, 24),
         empty: "No headlines yet. The first scan hasn't finished." },
-      { id: "tickerWire", name: "the newest headlines", axis: "y", speed: 17, item: boardItem, pick: () => state.headlines.slice(0, 16) },
+      { id: "tickerWire", name: "the newest headlines", axis: "y", speed: 10, item: boardItem, pick: () => state.headlines.slice(0, 16) },
       { id: "tickerRadar", name: "radar headlines", speed: 60, item: radarTickerItem, pick: () => radarTop().slice(0, 12) },
       { id: "tickerSources", name: "source counts", speed: 52, item: sourceTickerItem, pick: sourceActivity },
       { id: "tickerBoardLabs", name: "labs and research headlines", axis: "y", speed: 13, item: boardItem, pick: () => fromDesks("Labs", "Research").slice(0, 14) },
@@ -1583,15 +1781,133 @@
 
     /* ---------- Home: spotlight ---------- */
 
+    // Static topographic illustration. Draw once at double resolution, with a fixed seed
+    // so the landscape doesn't jump when the spotlight changes stories.
+    function drawFrontier() {
+      const ctx = byId("terrain").getContext("2d");
+      if (!ctx) return;
+      ctx.scale(2, 2);
+      let seed = 47;
+      function random() {
+        seed = (seed * 16807) % 2147483647;
+        return seed / 2147483647;
+      }
+      function glow(x, y, radius, color) {
+        const light = ctx.createRadialGradient(x, y, 0, x, y, radius);
+        light.addColorStop(0, color);
+        light.addColorStop(1, "transparent");
+        ctx.fillStyle = light;
+        ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+      }
+      function ring(x, y, radius, color) {
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+        ctx.strokeStyle = color;
+        ctx.stroke();
+      }
+      ctx.fillStyle = "#071520";
+      ctx.fillRect(0, 0, 840, 440);
+      glow(655, 210, 310, "#068993");
+      glow(673, 185, 140, "#50ffe6");
+      for (let i = 0; i < 1300; i++) {
+        const size = random() ** 5 + 0.4;
+        ctx.fillStyle = `rgba(153,245,249,${random() * .85})`;
+        ctx.fillRect(random() * 840, random() * 300, size, size);
+      }
+      ctx.lineWidth = .7;
+      [62, 91, 144, 202].forEach(r => ring(680, 145, r, "#9efff53b"));
+      ctx.setLineDash([1, 4]);
+      ring(680, 145, 97, "#affff9a8");
+      ctx.setLineDash([]);
+      for (const [x, y] of [[595, 61], [764, 108], [817, 44], [522, 148], [648, 28]]) {
+        ctx.fillStyle = "#a5fff2aa";
+        ctx.fillRect(x - 3, y, 7, .7);
+        ctx.fillRect(x, y - 3, .7, 7);
+      }
+
+      // Layered ridges with progressively finer noise, traced as a receding wire mesh.
+      const noise = Array.from({ length: 2048 }, () => random() - .5);
+      function sample(x) {
+        const i = Math.floor(x);
+        return noise[i] + (noise[i + 1] - noise[i]) * (x - i);
+      }
+      function peak(x, center, width) {
+        return Math.max(0, 1 - Math.abs(x - center) / width);
+      }
+      for (let layer = 0; layer < 3; layer++) {
+        let previous;
+        for (let row = 0; row < 65; row++) {
+          const t = (row / 64) ** 1.35;
+          const points = [];
+          for (let col = 0; col <= 220; col++) {
+            const x = col * 3.4 + 235 + t * (col - 130) * 1.3;
+            const u = x + t * 58 * Math.sin(x / 41) + 120 * layer;
+            const detail = 28 * sample(u / 45 + t) + 15 * sample(u / 14 + t * 2)
+              + 11 * sample(u / 5 + t * 5) + 4 * sample(u / 2 + t * 7);
+            const ridge = layer === 0 ? 99 * peak(u, 554, 124) + 138 * peak(u, 823, 159)
+              : layer === 1 ? 209 * peak(u, 800, 184) + 57 * peak(u, 800, 47) + 67 * peak(u, 674, 126) + 19 * Math.sin(u / 22)
+              : 187 * peak(u, 1100, 259) + 67 * peak(u, 730, 151) + 17 * Math.sin(u / 28);
+            const y = 291 + layer * 57 + t * 116 - (ridge + detail) * (1 - t);
+            points.push([x, y]);
+          }
+          ctx.beginPath();
+          points.forEach(([x, y]) => ctx.lineTo(x, y));
+          ctx.lineTo(1040, 560);
+          ctx.lineTo(0, 560);
+          ctx.fillStyle = layer ? "#061622" : "#0b3540";
+          ctx.fill();
+          const alpha = (.95 - t * .9) * (layer === 0 ? .55 : 1);
+          ctx.strokeStyle = `rgba(39,238,223,${alpha * .68})`;
+          ctx.stroke();
+          if (previous) {
+            ctx.beginPath();
+            points.forEach(([x, y], i) => {
+              ctx.moveTo(x, y);
+              ctx.lineTo(...previous[i]);
+              if (i && i % 2) ctx.lineTo(...previous[i - 1]);
+            });
+            ctx.strokeStyle = `rgba(46,211,217,${alpha * .47})`;
+            ctx.stroke();
+          }
+          ctx.fillStyle = "#87fff1";
+          points.forEach(([x, y]) => {
+            const size = random() > .965 ? 2 : .95;
+            ctx.globalAlpha = alpha * random();
+            ctx.fillRect(x, y, size, size);
+          });
+          ctx.globalAlpha = 1;
+          if (row === 0 && layer === 1) {
+            const [x, y] = points.reduce((a, b) => a[1] < b[1] ? a : b);
+            glow(x, y, 36, "#33ffe5");
+            ring(x, y, 10, "#a5fff2");
+            ctx.fillStyle = "#eaffff";
+            ctx.fillRect(x - 2, y - 2, 4, 4);
+          }
+          previous = points;
+        }
+      }
+    }
+
     const spot = { items: [], index: 0, signature: null };
 
     function renderSpot() {
       const items = radarTop().slice(0, SPOT_STORIES);
-      const signature = items.map(item => `${item.id}|${item.headline}|${item.priority}`).join("\n");
+      const signature = JSON.stringify(items);
       els.spot.hidden = !items.length;
+      els.spotCount.hidden = items.length < 2;
+      [els.spotToggle, byId("spotPrev"), byId("spotNext")].forEach(button => { button.hidden = items.length < 2; });
       if (signature === spot.signature) return;
+      if (items.length && !spot.items.length) requestAnimationFrame(drawFrontier);
       spot.signature = signature;
       spot.items = items;
+      // Stack all five slides so the controls and chart stay still as headlines change.
+      els.spotBody.innerHTML = items.map(item => `
+        <div class="spot-slide" inert>
+        <p class="kicker"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.7 9.5A10 10 0 1 1 14.5 2.3M17.9 11A6 6 0 1 1 13 6.1M12 12 21 3M13 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0"/></svg>Radar spotlight ${scoreButton(item, true)}</p>
+        <h2>${storyTitle(item)}</h2>
+        ${item.summary ? `<p class="spot-summary">${safeText(item.summary)}</p>` : ""}
+        ${metaLine(item)}
+        </div>`).join("");
       showSpot(0);
     }
 
@@ -1600,14 +1916,20 @@
       if (!count) return;
       spot.index = (index + count) % count;
       const item = spot.items[spot.index];
-      els.spotBody.innerHTML = `
-        <p class="kicker">Top of the radar, ${safeText(String(item.priority || "unrated").toLowerCase())} priority</p>
-        <h2>${storyTitle(item)}</h2>
-        ${item.summary ? `<p class="spot-summary">${safeText(item.summary)}</p>` : ""}
-        ${item.atHomeUse ? `<p class="use"><b>At home:</b> ${safeText(item.atHomeUse)}</p>` : ""}
-        ${metaLine(item)}
-        ${chips(item)}`;
-      els.spotCount.textContent = `${spot.index + 1} / ${count}`;
+      Array.from(els.spotBody.children).forEach((slide, i) => { slide.inert = i !== spot.index; });
+      const link = byId("readStory");
+      const url = safeUrl(item.sourceUrl);
+      link.hidden = !url;
+      if (url) link.href = url;
+      else link.removeAttribute("href");
+      if (els.spotCount.childElementCount !== count) {
+        els.spotCount.innerHTML = spot.items.map((_, i) =>
+          `<button type="button" data-spot="${i}" aria-label="Show story ${i + 1} of ${count}"></button>`).join("");
+      }
+      Array.from(els.spotCount.children).forEach((button, i) => {
+        if (i === spot.index) button.setAttribute("aria-current", "true");
+        else button.removeAttribute("aria-current");
+      });
       replay(els.spotBody, "is-in");
       // The progress line is the timer: when it finishes, the next story comes up. So anything
       // that pauses the line (the button, hovering, keyboard focus, a hidden page) pauses this.
@@ -1629,19 +1951,19 @@
 
     function renderStats() {
       const fresh = state.headlines.filter(inLastDay).length;
-      const reporting = new Set(state.headlines.map(item => item.sourceName)).size;
       const high = state.findings.filter(item => item.priority === "High").length;
       const local = state.findings.filter(item => accessParts(item).includes("Runs locally")).length;
       const tiles = [
-        { label: "Headlines in the last 24 hours", value: fresh, go: "wire" },
-        { label: "Sources with headlines", value: reporting, go: "sources" },
-        { label: "On the radar", value: state.findings.length, go: "radar" },
-        { label: "High priority", value: high, view: "high" },
-        { label: "Runs locally", value: local, view: "local" },
-        { label: "On the watchlist", value: state.watchlist.length, go: "watchlist" }
+        { label: "Headlines · 24h", icon: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h3v12a2 2 0 0 1-4 0V6h1M6 18V3h16v15a2 2 0 0 1-2 2H4M10 8h8m-8 4h8m-8 4h4"/></svg>', value: fresh, go: "wire" },
+        { label: "Sources", icon: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>', value: state.sources.length, go: "sources" },
+        { label: "On radar", icon: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.7 9.5A10 10 0 1 1 14.5 2.3M17.9 11A6 6 0 1 1 13 6.1M12 12 21 3M13 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0"/></svg>', value: state.findings.length, go: "radar" },
+        { label: "High priority", icon: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7M5 19l7-7 7 7"/></svg>', value: high, view: "high" },
+        { label: "Runs locally", icon: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14a1 1 0 0 1 1 1v11H4V5a1 1 0 0 1 1-1ZM2 19h20"/></svg>', value: local, view: "local" },
+        { label: "Watchlist", icon: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12C7 2 17 2 22 12 17 22 7 22 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></svg>', value: state.watchlist.length, go: "watchlist" }
       ];
       els.stats.innerHTML = tiles.map(tile => `
         <button class="stat" type="button" ${tile.view ? `data-open-view="${tile.view}"` : `data-go="${tile.go}"`}>
+          ${tile.icon}
           <span class="stat-value" data-count="${Number(tile.value) || 0}">${safeText(tile.value)}</span>
           <span class="stat-label">${safeText(tile.label)}</span>
         </button>`).join("");
@@ -1659,35 +1981,97 @@
     // Counts headlines into equal time buckets ending now. Only headlines whose feed gave a
     // time of day are counted, because a bare date can't be placed in an hour.
     function bucketCounts(items, buckets, bucketMs) {
-      const now = Date.now();
+      const now = state.asOf;
       const counts = new Array(buckets).fill(0);
       items.forEach(item => {
         if (!item.precise) return;
         const age = now - item.precise;
-        if (age < 0 || age >= buckets * bucketMs) return;
-        counts[buckets - 1 - Math.floor(age / bucketMs)] += 1;
+        if (age < 0 || age > buckets * bucketMs) return;
+        counts[Math.min(buckets - 1, Math.floor((buckets * bucketMs - age) / bucketMs))] += 1;
       });
       return counts;
     }
 
-    function renderActivity() {
-      const counts = bucketCounts(state.headlines, 24, HOUR_MS);
-      const total = counts.reduce((sum, value) => sum + value, 0);
-      const signature = counts.join(",");
-      els.activityBox.hidden = !total;
-      if (!total || signature === state.activitySignature) return;
-      state.activitySignature = signature;
-      const peak = Math.max(...counts);
-      const start = Date.now() - 24 * HOUR_MS;
-      els.activity.innerHTML = counts.map((value, index) => {
-        const label = `${hourLabel(start + index * HOUR_MS)}: ${value} headline${value === 1 ? "" : "s"}`;
-        return `<span class="bar ${value ? "" : "is-zero"}" style="--i:${index}" title="${safeText(label)}"><i style="--h:${Math.round((value / peak) * 100)}%"></i></span>`;
-      }).join("");
-      els.activity.setAttribute("aria-label", `${total} headlines in the last 24 hours. The busiest hour had ${peak}.`);
-      els.activityAxis.innerHTML = [0, 6, 12, 18].map(hour => `<span>${safeText(hourLabel(start + hour * HOUR_MS))}</span>`).join("") + "<span>Now</span>";
-      const undated = state.headlines.filter(item => inLastDay(item) && !item.precise).length;
-      els.activityNote.textContent = undated ? `${undated} more gave a date but no time` : "";
+    // The chart and Wire share the same half-open intervals. Calendar days can be
+    // 23 or 25 hours at a daylight saving transition.
+    function activityRanges(days) {
+      const now = new Date(state.asOf);
+      const hourly = days === 1;
+      const count = hourly ? 24 : days;
+      const boundaries = Array.from({ length: count + 1 }, (_, i) => {
+        if (i === count) return state.asOf + 1;
+        if (hourly) return state.asOf - (count - i) * HOUR_MS;
+        return new Date(now.getFullYear(), now.getMonth(), now.getDate() - count + i + 1).getTime();
+      });
+      return boundaries.slice(0, -1).map((start, i) => {
+        const end = boundaries[i + 1];
+        const date = new Date(start).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+        const time = ms => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+        const label = hourly ? `${date}, ${time(start)} – ${time(end)}` : date;
+        return { start, end, hourly, label };
+      });
     }
+
+    function inRange(item, range) {
+      const stamp = range.hourly ? item.precise : item.when;
+      return Boolean(stamp && stamp >= range.start && stamp < range.end);
+    }
+
+    function periodRange(days) {
+      const ranges = activityRanges(days);
+      return { start: ranges[0].start, end: ranges.at(-1).end };
+    }
+
+    function renderActivity() {
+      const days = state.activityDays;
+      document.querySelectorAll("[data-days]").forEach(button => {
+        button.setAttribute("aria-pressed", String(Number(button.dataset.days) === days));
+      });
+      const ranges = activityRanges(days);
+      const items = state.headlines.filter(item => inRange(item, { start: ranges[0].start, end: ranges.at(-1).end }));
+      const counts = ranges.map(range => items.filter(item => inRange(item, range)).length);
+      const total = counts.reduce((sum, value) => sum + value, 0);
+      const peak = Math.max(1, ...counts);
+      const omitted = items.length - total;
+      const note = days === 1
+        ? `${total} headlines by publication time${omitted ? ` · ${omitted} without a precise time excluded` : ""}`
+        : `${total} headlines on the wire · By local day, using first seen when undated`;
+      els.activityNote.textContent = note;
+      els.activity.replaceChildren(...ranges.map((range, index) => {
+        const value = counts[index];
+        const label = `${range.label} · ${value} headline${value === 1 ? "" : "s"}`;
+        const bar = document.createElement("button");
+        bar.type = "button";
+        bar.className = value ? "bar" : "bar is-zero";
+        bar.disabled = !value;
+        bar.setAttribute("aria-label", label);
+        bar.style.setProperty("--i", index);
+        bar.style.setProperty("--h", `${Math.round(value / peak * 100)}%`);
+        bar.append(document.createElement("i"));
+        const describe = () => { els.activityNote.textContent = label; };
+        const restore = () => { els.activityNote.textContent = note; };
+        bar.addEventListener("pointerenter", describe);
+        bar.addEventListener("focus", describe);
+        bar.addEventListener("pointerleave", restore);
+        bar.addEventListener("blur", restore);
+        bar.addEventListener("click", () => openWire({ range }));
+        return bar;
+      }));
+      els.activity.setAttribute("aria-label", note);
+      const ticks = days === 1 ? [0, 6, 12, 18] : days === 7 ? [0, 2, 4] : [0, 7, 14, 21];
+      els.activityAxis.innerHTML = ticks.map(i =>
+        `<span>${safeText(days === 1 ? hourLabel(ranges[i].start) : ranges[i].label)}</span>`
+      ).join("") + `<span>${days === 1 ? "Now" : "Today"}</span>`;
+
+      byId("deskPeriod").textContent = days === 1 ? "Last 24 hours" : `Last ${days} days`;
+      const desks = DESK_IDS.map(id => ({ id, count: items.filter(item => item.desk === id).length }));
+      const most = Math.max(1, ...desks.map(desk => desk.count));
+      byId("deskBreakdown").innerHTML = desks.sort((a, b) => b.count - a.count).map(({ id, count }) =>
+        `<button type="button" class="desk-meter" data-meter="${id}">
+          ${id}<i aria-hidden="true" style="--share:${count / most * 100}%"></i><b>${count}</b>
+        </button>`).join("");
+    }
+
 
     /* ---------- Home: desk tiles ---------- */
 
@@ -1749,6 +2133,10 @@
     }
 
     function bindHome() {
+      els.spotCount.addEventListener("click", event => {
+        const button = event.target.closest("[data-spot]");
+        if (button) showSpot(Number(button.dataset.spot));
+      });
       els.spotProgress.addEventListener("animationend", () => showSpot(spot.index + 1));
       byId("spotPrev").addEventListener("click", () => showSpot(spot.index - 1));
       byId("spotNext").addEventListener("click", () => showSpot(spot.index + 1));
@@ -1762,8 +2150,43 @@
 
     /* ---------- Wire page ---------- */
 
-    function renderDeskLinks() {
-      els.deskLinks.innerHTML = DESKS.map(desk =>
+    function renderWireOptions() {
+      const select = byId("wireSource");
+      const names = [...new Set(state.headlines.map(item => item.sourceName).filter(Boolean))];
+      const current = select.value;
+      select.replaceChildren(new Option("All sources", ""), ...names.sort((a, b) => a.localeCompare(b)).map(name => new Option(name, name)));
+      if (names.includes(current)) select.value = current;
+      const desks = byId("wireDesk");
+      if (desks.options.length === 1) DESK_IDS.forEach(id => desks.add(new Option(id, id)));
+    }
+
+    function resetWire() {
+      state.deskShown = {};
+      state.range = null;
+      byId("wirePeriod").value = "";
+      byId("wireSlot")?.remove();
+      byId("wireDesk").value = "";
+      byId("wireSource").value = "";
+    }
+
+    function openWire({ days, desk, source, range, anchor } = {}) {
+      resetWire();
+      els.searchFilter.value = state.filters.search = "";
+      if (range) {
+        const option = new Option(range.label, "slot");
+        option.id = "wireSlot";
+        byId("wirePeriod").add(option);
+        state.range = range;
+      }
+      byId("wirePeriod").value = range ? "slot" : String(days || "");
+      byId("wireDesk").value = desk || "";
+      byId("wireSource").value = source || "";
+      renderFilteredViews();
+      go(anchor || "wire");
+    }
+
+    function renderDeskLinks(desks) {
+      els.deskLinks.innerHTML = desks.map(desk =>
         `<a class="btn" href="#desk-${desk.id}">${safeText(desk.id)}</a>`).join("");
     }
 
@@ -1778,34 +2201,40 @@
 
     function renderDesks() {
       const searching = isSearching();
-      const pool = state.headlines.filter(matchesSearch);
+      const period = byId("wirePeriod").value;
+      const range = period === "slot" ? state.range : period ? periodRange(Number(period)) : null;
+      const source = byId("wireSource").value;
+      const deskId = byId("wireDesk").value;
+      const filtered = Boolean(searching || range || source || deskId);
+      const pool = state.headlines.filter(item =>
+        (!source || item.sourceName === source) && (!deskId || item.desk === deskId)
+        && (!range || inRange(item, range)) && matchesSearch(item));
       const total = state.headlines.length;
-      const sources = new Set(state.headlines.map(item => item.sourceName)).size;
-
-      els.wireStatus.textContent = !total
-        ? ""
-        : searching
-          ? `${pool.length} of ${total} headlines match.`
-          : `${total} headlines from ${sources} sources, newest first.`;
+      const sources = new Set(pool.map(item => item.sourceName)).size;
+      const desks = DESKS.filter(desk => !filtered || pool.some(item => item.desk === desk.id));
+      renderDeskLinks(desks);
+      byId("resetWire").hidden = !filtered;
+      els.wireStatus.textContent = filtered
+        ? `${pool.length} of ${total} headlines match.`
+        : `${total} headlines from ${sources} sources, newest first.`;
       // One search covers the radar too, so say what it found there.
-      const radarHits = searching ? state.findings.filter(item => matchesFilters(item, getLatestRunId())).length : 0;
+      const latestRunId = getLatestRunId();
+      const radarHits = searching ? state.findings.filter(item => matchesFilters(item, latestRunId)).length : 0;
       els.radarHits.hidden = !radarHits;
       els.radarHits.textContent = radarHits ? `${radarHits} on the radar` : "";
-      els.deskLinks.hidden = searching || !total;
+      els.deskLinks.hidden = desks.length < 2 || !total;
 
       if (!total) {
         els.deskGrid.innerHTML = `<div class="empty"><b>No headlines yet</b>The first scan hasn't finished. Scans run on GitHub every few hours.</div>`;
         return;
       }
       if (!pool.length) {
-        els.deskGrid.innerHTML = `<div class="empty"><b>No headline matches that search</b>Try a shorter word, or clear the search to see every desk.</div>`;
+        els.deskGrid.innerHTML = `<div class="empty"><b>No matching headlines</b>Try a wider date range, a different source or a shorter search.</div>`;
         return;
       }
-      els.deskGrid.innerHTML = DESKS.map(desk => {
+      els.deskGrid.innerHTML = desks.map(desk => {
         const items = pool.filter(item => item.desk === desk.id);
-        // During a search, a desk with no matches would only push the results down the page.
-        if (searching && !items.length) return "";
-        const limit = searching ? DESK_SEARCH_LIMIT : (state.deskShown[desk.id] || DESK_PREVIEW);
+        const limit = state.deskShown[desk.id] || DESK_PREVIEW;
         const shown = items.slice(0, limit);
         const left = items.length - shown.length;
         return `
@@ -1818,8 +2247,7 @@
             ${shown.length
               ? `<ul class="desk-list">${shown.map((item, index) => deskItem(item, index === 0)).join("")}</ul>`
               : `<p class="desk-empty">Nothing new on this desk yet.</p>`}
-            ${left > 0 && !searching ? `<button class="btn desk-more" type="button" data-desk="${desk.id}">Show ${Math.min(DESK_STEP, left)} more of ${left}</button>` : ""}
-            ${left > 0 && searching ? `<p class="desk-empty">And ${left} more. Narrow the search to see them.</p>` : ""}
+            ${left > 0 ? `<button class="btn desk-more" type="button" data-desk="${desk.id}">Show ${Math.min(DESK_STEP, left)} more of ${left}</button>` : ""}
           </section>`;
       }).join("");
     }
@@ -1860,18 +2288,51 @@
 
     /* ---------- Radar ---------- */
 
+    function scoreButton(item, spotlight = false) {
+      const label = spotlight ? `${safeText(item.priority || "Unrated")} priority` : `Score ${item.score.toFixed(2)}`;
+      return `<button type="button" class="score-btn ${spotlight ? "spot-priority" : ""}"
+        data-finding="${safeText(item.id)}" aria-haspopup="dialog" title="View radar details">
+        ${label}<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M8 7v5M8 4v1.5" stroke-width="1.5"/></svg>
+      </button>`;
+    }
+
+    function showFinding(item) {
+      const factors = {
+        freshness: "Freshness", trust: "Source trust", commercial: "Commercial relevance",
+        solo: "Usefulness at home", novelty: "Novelty", anti_hype: "Low hype"
+      };
+      const rows = Object.entries(factors).map(([key, label]) => {
+        const value = item.breakdown[key];
+        return Number.isFinite(value) ? `<div><dt>${label}</dt><dd>${value} / 5</dd></div>` : "";
+      }).join("");
+      const url = safeUrl(item.sourceUrl);
+      byId("findingContent").innerHTML = `
+        <h2 id="findingTitle">${safeText(item.headline)}</h2>
+        ${metaLine(item)}
+        ${chips(item)}
+        ${item.summary ? `<p>${safeText(item.summary)}</p>` : ""}
+        ${item.atHomeUse ? `<p class="use"><b>At home</b> · ${safeText(item.atHomeUse)}</p>` : ""}
+        ${item.notes ? `<p class="card-note">${safeText(friendlyNotes(item.notes))}</p>` : ""}
+        <h3>Radar score <span>${item.score.toFixed(2)}</span></h3>
+        ${rows ? `<dl>${rows}</dl>` : ""}
+        <p class="card-note">The scanner weighs freshness, trust, commercial relevance and usefulness twice as heavily as novelty and low hype. Dates, keywords, practicality, engagement and repeat coverage can adjust the score. Priority also depends on usability and source type.</p>
+        ${url ? `<a class="read-story" href="${safeText(url)}" target="_blank" rel="noopener noreferrer">Read story ${ICON_OUT}</a>` : ""}`;
+      byId("findingDialog").showModal();
+    }
+
     function topStories() {
       return radarTop().slice(0, TOP_STORIES);
     }
 
     function renderTopStories() {
-      const stories = isFilteringRadar() ? [] : topStories();
+      const stories = isFilteringRadar() || state.sort === "newest" ? [] : topStories();
       els.topStories.hidden = !stories.length;
       els.topStories.innerHTML = stories.map((item, index) => `
         <li class="top-item">
           <span class="top-rank" aria-hidden="true">${String(index + 1).padStart(2, "0")}</span>
           <h3>${storyTitle(item)}</h3>
           ${metaLine(item)}
+          ${scoreButton(item)}
         </li>`).join("");
     }
 
@@ -1885,6 +2346,7 @@
           ${item.atHomeUse ? `<p class="use"><b>At home:</b> ${safeText(item.atHomeUse)}</p>` : ""}
           ${note ? `<p class="card-note">${safeText(note)}</p>` : ""}
           ${chips(item)}
+          ${scoreButton(item)}
         </article>`;
     }
 
@@ -1916,15 +2378,18 @@
       const sorter = state.sort === "newest" ? byNewest : byTop;
       const matches = state.findings.filter(item => matchesFilters(item, latestRunId)).sort(sorter);
       // The ranked strip is already on the page, so the feed starts after it.
-      const shownUp = filtering ? new Set() : new Set(topStories().map(item => item.id));
+      const shownUp = els.topStories.hidden ? new Set() : new Set(topStories().map(item => item.id));
       const items = matches.filter(item => !shownUp.has(item.id));
       const total = state.findings.length;
 
-      els.feedTitle.textContent = filtering ? "Results" : "More findings";
+      els.feedTitle.textContent = filtering ? "Results" : els.topStories.hidden ? "Findings" : "More findings";
+      const more = byId("radarMore");
+      const left = items.length - state.radarShown;
+      more.hidden = left <= 0;
+      if (left > 0) more.textContent = `Show ${Math.min(RADAR_STEP, left)} more of ${left}`;
       els.findingsGrid.classList.toggle("is-list", state.layout === "list");
-      els.filterStatus.textContent = filtering
-        ? `Showing ${matches.length} of ${total} finding${total === 1 ? "" : "s"}.`
-        : `${items.length} more, ${total} finding${total === 1 ? "" : "s"} in all.`;
+      const shown = Math.min(items.length, state.radarShown);
+      els.filterStatus.textContent = `Showing ${shown} of ${items.length}${filtering ? " matching" : ""} findings.`;
 
       if (!total) {
         els.filterStatus.textContent = "";
@@ -1937,9 +2402,9 @@
           : `<div class="empty"><b>That's everything</b>All findings are in the top stories above.</div>`;
         return;
       }
-      els.findingsGrid.innerHTML = [...groupFindings(items)].map(([name, group]) => `
+      els.findingsGrid.innerHTML = [...groupFindings(items.slice(0, state.radarShown))].map(([name, group]) => `
         <section>
-          <h4 class="group-title">${safeText(name)} (${group.length})</h4>
+          <h4 class="group-title">${safeText(name)}</h4>
           <div class="cards">${group.map(cardHtml).join("")}</div>
         </section>`).join("");
     }
@@ -2046,7 +2511,14 @@
       // Problems come first, so a failure is never below a long list of healthy sources.
       const ordered = [...state.sources].sort((a, b) =>
         TONE_ORDER[infoFor(a).tone] - TONE_ORDER[infoFor(b).tone] || String(a.name).localeCompare(String(b.name)));
-      els.sourceGrid.innerHTML = ordered.map(source => {
+      const issues = byId("sourceIssues");
+      issues.textContent = `Needs attention (${ordered.length - healthy})`;
+      const onlyIssues = issues.getAttribute("aria-pressed") === "true";
+      const list = onlyIssues ? ordered.filter(source => infoFor(source).tone !== "good") : ordered;
+      const counts = new Map();
+      state.headlines.forEach(item => counts.set(item.sourceName, (counts.get(item.sourceName) || 0) + 1));
+      els.sourceGrid.innerHTML = list.map(source => {
+        const count = counts.get(source.name);
         const info = infoFor(source);
         const checked = source.last_checked ? clockLabel(source.last_checked) : "Never";
         return `
@@ -2054,8 +2526,9 @@
             <p class="source-name"><span class="dot" aria-hidden="true"></span>${safeText(source.name)}</p>
             <p class="source-state">${safeText(info.label)}, checked ${safeText(checked)}</p>
             ${source.detail ? `<p class="source-state">${safeText(source.detail)}</p>` : ""}
+            ${count ? `<button class="text-link" type="button" data-source="${safeText(source.name)}">${count} on the wire ${ICON_OUT}</button>` : ""}
           </li>`;
-      }).join("");
+      }).join("") || "<li>All sources are healthy.</li>";
     }
 
     function renderHome() {
@@ -2066,7 +2539,8 @@
       renderTiles();
     }
 
-    function renderFilteredViews() {
+    function renderFilteredViews(reset = true) {
+      if (reset) state.radarShown = RADAR_STEP;
       renderControls();
       renderDesks();
       renderTopStories();
@@ -2077,7 +2551,7 @@
       const latestRunId = getLatestRunId();
       populateRunFilter();
       renderHome();
-      renderFilteredViews();
+      renderFilteredViews(false);
       renderMemo(latestRunId);
       renderWatchlist();
       renderTools();
@@ -2085,7 +2559,9 @@
     }
 
     function applyData(data) {
+      state.asOf = Date.now();
       state.headlines = data.headlines;
+      renderWireOptions();
       state.findings = data.findings;
       state.summaries = data.summaries;
       state.watchlist = data.watchlist;
@@ -2105,7 +2581,7 @@
     function describeLastScan() {
       const latest = state.summaries[0];
       if (!latest) return "No scans yet";
-      const when = clockLabel(state.meta.generatedAt || latest.finishedAt) || latest.runDate;
+      const when = clockLabel(latest.finishedAt || state.meta.generatedAt) || latest.runDate;
       if (latest.status === "offline") return `Scan was <strong>offline</strong> at ${safeText(when)}`;
       if (latest.status === "interrupted") return `Last scan was <strong>interrupted</strong>`;
       const headlines = Number(latest.headlinesCount) || 0;
@@ -2120,8 +2596,8 @@
 
     // A cloud schedule can stop without anyone noticing, so the page itself says when it's old.
     function staleNotice() {
-      const generated = new Date(state.meta.generatedAt);
-      if (!state.meta.generatedAt || Number.isNaN(generated.getTime())) return "";
+      const generated = parseMoment(state.summaries[0]?.finishedAt) || parseMoment(state.meta.generatedAt);
+      if (!generated) return "";
       const hours = (Date.now() - generated.getTime()) / 3600000;
       if (hours <= STALE_AFTER_HOURS) return "";
       const age = hours < 48 ? `${Math.round(hours)} hours` : `${Math.round(hours / 24)} days`;
@@ -2164,6 +2640,7 @@
         if (data.meta.generatedAt !== state.meta.generatedAt) {
           applyData(data);
         } else {
+          state.asOf = Date.now();
           // Nothing new, but "3h ago" and the 24-hour counts keep aging, so those are redrawn.
           renderDesks();
           renderStats();
@@ -2181,7 +2658,9 @@
 
     // The site is one file, so its pages are sections switched by the part of the address after "#".
     function readHash() {
-      const hash = decodeURIComponent(window.location.hash.replace(/^#/, ""));
+      let hash;
+      try { hash = decodeURIComponent(window.location.hash.slice(1)); }
+      catch { return null; }
       if (PAGES.includes(hash)) return { page: hash, anchor: "" };
       if (/^desk-\w+$/.test(hash)) return { page: "wire", anchor: hash };
       if (hash === "watchlist") return { page: "radar", anchor: hash };
@@ -2205,7 +2684,14 @@
 
     function route() {
       const place = readHash();
-      if (place) showPage(place.page, place.anchor);
+      if (place) {
+        if (place.anchor.startsWith("desk-") && !byId(place.anchor)) {
+          resetWire();
+          els.searchFilter.value = state.filters.search = "";
+          renderFilteredViews();
+        }
+        showPage(place.page, place.anchor);
+      } else if (!window.location.hash) showPage("home", "");
     }
 
     function go(hash) {
@@ -2221,8 +2707,8 @@
       renderFilteredViews();
     }
 
-    function clearFilters() {
-      state.filters = { view: "all", runId: "", priority: "", access: "", repeat: "", search: "" };
+    function clearFilters(view = "all") {
+      state.filters = { view, runId: "", priority: "", access: "", repeat: "", search: "" };
       els.runFilter.value = "";
       els.priorityFilter.value = "";
       els.deviceFilter.value = "";
@@ -2232,28 +2718,49 @@
     }
 
     function bindEvents() {
+      byId("closeFinding").addEventListener("click", () => byId("findingDialog").close());
       document.addEventListener("click", event => {
+        const fullWire = event.target.closest('[data-page="home"] a[href="#wire"], [data-page="home"] a[href^="#desk-"]');
+        if (fullWire && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+          event.preventDefault();
+          openWire({ anchor: fullWire.hash.slice(1) });
+          return;
+        }
         const target = event.target.closest("button");
         if (!target) return;
-        if (target.dataset.view) {
+        if (target.hasAttribute("data-finding")) {
+          const item = state.findings.find(row => row.id === target.dataset.finding);
+          if (item) showFinding(item);
+        } else if (target.dataset.days) {
+          state.activityDays = Number(target.dataset.days);
+          renderActivity();
+        } else if (target.dataset.meter) {
+          openWire({ desk: target.dataset.meter, days: state.activityDays });
+        } else if (target.dataset.source) {
+          openWire({ source: target.dataset.source });
+        } else if (target.dataset.view) {
           setView(target.dataset.view);
         } else if (target.dataset.openView) {
           // A number on the home page opens the radar already filtered to it.
-          state.filters.view = target.dataset.openView;
-          renderFilteredViews();
+          clearFilters(target.dataset.openView);
           go("radar");
+        } else if (target.dataset.go === "wire") {
+          openWire({ days: 1 });
         } else if (target.dataset.go) {
+          if (target.dataset.go === "radar") clearFilters();
+          if (target.dataset.go === "sources") byId("allSources").click();
           go(target.dataset.go);
         } else if (target.dataset.desk) {
           const desk = target.dataset.desk;
           state.deskShown[desk] = (state.deskShown[desk] || DESK_PREVIEW) + DESK_STEP;
           renderDesks();
+          byId(`desk-${desk}`).querySelectorAll("h4 a")[state.deskShown[desk] - DESK_STEP]?.focus({ preventScroll: true });
         } else if (target.dataset.sort) {
           state.sort = target.dataset.sort;
           renderFilteredViews();
         } else if (target.dataset.layout) {
           state.layout = target.dataset.layout;
-          renderFilteredViews();
+          renderFilteredViews(false);
         }
       });
       [[els.runFilter, "runId"], [els.priorityFilter, "priority"], [els.deviceFilter, "access"], [els.repeatFilter, "repeat"]].forEach(([element, key]) => {
@@ -2263,12 +2770,37 @@
         });
       });
       els.searchFilter.addEventListener("input", () => {
+        if (!["wire", "radar"].includes(state.page)) resetWire();
+        state.deskShown = {};
         state.filters.search = els.searchFilter.value.trim();
         renderFilteredViews();
         // Results are on the wire and the radar. From anywhere else, a search opens the wire.
         if (state.filters.search && !["wire", "radar"].includes(state.page)) go("wire");
       });
-      els.clearFilters.addEventListener("click", clearFilters);
+      const healthButtons = [byId("allSources"), byId("sourceIssues")];
+      healthButtons.forEach(button => button.addEventListener("click", () => {
+        healthButtons.forEach(tab => tab.setAttribute("aria-pressed", String(tab === button)));
+        renderSources();
+      }));
+      byId("radarMore").addEventListener("click", () => {
+        const previous = state.radarShown;
+        state.radarShown += RADAR_STEP;
+        renderFeed();
+        els.findingsGrid.querySelectorAll(".card h4 a")[previous]?.focus({ preventScroll: true });
+      });
+      document.querySelector(".wire-options").addEventListener("change", () => {
+        state.deskShown = {};
+        renderDesks();
+      });
+      byId("resetWire").addEventListener("click", () => openWire());
+      document.addEventListener("keydown", event => {
+        if (event.key !== "/" || event.ctrlKey || event.altKey || event.metaKey ||
+            byId("findingDialog").open || event.target.matches("input, select, textarea, [contenteditable]")) return;
+        event.preventDefault();
+        els.searchFilter.focus();
+        els.searchFilter.select();
+      });
+      els.clearFilters.addEventListener("click", () => clearFilters());
       els.watchMore.addEventListener("click", () => {
         state.watchExpanded = !state.watchExpanded;
         renderWatchlist();
@@ -2281,7 +2813,6 @@
         bindTickers();
         bindHome();
         bindEvents();
-        renderDeskLinks();
         showPage((readHash() || { page: "home" }).page, "");
         tickClock();
         setInterval(tickClock, 1000);
