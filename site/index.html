@@ -1592,6 +1592,28 @@
       }));
     }
 
+    const DATA_SCHEMA_VERSION = 2;
+
+    function validateDataSnapshot(payload) {
+      if (!payload || typeof payload !== "object" || Array.isArray(payload))
+        throw new Error("Invalid data snapshot");
+      if (payload.schema_version !== DATA_SCHEMA_VERSION)
+        throw new Error("Data format changed; refresh the page");
+      for (const key of ["headlines", "findings", "summaries", "watchlist", "foundationalTools", "sources"]) {
+        if (!Array.isArray(payload[key]) || payload[key].some(row => !row || typeof row !== "object" || Array.isArray(row)))
+          throw new Error(`Incomplete data snapshot (${key})`);
+      }
+      if (!parseMoment(payload.generated_at) || typeof payload.repository !== "string")
+        throw new Error("Invalid data snapshot metadata");
+    }
+
+    function snapshotRelation(candidate, previous) {
+      const was = parseMoment(previous);
+      if (!was) return "newer";
+      const next = parseMoment(candidate);
+      return next < was ? "older" : +next === +was ? "same" : "newer";
+    }
+
     async function loadFrankyData() {
       // GitHub Pages caches for a few minutes, and the query string asks for a fresh copy.
       const controller = new AbortController();
@@ -1609,13 +1631,14 @@
       } finally {
         clearTimeout(timeout);
       }
+      validateDataSnapshot(payload);
       return {
-        headlines: normalizeHeadlines(payload.headlines || []),
-        findings: normalizeFindings(payload.findings || []),
-        summaries: normalizeSummaries(payload.summaries || []),
-        watchlist: normalizeWatchlist(payload.watchlist || []),
-        tools: normalizeTools(payload.foundationalTools || []),
-        sources: payload.sources || [],
+        headlines: normalizeHeadlines(payload.headlines),
+        findings: normalizeFindings(payload.findings),
+        summaries: normalizeSummaries(payload.summaries),
+        watchlist: normalizeWatchlist(payload.watchlist),
+        tools: normalizeTools(payload.foundationalTools),
+        sources: payload.sources,
         meta: {
           generatedAt: pick(payload, "generated_at"),
           repository: pick(payload, "repository")
@@ -1669,6 +1692,10 @@
     }
 
     const searchText = () => state.filters.search.toLowerCase();
+
+    function radarDayChanged(previous, now) {
+      return new Date(previous).toDateString() !== new Date(now).toDateString();
+    }
 
     function findingInPeriod(item, days, asOf = state.asOf) {
       // Finding dates are calendar days (publisher date, or scanner's recorded day
@@ -2660,6 +2687,13 @@
       return groups;
     }
 
+    function updateRadarHistoryNote() {
+      const outside = state.findings.filter(item => !findingInPeriod(item, 60)).length;
+      const historyNote = byId("radarHistoryNote");
+      historyNote.hidden = !outside;
+      historyNote.textContent = outside ? `${outside} finding${outside === 1 ? " is" : "s are"} outside the last 60 calendar days. Use More filters to focus on recent findings.` : "";
+    }
+
     function renderFeed() {
       const filtering = isFilteringRadar();
       const latestRunId = getLatestFindingRunId();
@@ -2890,10 +2924,7 @@
       state.headlines = data.headlines;
       renderWireOptions();
       state.findings = data.findings;
-      const outside = state.findings.filter(item => !findingInPeriod(item, 60)).length;
-      const historyNote = byId("radarHistoryNote");
-      historyNote.hidden = !outside;
-      historyNote.textContent = outside ? `${outside} finding${outside === 1 ? " is" : "s are"} outside the last 60 calendar days. Use More filters to focus on recent findings.` : "";
+      updateRadarHistoryNote();
       state.findingsByUrl = indexFindings(data.findings);
       state.summaries = data.summaries;
       state.watchlist = data.watchlist;
@@ -2979,11 +3010,20 @@
       try {
         const data = await loadFrankyData();
         const firstLoad = !hasData;
-        if (firstLoad || data.meta.generatedAt !== state.meta.generatedAt) {
+        const relation = firstLoad ? "newer" : snapshotRelation(data.meta.generatedAt, state.meta.generatedAt);
+        if (relation === "older") throw new Error("An older data snapshot was returned");
+        if (relation === "newer") {
           byId("loadError").hidden = true;
           applyData(data);
         } else {
-          state.asOf = Date.now();
+          const now = Date.now();
+          const dayChanged = radarDayChanged(state.asOf, now);
+          state.asOf = now;
+          if (dayChanged) {
+            updateRadarHistoryNote();
+            renderTopStories();
+            renderFeed();
+          }
           // Nothing new, but "3h ago" and the 24-hour counts keep aging.
           renderDesks();
           renderStats();
