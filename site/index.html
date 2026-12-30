@@ -1247,6 +1247,11 @@
           <button class="btn" id="resetWire" type="button" hidden>Clear filters</button>
         </div>
         <p class="section-note" id="wireTaskNote" hidden>Task leads are recorded source mentions or exact catalog tags, including comparisons or limitations. They are not scores or confirmed capabilities.</p>
+        <div class="share-view" id="wireTaskActions" role="group" aria-label="Task discovery shortcuts" hidden>
+          <button type="button" class="btn" id="wireTaskRadar" aria-describedby="wireTaskRadarHint">Browse Radar leads</button>
+          <button type="button" class="btn" id="clearWireTask">Clear task</button>
+          <span class="section-note" id="wireTaskRadarHint">Radar count uses this task and search, not other Wire filters. Opening it replaces previous Radar filters.</span>
+        </div>
         <p class="section-note" id="wireEventTypeNote" hidden>Source channel or recorded publisher format, not confirmation of availability or publication time. Some release feeds supply modification dates only.</p>
         <p class="section-note" id="wireFamilyNote" hidden>Publisher family groups recorded sources, not the subject of a story.</p>
         <button class="btn" id="wireFamilyHealth" type="button" hidden>Check this configured family’s sources</button>
@@ -4238,6 +4243,27 @@
       }
     }
 
+    function validTaskLeadChoice(task) {
+      return task==="any" || TASK_GROUPS.some(group=>group.id===task);
+    }
+
+    function wireTaskRadarCount(items,task,search="") {
+      if(!validTaskLeadChoice(task)) return 0;
+      return items.filter(item=>matchesSearch(item,search)&&hasMention(taskEvidence(item),task)).length;
+    }
+
+    function renderWireTaskActions(task) {
+      const box=byId("wireTaskActions"),button=byId("wireTaskRadar");
+      if(!box||!button)return;
+      const valid=validTaskLeadChoice(task);
+      box.hidden=!valid;
+      if(!valid) return;
+      const count=wireTaskRadarCount(state.findings,task,state.filters.search);
+      const label=`Browse ${count} Radar lead${count===1?"":"s"}`;
+      if(button.textContent!==label) button.textContent=label;
+      button.disabled=count===0;
+    }
+
     function wireRadarMatchCounts(items, latestRunId, filters = state.filters) {
       const search = String(filters.search || "");
       if (!search) return { total: 0, filtered: 0 };
@@ -4276,6 +4302,7 @@
       const source = byId("wireSource").value, family = byId("wireFamily")?.value || "", eventType=byId("wireEventType")?.value||"",task=byId("wireTask")?.value||"";
       const taskNote=byId("wireTaskNote");
       if (taskNote) taskNote.hidden=!task;
+      renderWireTaskActions(task);
       const eventNote=byId("wireEventTypeNote");
       if (eventNote) eventNote.hidden=!eventType;
       const familyNote=byId("wireFamilyNote");
@@ -7199,6 +7226,16 @@
       els.searchFilter.value = state.filters.search;
     }
 
+    function openRadarForWireTask(task) {
+      if(!validTaskLeadChoice(task)||!wireTaskRadarCount(state.findings,task,state.filters.search)) return;
+      assignRadarFilters({task,search:state.filters.search});
+      byId("moreFilters").open=true;
+      byId("quickViews").open=false;
+      renderFilteredViews();
+      go("findings");
+      requestAnimationFrame(()=>els.feedTitle.focus({preventScroll:true}));
+    }
+
     function openAllRadarSearch() {
       const search = state.filters.search;
       if (!search) return;
@@ -7895,9 +7932,16 @@
         renderFeed();
         els.findingsGrid.querySelectorAll(".card h4 a")[previous]?.focus({ preventScroll: true });
       });
+      byId("wireTaskRadar").addEventListener("click",()=>openRadarForWireTask(byId("wireTask").value));
+      byId("clearWireTask").addEventListener("click",()=>{
+        const field=byId("wireTask");field.value="";
+        resetWireCount();
+        renderDesks();
+        field.focus({preventScroll:true});
+      });
       byId("radarTaskWire").addEventListener("click",()=>{
         const task=state.filters.task;
-        if (task!=="any" && !TASK_GROUPS.some(group=>group.id===task)) return;
+        if (!validTaskLeadChoice(task)) return;
         openWire({task,search:state.filters.search,retained:true,anchor:"timeline"});
         requestAnimationFrame(()=>byId("desksTitle").focus({preventScroll:true}));
       });

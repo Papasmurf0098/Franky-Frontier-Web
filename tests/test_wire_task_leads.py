@@ -46,3 +46,29 @@ class WireTaskLeads(unittest.TestCase):
           assert.deepEqual(selectWireRows([row],{task:"tts"}).pool,[row]);
           assert.equal(state.filters.task,"asr");
         """)
+
+    def test_reciprocal_radar_task_count_uses_only_task_and_search(self):
+        self.check("""
+          const rows=[
+            {id:"a",headline:"MLX TTS",priority:"High",access:"Laptop"},
+            {id:"b",headline:"MLX TTS",priority:"Medium",access:"Phone"},
+            {id:"c",headline:"GGUF TTS",priority:"High"},
+            {id:"d",headline:"MLX transcription",priority:"High"}
+          ];
+          state.filters.priority="High";state.filters.access="Laptop";state.filters.task="asr";
+          assert.equal(wireTaskRadarCount(rows,"tts","MLX"),2);
+          assert.equal(wireTaskRadarCount(rows,"any","MLX"),3);
+          assert.equal(wireTaskRadarCount(rows,"tts","GGUF"),1);
+          assert.equal(wireTaskRadarCount(rows,"not-valid","MLX"),0);
+          assert.equal(wireTaskRadarCount(rows,"","MLX"),0);
+          assert.equal(state.filters.task,"asr");
+          const box={hidden:true},button={disabled:true,textContent:""};
+          document.getElementById=id=>id==="wireTaskActions"?box:button;
+          state.findings=rows;state.filters.search="MLX";
+          renderWireTaskActions("tts");
+          assert.equal(box.hidden,false);assert.equal(button.disabled,false);assert.match(button.textContent,/2 Radar leads/);
+          renderWireTaskActions("image");
+          assert.equal(button.disabled,true);assert.match(button.textContent,/0 Radar leads/);
+          renderWireTaskActions("");
+          assert(box.hidden);
+        """)
