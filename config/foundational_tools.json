@@ -193,6 +193,22 @@
       "core_use_case": "Run compatible GGUF language models and serve local inference",
       "accessibility": "Laptop | Code | Runs locally",
       "why_foundational": "C/C++ inference engine with CLI and local server, including supported macOS/Metal builds. Compatible GGUF weights must be obtained separately; memory and context requirements vary by model and runtime. Review model licenses, server binding, network access and tool permissions (especially file read/write); no guaranteed hardware fit or offline setup.\nOfficial source: https://github.com/ggml-org/llama.cpp"
+    },
+    {
+      "tool_id": "open-webui",
+      "tool_name": "Open WebUI",
+      "category": "Assistant",
+      "core_use_case": "Self-host a chat and document workspace connected to local model servers",
+      "accessibility": "Laptop | Low-code | Runs locally",
+      "why_foundational": "Self-hosted browser interface with chat, knowledge retrieval and configurable model providers. Ollama, llama.cpp and LM Studio local servers are documented options. Chats and uploads are stored by the server unless configured otherwise; hosted providers, search, extraction and embedding services may transmit data or incur charges. Review access controls, storage encryption, server exposure, plugin permissions and separately downloaded models.\nOfficial source: https://docs.openwebui.com/"
+    },
+    {
+      "tool_id": "comfyui",
+      "tool_name": "ComfyUI",
+      "category": "Visual AI",
+      "core_use_case": "Build repeatable node-based workflows for image and supported multimodal generation",
+      "accessibility": "Laptop | Low-code | Runs locally",
+      "why_foundational": "Visual workflow editor and inference engine with supported local Desktop/manual setups, including Apple Silicon. Workflows need compatible model files, assets, custom nodes and dependencies; hardware and runtime support depend on the workflow. Custom nodes execute code, so use trusted packages and review permissions; partner API nodes and Comfy Cloud can transmit data or require credits. No verified model fit, output quality or offline setup.\nOfficial source: https://docs.comfy.org/"
     }
   ]
 }

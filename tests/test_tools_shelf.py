@@ -13,7 +13,7 @@ class ToolsShelfConfig(unittest.TestCase):
         ids={t["tool_id"] for t in tools}
         old={"chatgpt","claude","gemini","zapier","hugging-face","ollama","lm-studio","whisper"}
         self.assertTrue(old <= ids)
-        self.assertTrue({"fish-speech","mlx-audio","transformers-js","n8n","mcp-inspector","piper","hermes-agent","pocketpal","anythingllm","llm-cli","open-interpreter-rust","omlx","mlx-vlm","docling","qwen-code","llama-cpp"} <= ids)
+        self.assertTrue({"fish-speech","mlx-audio","transformers-js","n8n","mcp-inspector","piper","hermes-agent","pocketpal","anythingllm","llm-cli","open-interpreter-rust","omlx","mlx-vlm","docling","qwen-code","llama-cpp","open-webui","comfyui"} <= ids)
         self.assertEqual(len(ids),len(tools))
         self.assertTrue(all("\nOfficial source: https://" in t["why_foundational"] for t in tools))
         store=temp_store(self)
@@ -21,7 +21,7 @@ class ToolsShelfConfig(unittest.TestCase):
         first=store.dashboard_data()["foundationalTools"]
         store.seed_tools(tools,"2026-12-31")
         self.assertEqual(store.dashboard_data()["foundationalTools"],first)
-        self.assertEqual(len(first),24)
+        self.assertEqual(len(first),26)
         inspector=next(t for t in first if t["tool_id"]=="mcp-inspector")
         self.assertIn("https://github.com/modelcontextprotocol/inspector",inspector["why_foundational"])
         self.assertIn("Configured services",inspector["why_foundational"])
@@ -67,6 +67,14 @@ class ToolsShelfConfig(unittest.TestCase):
         self.assertEqual(llama["accessibility"],"Laptop | Code | Runs locally")
         self.assertIn("GGUF",llama["why_foundational"])
         self.assertIn("https://github.com/ggml-org/llama.cpp",llama["why_foundational"])
+        webui=next(t for t in first if t["tool_id"]=="open-webui")
+        comfy=next(t for t in first if t["tool_id"]=="comfyui")
+        self.assertIn("https://docs.openwebui.com/",webui["why_foundational"])
+        self.assertIn("stored",webui["why_foundational"])
+        self.assertIn("hosted",webui["why_foundational"])
+        self.assertEqual(comfy["category"],"Visual AI")
+        self.assertIn("custom nodes",comfy["why_foundational"].lower())
+        self.assertIn("https://docs.comfy.org/",comfy["why_foundational"])
         self.assertTrue(all(t["date_added"]=="2026-12-30" for t in first))
 
 

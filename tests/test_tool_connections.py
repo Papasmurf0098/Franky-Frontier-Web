@@ -73,3 +73,25 @@ class DocumentedToolConnections(unittest.TestCase):
           assert.equal(selectToolRows(state.tools,"mode:connections").length,0);
           assert.equal(toolConnectionMarkup(llama),"");
         """)
+
+    def test_open_webui_exact_providers_and_existing_release_channels(self):
+        self.check(r"""
+          const webui={id:"open-webui",name:"Open WebUI"},comfy={id:"comfyui",name:"ComfyUI"};
+          const ollama={id:"ollama",name:"Ollama"},llama={id:"llama-cpp",name:"llama.cpp"},lm={id:"lm-studio",name:"LM Studio"};
+          state.tools=[webui,comfy,ollama,llama,lm,{id:"other",name:"Open WebUI"}];
+          assert.deepEqual(toolConnectionRows(webui).map(x=>x.target.id),["ollama","llama-cpp","lm-studio"]);
+          assert.deepEqual(toolConnectionRows(llama).map(x=>x.target.id),["open-webui"]);
+          assert.equal(toolConnectionRows(comfy).length,0);
+          assert.equal(toolConnectionRows({id:"other"}).length,0);
+          assert.match(toolConnectionMarkup(webui),/starting-with-llama-cpp/);
+          assert.equal(TOOL_NEWS_TERMS.get("open-webui"),"Open WebUI");
+          assert.equal(TOOL_NEWS_TERMS.get("comfyui"),"ComfyUI");
+          state.sources=[{name:"Open WebUI Releases"},{name:"ComfyUI Releases"},{name:"ComfyUI Preview"}];
+          assert.equal(configuredToolReleaseSource(webui),"Open WebUI Releases");
+          assert.equal(configuredToolReleaseSource(comfy),"ComfyUI Releases");
+          assert.equal(releaseGuideForSource("Open WebUI Releases").id,"open-webui");
+          assert.equal(releaseGuideForSource("ComfyUI Releases").id,"comfyui");
+          assert.equal(releaseGuideForSource("ComfyUI Preview"),null);
+          state.sources=[];assert.equal(configuredToolReleaseSource(comfy),"");
+          state.tools=[webui,comfy];assert.equal(toolConnectionRows(webui).length,0);
+        """)

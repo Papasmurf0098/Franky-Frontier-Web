@@ -5405,9 +5405,9 @@
       ["chatgpt","ChatGPT"], ["claude","Claude"], ["gemini","Gemini"], ["zapier","Zapier"],
       ["hugging-face","Hugging Face"], ["ollama","Ollama"], ["lm-studio","LM Studio"], ["whisper","Whisper"],
       ["fish-speech","Fish Audio"], ["mlx-audio","MLX Audio"], ["transformers-js","Transformers.js"], ["n8n","n8n"],
-      ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"], ["llm-cli","LLM CLI"], ["open-interpreter-rust","Open Interpreter"], ["omlx","oMLX"], ["mlx-vlm","MLX-VLM"], ["docling","Docling"], ["qwen-code","Qwen Code"], ["llama-cpp","llama.cpp"]
+      ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"], ["llm-cli","LLM CLI"], ["open-interpreter-rust","Open Interpreter"], ["omlx","oMLX"], ["mlx-vlm","MLX-VLM"], ["docling","Docling"], ["qwen-code","Qwen Code"], ["llama-cpp","llama.cpp"], ["open-webui","Open WebUI"], ["comfyui","ComfyUI"]
     ]);
-    const TOOL_RELEASE_SOURCES = new Map([["piper","Piper Releases"],["mcp-inspector","MCP Inspector Releases"],["mlx-audio","MLX Audio Releases"],["hermes-agent","Hermes Agent Stable Releases"],["pocketpal","PocketPal AI Releases"],["anythingllm","AnythingLLM Releases"],["ollama","Ollama Releases"],["llm-cli","LLM CLI Releases"],["open-interpreter-rust","Open Interpreter Rust Releases"],["omlx","oMLX Releases"],["mlx-vlm","MLX-VLM Releases"],["docling","Docling Releases"],["qwen-code","Qwen Code Releases"]]);
+    const TOOL_RELEASE_SOURCES = new Map([["piper","Piper Releases"],["mcp-inspector","MCP Inspector Releases"],["mlx-audio","MLX Audio Releases"],["hermes-agent","Hermes Agent Stable Releases"],["pocketpal","PocketPal AI Releases"],["anythingllm","AnythingLLM Releases"],["ollama","Ollama Releases"],["llm-cli","LLM CLI Releases"],["open-interpreter-rust","Open Interpreter Rust Releases"],["omlx","oMLX Releases"],["mlx-vlm","MLX-VLM Releases"],["docling","Docling Releases"],["qwen-code","Qwen Code Releases"],["open-webui","Open WebUI Releases"],["comfyui","ComfyUI Releases"]]);
 
     function releaseGuideForSource(source) {
       if (!source || !state.sources.some(row=>row.name===source)) return null;
@@ -5448,7 +5448,10 @@
       {client:"anythingllm",provider:"omlx",detail:"Start an oMLX server with a compatible MLX model, then select its documented provider in AnythingLLM.",docs:"https://docs.anythingllm.com/setup/llm-configuration/local/omlx"},
       {client:"llm-cli",provider:"ollama",detail:"Use the documented llm-ollama plugin with a configured Ollama model.",docs:"https://llm.datasette.io/en/stable/plugins/directory.html"},
       {client:"llm-cli",provider:"lm-studio",detail:"Use the documented llm-lmstudio plugin or a configured compatible endpoint.",docs:"https://llm.datasette.io/en/stable/plugins/directory.html"},
-      {client:"open-interpreter-rust",provider:"llama-cpp",detail:"Rust 0.0.71 standard archive excludes llama-server and GGUF weights; supply a compatible engine and model. Check release-specific requirements.",docs:"https://github.com/openinterpreter/openinterpreter/releases/tag/rust-v0.0.71"}
+      {client:"open-interpreter-rust",provider:"llama-cpp",detail:"Rust 0.0.71 standard archive excludes llama-server and GGUF weights; supply a compatible engine and model. Check release-specific requirements.",docs:"https://github.com/openinterpreter/openinterpreter/releases/tag/rust-v0.0.71"},
+      {client:"open-webui",provider:"ollama",detail:"Configure a reachable Ollama server and downloaded compatible model; document and other providers are configured separately.",docs:"https://docs.openwebui.com/getting-started/quick-start/connect-a-provider/starting-with-ollama/"},
+      {client:"open-webui",provider:"llama-cpp",detail:"Connect to the compatible llama-server endpoint with separately obtained GGUF weights; review server access and supported model features.",docs:"https://docs.openwebui.com/getting-started/quick-start/connect-a-provider/starting-with-llama-cpp/"},
+      {client:"open-webui",provider:"lm-studio",detail:"Start LM Studio’s local server and add its documented OpenAI-compatible connection; check permissions and provider settings.",docs:"https://docs.openwebui.com/getting-started/quick-start/connect-a-provider/starting-with-openai-compatible/"}
     ];
 
     function toolConnectionRows(tool) {
