@@ -759,6 +759,8 @@
     .tool-filter input { padding: 0 14px; border-radius: var(--radius-s); }
     .tool-filter .btn, #wireToolGuide { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
     .tool-link { min-height: 32px; }
+    .scoring-evidence { margin-block: 10px; overflow-wrap: anywhere; }
+    .scoring-evidence .btn { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
     .tool-news-action { min-height: 44px; width: fit-content; max-width: 100%; margin-top: 4px; white-space: normal; overflow-wrap: anywhere; }
     .tool-detail summary { font-size: .78rem; color: var(--turquoise-400); min-height: 32px; padding-block: 7px; cursor: pointer; }
     @media (max-width: 760px) { .tool-link, .tool-detail summary { min-height: 44px; } }
@@ -4289,6 +4291,17 @@
       return configuredFamilySize(family)>=2 ? `<button class="btn" type="button" data-source-family-health="${safeText(family)}">Check ${safeText(family)} configured sources</button>` : "";
     }
 
+    function scoringRunMarkup(item) {
+      const {first,last,relation}=scoringRunEvidence(item);
+      const label=relation==="rescored"?"Older finding was rescored; this is not proof of a source change.":relation==="same"?"Same recorded scan for first and last score.":"Scoring history is incomplete or inconsistent.";
+      return `<div class="scoring-evidence"><h3>Recorded scoring history</h3>
+        <p class="card-note"><b>First scoring scan:</b> ${safeText(first||"Not recorded or invalid")}</p>
+        <p class="card-note"><b>Last scoring scan:</b> ${safeText(last||"Not recorded or invalid")}</p>
+        <p class="card-note">${safeText(label)} Scoring scan IDs are not publication times.</p>
+        ${last?`<a class="btn" data-scoring-run href="${safeText(makeSharedFragment("radar",{runId:last}))}">Browse retained Radar last scored in this scan</a>`:""}
+      </div>`;
+    }
+
     function radarPublisherAction(item) {
       return item.sourceName ? `<div class="mention-actions"><button class="btn" type="button" data-radar-source="${safeText(item.sourceName)}">Find all from this publisher</button>${radarFamilyAction(item)}${radarFamilyHealthAction(item)}${radarHealthAction(item)}</div>` : "";
     }
@@ -4317,6 +4330,7 @@
         ${taskDetails(item)}
         ${hubModelDetail(item)}
         ${repeatEvidenceNote(item)}
+        ${scoringRunMarkup(item)}
         ${mentionActions(item)}
         ${taskActions(item)}
         ${radarPublisherAction(item)}
@@ -4497,6 +4511,7 @@
     }
 
     function compareCard(item) {
+      const scoring=scoringRunEvidence(item);
       const hub = effectiveHubEvidence(item), tasks = taskEvidence(item), mentions = sourceMentions(item), watch = watchRowsFor(item.sourceUrl);
       const field = (label,value) => `<dt>${safeText(label)}</dt><dd>${safeText(value || "Not recorded")}</dd>`;
       const taskText = tasks.map(row=>`${row.term} (${row.field})`).slice(0,3).join(" · ");
@@ -4510,6 +4525,8 @@
           ${field("Home-use component",recordedHomeScore(item)===null?"Not recorded":recordedHomeScore(item)+"/5 (saved heuristic, not verified fit)") }
           ${field("Source", [item.sourceName,item.sourceTier].filter(Boolean).join(" · "))}
           ${field(findingDateKind(item)||"Recorded date",parseDay(item.date)?item.date:"")}
+          ${field("First scoring scan",scoring.first)}
+          ${field("Last scoring scan",scoring.last)}
           ${field("Recorded access",item.access)}
           ${field("Recorded summary",shortlistLine(displaySummary(item),160))}
           ${field("At home",practicalGuidance(item))}
@@ -5597,6 +5614,13 @@
       return m && calendarParts(m[1]) && Number(m[2])<=23 && Number(m[3])<=59 && Number(m[4])<=59 ? value : "";
     }
 
+    function scoringRunEvidence(item) {
+      const last=scanRunId(item?.runId);
+      let first=scanRunId(item?.firstRunId);
+      if (first && last && compareRunIds(first,last)>0) first="";
+      return {first,last,relation:first&&last?(compareRunIds(first,last)===0?"same":"rescored"):"unknown"};
+    }
+
     function radarScoredAfter(item, cutoff) {
       return Boolean(scanRunId(cutoff) && scanRunId(item.runId) && compareRunIds(item.runId,cutoff)>0);
     }
@@ -5605,8 +5629,9 @@
 
     function radarSinceGroup(item, cutoff) {
       if (!radarScoredAfter(item,cutoff)) return "";
-      if (!scanRunId(item.firstRunId) || compareRunIds(item.firstRunId,item.runId)>0) return "unknown";
-      return compareRunIds(item.firstRunId,cutoff)>0 ? "new" : "older";
+      const {first}=scoringRunEvidence(item);
+      if (!first) return "unknown";
+      return compareRunIds(first,cutoff)>0 ? "new" : "older";
     }
 
     function radarSinceGroupCounts(items,latestRunId) {
@@ -6548,6 +6573,10 @@
           lines.push(`   Recorded access: ${shortlistLine(item.access)||"Not recorded"}`);
           lines.push(`   Saved heuristic score: ${Number.isFinite(item.score)?item.score:"Unknown"} (not a benchmark)`);
         }
+        if (explicit || state.filters.sinceRun) {
+          const scoring=scoringRunEvidence(item);
+          if (scoring.first || scoring.last) lines.push(`   First scoring scan: ${scoring.first||"Not recorded or invalid"} · Last scoring scan: ${scoring.last||"Not recorded or invalid"} (not publication times)`);
+        }
         if (explicit || state.sort==="home" || state.filters.homeScore) lines.push(`   Recorded home-use score: ${recordedHomeScore(item)===null?"Unavailable":recordedHomeScore(item)+"/5"} (saved heuristic, not verified suitability)`);
         if (RADAR_STATUSES.includes(item.status)) lines.push(`   Saved status: ${item.status}`);
         if (item.repeat) lines.push(`   ${repeatTitleLabel(item)} among prior saved headlines at capture (not independent confirmation).`);
@@ -6737,6 +6766,15 @@
           if (dialog.open) dialog.close();
           go(watchLink.hash.slice(1));
           requestAnimationFrame(() => byId("desksTitle").focus({ preventScroll: true }));
+          return;
+        }
+        const scoringLink=event.target.closest("a[data-scoring-run]");
+        if (scoringLink && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+          event.preventDefault();
+          const dialog=byId("findingDialog");
+          if (dialog.open) dialog.close();
+          go(scoringLink.hash.slice(1));
+          requestAnimationFrame(()=>els.feedTitle.focus({preventScroll:true}));
           return;
         }
         const historyLink = event.target.closest("a[data-history-wire], a[data-history-wire-since], a[data-history-radar], a[data-history-radar-since]");
