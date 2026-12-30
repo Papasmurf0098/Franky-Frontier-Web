@@ -775,6 +775,9 @@
     .source-lookup .field { flex: 1 1 240px; max-width: 440px; min-width: 0; }
     .source-lookup input { width: 100%; min-height: 44px; border-radius: var(--radius-s); padding: 0 14px; font-size: 1rem; }
     .source-lookup .btn { min-height: 44px; }
+    .source-eligibility-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 12px 0; }
+    .source-eligibility-controls .field { flex: 1 1 190px; max-width: 440px; min-width: 0; }
+    .source-eligibility-controls select { width: 100%; min-height: 44px; }
     .source-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 0 36px; }
     .source-grid > li { padding: 12px 0; box-shadow: inset 0 1px 0 var(--line-soft); }
     .source-name { display: flex; align-items: center; gap: 9px; font-size: 0.9rem; font-weight: 500; }
@@ -1416,6 +1419,8 @@
           <h2 id="sourcesTitle" tabindex="-1">Sources</h2>
           <p class="section-note" id="sourcesSummary" role="status">No sources checked yet</p>
           <p class="section-note" id="sourceSnapshot">Snapshot generation time unknown</p>
+          <p class="section-note" id="sourceEligibilitySummary">Eligibility evidence unavailable until loaded.</p>
+          <p class="section-note" id="sourceNextSlot"></p>
         </div>
         <div class="tabs" role="group" aria-label="Source health">
           <button class="tab" type="button" id="allSources" aria-pressed="true">All sources</button>
@@ -1427,6 +1432,20 @@
             <input id="sourceHealthSearch" type="search" autocomplete="off" placeholder="e.g. Hugging Face" />
           </div>
           <button class="btn" id="clearSourceHealthSearch" type="button" hidden>Clear name</button>
+        </div>
+        <div class="source-eligibility-controls">
+          <div class="field">
+            <label for="sourceEligibilityFilter">Next check eligibility</label>
+            <select id="sourceEligibilityFilter">
+              <option value="">Any eligibility</option><option value="eligible">Eligible</option>
+              <option value="waiting">Waiting for cadence or retry</option><option value="paused">Paused / server wait</option>
+              <option value="unknown">Timing unavailable</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="sourceOrder">Order sources</label>
+            <select id="sourceOrder"><option value="health">Latest check health</option><option value="next">Earliest eligibility</option></select>
+          </div>
         </div>
         <p class="section-note" id="sourceResults" role="status"></p>
         <ul class="source-grid" id="sourceGrid"></ul>
@@ -1918,7 +1937,7 @@
         summaries: normalizeSummaries(payload.summaries),
         watchlist: normalizeWatchlist(payload.watchlist),
         tools: normalizeTools(payload.foundationalTools),
-        sources: payload.sources,
+        sources: payload.schema_version === 3 ? payload.sources : payload.sources.map(({ eligibility, ...source }) => source),
         meta: {
           schemaVersion: payload.schema_version,
           generatedAt: pick(payload, "generated_at"),
@@ -4224,15 +4243,54 @@
       return result;
     }
 
-    function selectSourceHealth(rows, query, onlyIssues, exact = false) {
+    function eligibilityMoment(value) {
+      if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value)) return null;
+      const ms = Date.parse(value);
+      return Number.isFinite(ms) && new Date(ms).toISOString().replace(".000Z", "Z") === value ? ms : null;
+    }
+
+    function sourceEligibility(source, now) {
+      const info = source.eligibility;
+      const unknown = { kind: "unknown", at: null, reason: "unknown" };
+      if (!info || !Number.isSafeInteger(info.cadence_hours) || info.cadence_hours < 1 ||
+          !["first_check", "cadence", "retry", "cooldown", "server_wait"].includes(info.reason) ||
+          !Number.isFinite(now)) return unknown;
+      const at = eligibilityMoment(info.eligible_at);
+      const pause = eligibilityMoment(info.pause_until);
+      const server = eligibilityMoment(info.server_wait_until);
+      if ((info.reason !== "first_check" && at === null) ||
+          (info.reason === "first_check" && info.eligible_at !== "") ||
+          (info.pause_until !== "" && pause === null) || (info.server_wait_until !== "" && server === null) ||
+          (pause !== null && (at === null || pause > at)) || (server !== null && (at === null || server > at))) return unknown;
+      if (at === null || at <= now) return { kind: "eligible", at, reason: info.reason };
+      if ((pause !== null && pause > now) || (server !== null && server > now)) {
+        const reason = pause !== null && pause > now && (server === null || pause > server) ? "cooldown" : "server_wait";
+        return { kind: "paused", at, reason };
+      }
+      return { kind: "waiting", at, reason: info.reason };
+    }
+
+    function sourceEligibilityCounts(rows, now) {
+      const result = { eligible: 0, waiting: 0, paused: 0, unknown: 0 };
+      rows.forEach(source => result[sourceEligibility(source, now).kind]++);
+      return result;
+    }
+
+    function selectSourceHealth(rows, query, onlyIssues, exact = false, eligibility = "", now = Date.now(), order = "health") {
       const terms = String(query || "").toLowerCase().trim().split(/\s+/).filter(Boolean);
+      const byHealth = (a, b) => TONE_ORDER[sourceInfo(a).tone] - TONE_ORDER[sourceInfo(b).tone] ||
+        String(a.name).localeCompare(String(b.name));
+      const nextTime = row => {
+        const value = sourceEligibility(row, now);
+        return value.kind === "unknown" ? Infinity : (value.at ?? -Infinity);
+      };
       return rows.filter(source => {
         if (onlyIssues && sourceInfo(source).tone === "good") return false;
+        if (eligibility && sourceEligibility(source, now).kind !== eligibility) return false;
         if (exact && query) return source.name === query;
         const name = String(source.name || "").toLowerCase();
         return terms.every(term => name.includes(term));
-      }).sort((a, b) => TONE_ORDER[sourceInfo(a).tone] - TONE_ORDER[sourceInfo(b).tone] ||
-        String(a.name).localeCompare(String(b.name)));
+      }).sort((a, b) => (order === "next" ? nextTime(a) - nextTime(b) : 0) || byHealth(a, b));
     }
 
     function setSourceHealthQuery(query = "", exact = false) {
@@ -4247,6 +4305,7 @@
       const dialog = byId("findingDialog");
       if (dialog.open) dialog.close();
       setSourceHealthQuery(name, true);
+      byId("sourceEligibilityFilter").value = "";
       byId("allSources").click();
       go("sources");
       requestAnimationFrame(() => byId("sourcesTitle").focus({ preventScroll: true }));
@@ -4257,7 +4316,30 @@
       return label ? `<time datetime="${safeText(value)}" title="${safeText(value)}">${safeText(label)}</time>` : "";
     }
 
-    function sourceCard(source, count, radarCount = 0) {
+    function sourceEligibilityTime(value) {
+      const date = new Date(value);
+      const label = date.toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric",
+        hour: "numeric", minute: "2-digit", ...(date.getUTCSeconds() ? { second: "2-digit" } : {}), timeZoneName: "short" });
+      return `<time datetime="${safeText(date.toISOString())}" title="${safeText(date.toISOString())}">${safeText(label)}</time>`;
+    }
+
+    function sourceEligibilityMarkup(source, now) {
+      const value = sourceEligibility(source, now);
+      if (value.kind === "unknown") return '<p class="source-history">Eligibility timing unavailable in this snapshot.</p>';
+      const cadence = `Usual cadence: ${source.eligibility.cadence_hours}h`;
+      const message = value.kind === "eligible" ? (value.at === null ? "Eligible for first check" : "Eligible based on saved checks")
+        : value.kind === "paused" ? (value.reason === "server_wait" ? "Server wait" : "Failure cooldown")
+        : value.reason === "retry" ? "Waiting for retry" : "Waiting for cadence";
+      const waits = [];
+      const server = eligibilityMoment(source.eligibility.server_wait_until), paused = eligibilityMoment(source.eligibility.pause_until);
+      if (server !== null && server > now) waits.push(`Server wait until ${sourceEligibilityTime(server)}`);
+      if (paused !== null && paused > now) waits.push(`Failure cooldown until ${sourceEligibilityTime(paused)}`);
+      return `<p class="source-history"><strong>${message}</strong> · ${cadence}${value.at !== null ?
+        ` · ${value.kind === "eligible" ? "Eligible since" : "Earliest eligible"} ${sourceEligibilityTime(value.at)}` : ""}${waits.length ?
+        `<br>${waits.join(" · ")}` : ""}</p>`;
+    }
+
+    function sourceCard(source, count, radarCount = 0, now = Date.now()) {
       const info = sourceInfo(source);
       const checked = sourceTime(source.last_checked) || "Never";
       const lastSuccess = sourceTime(source.last_success);
@@ -4267,6 +4349,7 @@
           <p class="source-name"><span class="dot" aria-hidden="true"></span>${safeText(source.name)}</p>
           <p class="source-state">${safeText(info.label)}, checked ${checked}</p>
           ${source.detail ? `<p class="source-state">${safeText(source.detail)}</p>` : ""}
+          ${sourceEligibilityMarkup(source, now)}
           ${info.tone !== "good" ? `<p class="source-history">${lastSuccess ? `Last successful check: ${lastSuccess}` : "No successful check recorded"}${failures ? ` · ${failures} consecutive failure${failures === 1 ? "" : "s"}` : ""}</p>` : ""}
           ${count ? `<button class="text-link" type="button" data-source="${safeText(source.name)}">${count} on the wire (latest view) ${ICON_OUT}</button>`
             : `<button class="text-link" type="button" data-retained-source="${safeText(source.name)}">Search retained Wire ${ICON_OUT}</button>`}
@@ -4274,27 +4357,59 @@
         </li>`;
     }
 
+    let previousSourceMarkup = "";
     function renderSources() {
+      const now = Date.now(), nextSlot = nextScanAt(now).getTime();
+      const summary = byId("sourceEligibilitySummary"), next = byId("sourceNextSlot");
+      const filter = byId("sourceEligibilityFilter"), order = byId("sourceOrder");
       if (!state.sources.length) {
         els.sourcesSummary.textContent = "No sources checked yet";
+        summary.textContent = "Eligibility evidence unavailable.";
+        next.textContent = "";
         byId("sourceResults").textContent = "";
-        els.sourceGrid.innerHTML = "";
+        els.sourceGrid.innerHTML = previousSourceMarkup = "";
         return;
       }
       const { read, unchanged, attention } = sourceHealthCounts(state.sources);
       els.sourcesSummary.textContent = `Latest recorded checks: ${read} read, ${unchanged} unchanged, ${attention} need attention (${state.sources.length} configured).`;
+      const total = sourceEligibilityCounts(state.sources, now);
+      summary.textContent = `From saved checks, not actual scan activity: ${total.eligible} eligible, ${total.waiting} waiting, ${total.paused} paused / server wait, ${total.unknown} timing unavailable.`;
+      const atSlot = sourceEligibilityCounts(state.sources, nextSlot);
+      next.innerHTML = total.unknown === state.sources.length ? "" :
+        `At the next scheduled slot (${sourceEligibilityTime(nextSlot)}), ${atSlot.eligible} would be eligible if nothing changes. GitHub may start late.`;
       const issues = byId("sourceIssues");
       issues.textContent = `Needs attention (${attention})`;
       const onlyIssues = issues.getAttribute("aria-pressed") === "true";
       const query = state.sourceHealthQuery;
-      const list = selectSourceHealth(state.sources, query, onlyIssues, state.sourceHealthExact);
-      const filtered = onlyIssues || Boolean(query.trim());
+      const matching = selectSourceHealth(state.sources, query, onlyIssues, state.sourceHealthExact, "", now);
+      const prospective = sourceEligibilityCounts(matching, now);
+      const labels = { "": "Any eligibility", eligible: "Eligible", waiting: "Waiting for cadence or retry",
+        paused: "Paused / server wait", unknown: "Timing unavailable" };
+      for (const option of filter.options) {
+        const count = option.value ? prospective[option.value] : matching.length;
+        const label = `${labels[option.value]} (${count})`;
+        if (option.textContent !== label) option.textContent = label;
+      }
+      const list = selectSourceHealth(state.sources, query, onlyIssues, state.sourceHealthExact, filter.value, now, order.value);
+      const filtered = onlyIssues || Boolean(query.trim()) || Boolean(filter.value);
       byId("sourceResults").textContent = filtered ? `Showing ${list.length} of ${state.sources.length} sources${state.sourceHealthExact ? " (exact publisher)" : ""}` : "";
       const counts = new Map();
       state.headlines.forEach(item => counts.set(item.sourceName, (counts.get(item.sourceName) || 0) + 1));
       const radarCounts = new Map();
       state.findings.forEach(item => radarCounts.set(item.sourceName, (radarCounts.get(item.sourceName) || 0) + 1));
-      els.sourceGrid.innerHTML = list.map(source => sourceCard(source, counts.get(source.name), radarCounts.get(source.name))).join("") || (query.trim() ? "<li>No source matches the selected name and health filter. Try another name or clear it.</li>" : "<li>All sources have a successful latest check.</li>");
+      const markup = list.map(source => sourceCard(source, counts.get(source.name), radarCounts.get(source.name), now)).join("") ||
+        (filter.value || query.trim() ? "<li>No source matches these filters. Try another name or eligibility option.</li>" : "<li>All sources have a successful latest check.</li>");
+      if (markup !== previousSourceMarkup) {
+        const focused = els.sourceGrid.contains(document.activeElement) ? document.activeElement : null;
+        const key = focused && ["source", "retainedSource", "radarSource"].find(name => focused.dataset[name]);
+        const name = key ? focused.dataset[key] : "";
+        els.sourceGrid.innerHTML = markup;
+        previousSourceMarkup = markup;
+        if (key) {
+          const replacement = [...els.sourceGrid.querySelectorAll("button")].find(button => button.dataset[key] === name);
+          (replacement || filter).focus({ preventScroll: true });
+        }
+      }
     }
 
     function renderHome() {
@@ -4465,6 +4580,7 @@
           renderActivity();
           renderTiles();
           TICKERS.forEach(renderTicker);
+          if (state.page === "sources") renderSources();
         }
         showStatus();
         hasData = true;
@@ -4599,6 +4715,7 @@
 
     function showPage(page, anchor) {
       state.page = page;
+      if (page === "sources" && hasData) renderSources();
       document.querySelectorAll("[data-page]").forEach(section => { section.hidden = section.dataset.page !== page; });
       document.querySelectorAll("[data-nav]").forEach(link => {
         if (link.dataset.nav === page) link.setAttribute("aria-current", "page");
@@ -5034,6 +5151,8 @@
         renderSources();
         byId("sourceHealthSearch").focus();
       });
+      byId("sourceEligibilityFilter").addEventListener("change", renderSources);
+      byId("sourceOrder").addEventListener("change", renderSources);
       const healthButtons = [byId("allSources"), byId("sourceIssues")];
       healthButtons.forEach(button => button.addEventListener("click", () => {
         healthButtons.forEach(tab => tab.setAttribute("aria-pressed", String(tab === button)));

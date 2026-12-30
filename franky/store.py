@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple
 
 from . import DATA_SCHEMA_VERSION
+from .eligibility import authority_waits, eligibility
 from .timeutil import iso, now_utc, parse_ts
 
 SCHEMA = """
@@ -272,7 +273,8 @@ class Store:
 
     def dashboard_data(self, *, include_all_headlines: bool = False,
                        observation_sources: Optional[List[Dict]] = None,
-                       as_of: Optional[datetime] = None) -> Dict:
+                       as_of: Optional[datetime] = None,
+                       include_configured_sources: bool = False) -> Dict:
         """The body of data.json. site/index.html depends on these exact keys. See AGENT.md."""
         # A later ledger observation belongs to the Wire row only when the
         # current enabled publisher name has one unambiguous exact source URL.
@@ -335,9 +337,21 @@ class Store:
             report_name = run.pop("report_name", None)
             run["link_to_report"] = "reports/%s" % report_name if report_name else ""
             summaries.append(run)
+        if include_configured_sources and observation_sources is not None:
+            # Derive from the same state snapshot before removing private fields.
+            waits = authority_waits(sources)
+            states = {row["url"]: row for row in sources}
+            active = []
+            for config in observation_sources:
+                if config.get("enabled", True):
+                    url = config["url"]
+                    row = states.get(url, {"url": url, "status": "", "last_checked": "", "detail": ""})
+                    active.append(dict(row, name=config["name"], eligibility=eligibility(config, row, waits)))
+            sources = sorted(active, key=lambda row: row["name"])
         for source in sources:
             source.pop("etag", None)
             source.pop("last_modified", None)
+            source.pop("retry_not_before", None)
         return {
             "schema_version": DATA_SCHEMA_VERSION,
             "updatedAt": runs[0]["finished_at"] if runs else "",

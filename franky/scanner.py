@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from .adapters import ADAPTERS, AdapterError
+from .eligibility import ERROR_RETRY_HOURS, FAILED_STATUSES, cadence_due_at
 from .fetcher import FetchError, Fetcher, RobotsBlocked, host_in_domain, site_domain
 from .parsing import FeedError, canonical_url, external_url, key_sentences, looks_like_feed, parse_feed, parse_page
 from .report import render_report
@@ -30,7 +31,6 @@ from .timeutil import iso, now_utc, parse_ts
 CLUSTER_THRESHOLD = 0.55
 CIRCUIT_FAILURE_LIMIT = 3
 CIRCUIT_COOLDOWN = timedelta(hours=24)
-ERROR_RETRY_HOURS = 1
 SHORT_SUMMARY_CHARS = 80
 SUMMARY_LIMIT = 420
 TITLE_LIMIT = 240
@@ -42,7 +42,6 @@ FEED_READ_LIMIT = 50
 URL_DATE_TOKEN = re.compile(r"\{(epoch|date)_days_ago:(\d+)\}")
 # API sources must work with no account. A key in the config would also end up in a public repo.
 CREDENTIAL_IN_URL = re.compile(r"(api_?key|access_?token|client_secret|auth|password|token)=", re.I)
-FAILED_STATUSES = {"error", "robots_blocked", "empty", "offline"}
 # The sections of the news hub. Every source files its headlines under one of these.
 DESKS = ("Labs", "Industry", "Research", "Builders", "Community", "Releases")
 DEFAULT_DESK = "Industry"
@@ -143,8 +142,7 @@ def source_due(source: Dict, state: Dict, now: datetime) -> Tuple[bool, str]:
     last_checked = parse_ts(state.get("last_checked"))
     if not last_checked:
         return True, "first check"
-    hours = ERROR_RETRY_HOURS if state.get("status") in FAILED_STATUSES else int(source.get("cadence_hours", 24))
-    due_at = last_checked + timedelta(hours=hours)
+    due_at = cadence_due_at(source, state, last_checked)
     if now >= due_at:
         return True, "due"
     return False, "next check %s" % iso(due_at)

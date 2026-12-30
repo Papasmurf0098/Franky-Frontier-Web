@@ -43,18 +43,9 @@ def build_site(
 
     # One store snapshot drives both files; no second read of the headlines.
     generated = now or now_utc()
-    data = store.dashboard_data(include_all_headlines=True, observation_sources=sources, as_of=generated)
+    data = store.dashboard_data(include_all_headlines=True, observation_sources=sources, as_of=generated,
+                                include_configured_sources=True)
     data["headlines"], older = split_wire(data["headlines"])
-    if sources is not None:
-        # History retains retired feeds. Only report health for the current scan configuration.
-        states = {row["url"]: row for row in data["sources"]}
-        active = []
-        for source in sources:
-            if source.get("enabled", True):
-                url = source["url"]
-                row = states.get(url, {"url": url, "status": "", "last_checked": "", "detail": ""})
-                active.append(dict(row, name=source["name"]))
-        data["sources"] = sorted(active, key=lambda row: row["name"])
     for summary in data["summaries"]:
         if summary["link_to_report"] not in published:
             summary["link_to_report"] = ""
