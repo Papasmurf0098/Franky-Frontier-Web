@@ -1357,6 +1357,11 @@
                     <p class="filter-hint" id="radarFamilyHint">Configured source grouping, not the subject of the story.</p>
                   </div>
                   <div class="field">
+                    <label for="radarContextFilter">Recorded context</label>
+                    <select id="radarContextFilter" aria-describedby="radarContextHint"><option value="">All context types</option></select>
+                    <p class="filter-hint" id="radarContextHint">Exact publisher customer stories and Ask HN questions; other findings are not verified hands-on.</p>
+                  </div>
+                  <div class="field">
                     <label for="radarTierFilter">Saved source tier</label>
                     <select id="radarTierFilter" aria-describedby="radarTierHint"><option value="">All tiers</option></select>
                     <p class="filter-hint" id="radarTierHint">Scanner-assigned tier at capture, not independent verification.</p>
@@ -1666,7 +1671,7 @@
 
     const ICON_OUT = `<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 8.5 3.5M4 3.5h4.5V8"/></svg>`;
 
-    const RADAR_DEFAULT_FILTERS = Object.freeze({ view: "all", runId: "", priority: "", status: "", access: "", barrier: "", category: "", mention: "", task: "", source: "", family: "", tier: "", period: "", repeat: "", watch: "", license: "", gate: "", homeScore: "", search: "" });
+    const RADAR_DEFAULT_FILTERS = Object.freeze({ view: "all", runId: "", priority: "", status: "", access: "", barrier: "", category: "", mention: "", task: "", source: "", family: "", tier: "", period: "", repeat: "", watch: "", license: "", gate: "", homeScore: "", context: "", search: "" });
 
     const state = {
       page: "home",
@@ -1749,6 +1754,7 @@
       taskFilter: byId("taskFilter"),
       radarSourceFilter: byId("radarSourceFilter"),
       radarFamilyFilter: byId("radarFamilyFilter"),
+      radarContextFilter: byId("radarContextFilter"),
       radarTierFilter: byId("radarTierFilter"),
       radarPeriod: byId("radarPeriod"),
       repeatFilter: byId("repeatFilter"),
@@ -2432,6 +2438,17 @@
       if (focused) [...grid.querySelectorAll("button")].find(button => button.dataset.quickView === focused)?.focus({ preventScroll: true });
     }
 
+    const RADAR_CONTEXT_LABELS = {
+      "customer-story":"Publisher customer stories", "ask-hn":"Ask HN discussions",
+      "other":"Other findings (exclude known context)"
+    };
+
+    function radarContextGroup(item) {
+      if (isPublisherCaseStudy(item)) return "customer-story";
+      if (isAskDiscussion(item)) return "ask-hn";
+      return "other";
+    }
+
     function selectRadarRows(items, latestRunId) {
       const counts = new Map(MENTION_GROUPS.map(group => [group.id, 0]));
       const taskCounts = new Map(TASK_GROUPS.map(group => [group.id, 0]));
@@ -2442,11 +2459,12 @@
       const licenseCounts = new Map();
       const gateCounts = new Map(["gated", "not-gated", "unknown"].map(key => [key, 0]));
       const homeScoreCounts = new Map(Object.keys(HOME_SCORE_LABELS).map(key=>[key,0]));
-      let homeScoreTotal = 0;
+      let homeScoreTotal = 0, contextTotal = 0;
+      const contextCounts = new Map(Object.keys(RADAR_CONTEXT_LABELS).map(key=>[key,0]));
       const matches = [];
       let total = 0, any = 0, taskTotal = 0, taskAny = 0, sourceTotal = 0, tierTotal = 0, statusTotal = 0;
       let watchLinked = 0, watchUnlinked = 0, licenseTotal = 0, licenseAny = 0, licenseMissing = 0, licenseConflict = 0, gateTotal = 0, gateObserved = 0, gateCaptureOnly = 0;
-      const { source, family, tier, status, mention, task, watch, license, gate, homeScore } = state.filters;
+      const { source, family, tier, status, mention, task, watch, license, gate, homeScore, context } = state.filters;
       for (const item of items) {
         if (!matchesRadarBase(item, latestRunId)) continue;
         const mentions = sourceMentions(item);
@@ -2463,6 +2481,12 @@
         const licenseOK = matchesHubLicense(catalog, license);
         const gateOK = matchesHubGate(catalog, gate);
         const homeGroup = homeScoreGroup(item), homeOK = !homeScore || homeScore===homeGroup;
+        const contextGroup = radarContextGroup(item);
+        if (familyOK && homeOK && sourceOK && tierOK && statusOK && taskOK && mentionOK && watchOK && licenseOK && gateOK) {
+          contextTotal++;
+          contextCounts.set(contextGroup,contextCounts.get(contextGroup)+1);
+        }
+        if (context && context!==contextGroup) continue;
         if (homeOK && sourceOK && tierOK && statusOK && taskOK && mentionOK && watchOK && licenseOK && gateOK) {
           familyTotal++;
           if (familyName) familyCounts.set(familyName,(familyCounts.get(familyName)||0)+1);
@@ -2517,7 +2541,7 @@
           if (statusOK) matches.push(item);
         }
       }
-      return { matches, counts, total, any, taskCounts, taskTotal, taskAny, sourceCounts, sourceTotal, tierCounts, tierTotal, statusCounts, statusTotal, watchLinked, watchUnlinked, licenseCounts, licenseTotal, licenseAny, licenseMissing, licenseConflict, gateTotal, gateCounts, gateObserved, gateCaptureOnly, homeScoreCounts, homeScoreTotal, familyCounts, familyTotal };
+      return { matches, counts, total, any, taskCounts, taskTotal, taskAny, sourceCounts, sourceTotal, tierCounts, tierTotal, statusCounts, statusTotal, watchLinked, watchUnlinked, licenseCounts, licenseTotal, licenseAny, licenseMissing, licenseConflict, gateTotal, gateCounts, gateObserved, gateCaptureOnly, homeScoreCounts, homeScoreTotal, familyCounts, familyTotal, contextCounts, contextTotal };
     }
 
     function radarSourceChoices(items, selection) {
@@ -2559,6 +2583,10 @@
         if (state.filters.family && !families.includes(state.filters.family)) choices.push([`${state.filters.family} (not in this edition)`,state.filters.family]);
         renderCountedOptions(els.radarFamilyFilter,choices,state.filters.family);
       }
+      if (els.radarContextFilter) renderCountedOptions(els.radarContextFilter, [
+        [`All context types (${selection.contextTotal})`, ""],
+        ...["other","customer-story","ask-hn"].map(key=>[`${RADAR_CONTEXT_LABELS[key]} (${selection.contextCounts.get(key)})`,key])
+      ],state.filters.context);
       const choices = [[`All tiers (${selection.tierTotal})`, ""],
         ...RADAR_TIERS.map(tier => [`${tier} (${selection.tierCounts.get(tier)})`, tier])];
       renderCountedOptions(els.radarTierFilter, choices, state.filters.tier);
@@ -2643,7 +2671,7 @@
     }
 
     function matchesFilters(item, latestRunId, ignoreMention = false, filters = state.filters) {
-      const { source, family, tier, mention, status, task, watch, license, gate, homeScore } = filters;
+      const { source, family, tier, mention, status, task, watch, license, gate, homeScore, context } = filters;
       const linked = state.watchByUrl.has(item.sourceUrl);
       return matchesRadarBase(item, latestRunId, filters) &&
         (!source || item.sourceName === source) && (!family || recordedPublisherFamily(item) === family) && (!tier || item.sourceTier === tier) && (!status || item.status === status) &&
@@ -2652,7 +2680,7 @@
         (!watch || (watch === "linked" ? linked : !linked)) &&
         (!license || matchesHubLicense(effectiveHubEvidence(item), license)) &&
         (!gate || matchesHubGate(effectiveHubEvidence(item), gate)) &&
-        (!homeScore || homeScoreGroup(item)===homeScore);
+        (!homeScore || homeScoreGroup(item)===homeScore) && (!context || radarContextGroup(item)===context);
     }
 
     // Compile once per query, not for every headline or Radar finding.
@@ -2872,8 +2900,8 @@
 
     const isSearching = () => Boolean(state.filters.search);
     const isFilteringRadar = () => {
-      const { view, runId, priority, status, access, barrier, category, mention, task, source, family, tier, period, repeat, watch, license, gate, homeScore, search } = state.filters;
-      return view !== "all" || Boolean(runId || priority || status || access || barrier || category || mention || task || source || family || tier || period || repeat || watch || license || gate || homeScore || search);
+      const { view, runId, priority, status, access, barrier, category, mention, task, source, family, tier, period, repeat, watch, license, gate, homeScore, context, search } = state.filters;
+      return view !== "all" || Boolean(runId || priority || status || access || barrier || category || mention || task || source || family || tier || period || repeat || watch || license || gate || homeScore || context || search);
     };
 
     const radarTop = () => [...state.findings].sort(byTop);
@@ -4533,7 +4561,7 @@
     }
 
     function radarRecoveryActions(selection, items = state.findings, latestRunId = getLatestFindingRunId(), excludedKeys = []) {
-      const { source, family, tier, mention, status, task, watch, license, gate, homeScore } = state.filters;
+      const { source, family, tier, mention, status, task, watch, license, gate, homeScore, context } = state.filters;
       const excluded = new Set(excludedKeys);
       const candidates = [
         ["source", "publisher", source && selection.sourceTotal],
@@ -4545,7 +4573,8 @@
         ["watch", "Watchlist context", watch && (selection.watchLinked + selection.watchUnlinked)],
         ["license", "Hub license tag", license && selection.licenseTotal],
         ["gate", "Hub access gate", gate && selection.gateTotal],
-        ["homeScore","recorded home-use score",homeScore && selection.homeScoreTotal]
+        ["homeScore","recorded home-use score",homeScore && selection.homeScoreTotal],
+        ["context","recorded context",context && selection.contextTotal]
       ];
       // When no results match, preview removing each other active hidden facet
       // without changing state. Keep suggestions bounded to the three best counts.
@@ -4608,7 +4637,7 @@
     }
 
     function activeRadarFacets() {
-      const { priority, status, access, barrier, category, mention, task, source, family, tier, period, repeat, watch, license, gate, homeScore, runId } = state.filters;
+      const { priority, status, access, barrier, category, mention, task, source, family, tier, period, repeat, watch, license, gate, homeScore, context, runId } = state.filters;
       const taskLabel = TASK_GROUPS.find(group => group.id === task)?.label;
       const mentionLabel = MENTION_GROUPS.find(group => group.id === mention)?.label;
       return [
@@ -4628,6 +4657,7 @@
         ["license", license && (license === "hub" ? "Hub catalog" : license === "missing" ? "No recorded Hub license tag" : license === "conflict" ? "Conflicting Hub license tags" : `Hub license tag: ${license.slice(4)}`)],
         ["gate", gate && HUB_GATE_LABELS[gate]],
         ["homeScore", homeScore && `Home-use: ${HOME_SCORE_LABELS[homeScore]}`],
+        ["context", context && `Context: ${RADAR_CONTEXT_LABELS[context]}`],
         ["runId", runId && `Scan: ${runId}`]
       ].filter(([, label]) => Boolean(label)).map(([key, label]) => ({ key, label }));
     }
@@ -4651,7 +4681,7 @@
       const controls = { priority: els.priorityFilter, status: els.statusFilter, access: els.deviceFilter, barrier: els.barrierFilter,
         category: els.categoryFilter, mention: els.mentionFilter, task: els.taskFilter, source: els.radarSourceFilter, family: els.radarFamilyFilter,
         tier: els.radarTierFilter, period: els.radarPeriod,
-        repeat: els.repeatFilter, watch: els.radarWatchFilter, license: els.radarLicenseFilter, gate: els.radarGateFilter, homeScore: els.homeScoreFilter, runId: els.runFilter };
+        repeat: els.repeatFilter, watch: els.radarWatchFilter, license: els.radarLicenseFilter, gate: els.radarGateFilter, homeScore: els.homeScoreFilter, context: els.radarContextFilter, runId: els.runFilter };
       if (!Object.hasOwn(controls, key) || !state.filters[key]) return false;
       state.filters[key] = "";
       controls[key].value = "";
@@ -5957,6 +5987,7 @@
       watch: ["linked", "unlinked"],
       gate: Object.keys(HUB_GATE_LABELS),
       homeScore: Object.keys(HOME_SCORE_LABELS),
+      context: Object.keys(RADAR_CONTEXT_LABELS),
       sort: ["top", "newest", "home"],
       layout: ["cards", "list"]
     };
@@ -6140,6 +6171,7 @@
       els.radarLicenseFilter.value = state.filters.license;
       els.radarGateFilter.value = state.filters.gate;
       if (els.homeScoreFilter) els.homeScoreFilter.value=state.filters.homeScore;
+      if (els.radarContextFilter) els.radarContextFilter.value=state.filters.context;
       els.searchFilter.value = state.filters.search;
     }
 
@@ -6591,7 +6623,7 @@
           renderFilteredViews(false);
         }
       });
-      [[els.runFilter, "runId"], [els.priorityFilter, "priority"], [els.statusFilter, "status"], [els.deviceFilter, "access"], [els.barrierFilter, "barrier"], [els.categoryFilter, "category"], [els.mentionFilter, "mention"], [els.taskFilter, "task"], [els.radarSourceFilter, "source"], [els.radarFamilyFilter,"family"], [els.radarTierFilter, "tier"], [els.radarPeriod, "period"], [els.repeatFilter, "repeat"], [els.radarWatchFilter, "watch"], [els.radarLicenseFilter, "license"], [els.radarGateFilter, "gate"],[els.homeScoreFilter,"homeScore"]].forEach(([element, key]) => {
+      [[els.runFilter, "runId"], [els.priorityFilter, "priority"], [els.statusFilter, "status"], [els.deviceFilter, "access"], [els.barrierFilter, "barrier"], [els.categoryFilter, "category"], [els.mentionFilter, "mention"], [els.taskFilter, "task"], [els.radarSourceFilter, "source"], [els.radarFamilyFilter,"family"], [els.radarTierFilter, "tier"], [els.radarPeriod, "period"], [els.repeatFilter, "repeat"], [els.radarWatchFilter, "watch"], [els.radarLicenseFilter, "license"], [els.radarGateFilter, "gate"],[els.homeScoreFilter,"homeScore"],[els.radarContextFilter,"context"]].forEach(([element, key]) => {
         element.addEventListener("change", () => {
           state.filters[key] = element.value;
           if (key === "category" || key === "runId") delete state.sharedSelection[key];
