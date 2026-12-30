@@ -62,3 +62,26 @@ class RadarSinceScan(unittest.TestCase):
           assert.match(radarSinceNote(id,state.findings,state.findings),/not listed/);
           assert.match(radarSinceNote(id,[state.findings[0]],state.findings),/0 first scored after.*1 older rescored/);
         """)
+
+    def test_scoring_group_is_explicit_and_preserves_other_filters(self):
+        self.check("""
+          const id="FF-2026-12-25-185245", later="FF-2026-12-26-000000";
+          const rows=[
+            {id:"a",runId:later,firstRunId:later,sourceName:"A"},
+            {id:"b",runId:later,firstRunId:id,sourceName:"A"},
+            {id:"c",runId:later,firstRunId:"",sourceName:"A"},
+            {id:"d",runId:later,firstRunId:id,sourceName:"B"},
+            {id:"e",runId:id,firstRunId:id,sourceName:"A"}
+          ];
+          Object.assign(state.filters,{sinceRun:id,sinceGroup:"older",source:"A"});
+          assert.deepEqual(selectRadarRows(rows,later).matches.map(x=>x.id),["b"]);
+          assert.deepEqual(radarSinceGroupCounts(rows,later),{total:3,new:1,older:1,unknown:1,excluded:0});
+          assert.equal(state.filters.sinceGroup,"older");
+          assert.equal(state.filters.source,"A");
+          assert.equal(radarSinceGroup(rows[4],id),"");
+          assert.match(activeRadarFacets().find(x=>x.key==="sinceGroup").label,/older rescored/i);
+          assert.deepEqual(parseViewHash(makeSharedFragment("radar",{sinceRun:id,sinceGroup:"older"})).shared,{sinceRun:id,sinceGroup:"older"});
+          assert.equal(parseViewHash("#radar?v=1&sinceGroup=older").invalidView,true);
+          assert.equal(parseViewHash("#radar?v=1&sinceRun="+id+"&sinceGroup=other").invalidView,true);
+          assert.equal(quickViewFilters("mac").sinceGroup,"");
+        """)

@@ -634,6 +634,11 @@
     .feed-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; margin-bottom: 14px; }
     .feed-head h3 { font: 600 1.3rem/1.2 var(--sans); letter-spacing: -0.025em; }
     .feed-status { font-size: 0.85rem; color: var(--text-faint); }
+    #radarSinceFilter:not([hidden]) { flex: 1 1 100%; min-width: 0; display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }
+    #radarSinceNote { flex: 1 1 100%; margin: 0; overflow-wrap: anywhere; }
+    #radarSinceFilter .field { flex: 1 1 200px; min-width: 0; max-width: 350px; }
+    #radarSinceFilter select, #radarSinceFilter .btn { min-height: 44px; max-width: 100%; white-space: normal; }
+
 
     .controls { display: grid; gap: 12px; margin-bottom: 26px; }
     .controls-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
@@ -1273,7 +1278,7 @@
             <div class="feed-head" id="findings">
               <h3 id="feedTitle" tabindex="-1">More findings</h3>
               <p class="feed-status" id="filterStatus" role="status">Loading findings...</p>
-              <div id="radarSinceFilter" class="section-note" hidden><p id="radarSinceNote"></p><button type="button" class="btn" data-recover-facet="sinceRun">Clear scoring cutoff</button></div>
+              <div id="radarSinceFilter" class="section-note" hidden><p id="radarSinceNote"></p><div class="field"><label for="radarSinceGroup">Scoring history</label><select id="radarSinceGroup"><option value="">All scoring history</option><option value="new">First scored after</option><option value="older">Older rescored</option><option value="unknown">First scoring run unknown</option></select></div><button type="button" class="btn" data-recover-facet="sinceRun">Clear scoring cutoff</button></div>
             </div>
 
             <div class="controls">
@@ -1675,7 +1680,7 @@
 
     const ICON_OUT = `<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 8.5 3.5M4 3.5h4.5V8"/></svg>`;
 
-    const RADAR_DEFAULT_FILTERS = Object.freeze({ view: "all", runId: "", sinceRun: "", priority: "", status: "", access: "", barrier: "", category: "", mention: "", task: "", source: "", family: "", tier: "", period: "", repeat: "", watch: "", license: "", gate: "", homeScore: "", context: "", search: "" });
+    const RADAR_DEFAULT_FILTERS = Object.freeze({ view: "all", runId: "", sinceRun: "", sinceGroup: "", priority: "", status: "", access: "", barrier: "", category: "", mention: "", task: "", source: "", family: "", tier: "", period: "", repeat: "", watch: "", license: "", gate: "", homeScore: "", context: "", search: "" });
 
     const state = {
       page: "home",
@@ -2655,14 +2660,14 @@
     }
 
     function matchesRadarBase(item, latestRunId, filters = state.filters) {
-      const { view, runId, sinceRun, priority, access, barrier, category, period, repeat } = filters;
+      const { view, runId, sinceRun, sinceGroup, priority, access, barrier, category, period, repeat } = filters;
       const parts = accessParts(item).map(part => part.toLowerCase());
       if (view === "high" && item.priority !== "High") return false;
       if (view === "latest" && (!latestRunId || item.runId !== latestRunId)) return false;
       if (view === "frontier" && !isFrontier(item)) return false;
       if (view === "local" && !parts.includes("runs locally")) return false;
       if (runId && item.runId !== runId) return false;
-      if (sinceRun && !radarScoredAfter(item,sinceRun)) return false;
+      if (sinceRun && (!radarScoredAfter(item,sinceRun) || (sinceGroup && radarSinceGroup(item,sinceRun)!==sinceGroup))) return false;
       if (priority && item.priority !== priority) return false;
       if (barrier && !parts.includes(barrier.toLowerCase())) return false;
       if (category && item.category !== category) return false;
@@ -4583,6 +4588,7 @@
           ${activeTaskNote(item)}
           ${activeLicenseNote(item)}
           ${activeWatchNote(item)}
+          ${state.filters.sinceRun && radarSinceGroup(item,state.filters.sinceRun) ? `<p class="mention-note"><b>Scoring history</b> · ${RADAR_SINCE_GROUP_LABELS[radarSinceGroup(item,state.filters.sinceRun)]}</p>` : ""}
           ${state.sort==="home" || state.filters.homeScore ? `<p class="mention-note"><b>Recorded home-use score</b> · ${recordedHomeScore(item)===null?"Unavailable":recordedHomeScore(item)+"/5"} · saved heuristic</p>` : ""}
           ${practicalGuidance(item) ? `<p class="use"><b>At home:</b> ${safeText(practicalGuidance(item))}</p>` : ""}
           ${note ? `<p class="card-note">${captureNotesMarkup(item, note)}</p>` : ""}
@@ -4659,9 +4665,9 @@
       // When no results match, preview removing each other active hidden facet
       // without changing state. Keep suggestions bounded to the three best counts.
       for (const [key, label] of [["priority", "priority"], ["access", "device"], ["barrier", "technical level"],
-        ["category", "category"], ["period", "date range"], ["repeat", "similar-title signal"], ["runId", "scan"], ["sinceRun", "scoring cutoff"]]) {
+        ["category", "category"], ["period", "date range"], ["repeat", "similar-title signal"], ["runId", "scan"], ["sinceRun", "scoring cutoff"], ["sinceGroup", "scoring history"]]) {
         if (!state.filters[key] || excluded.has(key)) continue;
-        const filters = { ...state.filters, [key]: "" };
+        const filters = { ...state.filters, [key]: "", ...(key==="sinceRun"?{sinceGroup:""}:{}) };
         candidates.push([key, label, items.filter(item => matchesFilters(item, latestRunId, false, filters)).length]);
       }
       return candidates.filter(([key, , count]) => !excluded.has(key) && count > 0)
@@ -4682,6 +4688,14 @@
       const since = state.filters.sinceRun;
       byId("radarSinceFilter").hidden = !since;
       byId("radarSinceNote").textContent = since ? radarSinceNote(since,matches,state.findings) : "";
+      if (since) {
+        const counts=radarSinceGroupCounts(state.findings,latestRunId), control=byId("radarSinceGroup");
+        for (const option of control.options) {
+          const label=option.value ? RADAR_SINCE_GROUP_LABELS[option.value] : "All scoring history";
+          option.textContent=`${label} (${counts[option.value||"total"]})`;
+        }
+        control.value=state.filters.sinceGroup;
+      }
       renderComparison(matches);
       const shortlistButton = byId("copyRadarShortlist");
       shortlistButton.disabled = !matches.length;
@@ -4720,7 +4734,7 @@
     }
 
     function activeRadarFacets() {
-      const { priority, status, access, barrier, category, mention, task, source, family, tier, period, repeat, watch, license, gate, homeScore, context, runId, sinceRun } = state.filters;
+      const { priority, status, access, barrier, category, mention, task, source, family, tier, period, repeat, watch, license, gate, homeScore, context, runId, sinceRun, sinceGroup } = state.filters;
       const taskLabel = TASK_GROUPS.find(group => group.id === task)?.label;
       const mentionLabel = MENTION_GROUPS.find(group => group.id === mention)?.label;
       return [
@@ -4742,7 +4756,8 @@
         ["homeScore", homeScore && `Home-use: ${HOME_SCORE_LABELS[homeScore]}`],
         ["context", context && `Context: ${RADAR_CONTEXT_LABELS[context]}`],
         ["runId", runId && `Scan: ${runId}`],
-        ["sinceRun", sinceRun && `Scored after: ${sinceRun}`]
+        ["sinceRun", sinceRun && `Scored after: ${sinceRun}`],
+        ["sinceGroup",sinceRun && sinceGroup && RADAR_SINCE_GROUP_LABELS[sinceGroup]]
       ].filter(([, label]) => Boolean(label)).map(([key, label]) => ({ key, label }));
     }
 
@@ -4765,9 +4780,10 @@
       const controls = { priority: els.priorityFilter, status: els.statusFilter, access: els.deviceFilter, barrier: els.barrierFilter,
         category: els.categoryFilter, mention: els.mentionFilter, task: els.taskFilter, source: els.radarSourceFilter, family: els.radarFamilyFilter,
         tier: els.radarTierFilter, period: els.radarPeriod,
-        repeat: els.repeatFilter, watch: els.radarWatchFilter, license: els.radarLicenseFilter, gate: els.radarGateFilter, homeScore: els.homeScoreFilter, context: els.radarContextFilter, runId: els.runFilter };
+        repeat: els.repeatFilter, watch: els.radarWatchFilter, license: els.radarLicenseFilter, gate: els.radarGateFilter, homeScore: els.homeScoreFilter, context: els.radarContextFilter, runId: els.runFilter, sinceGroup:byId("radarSinceGroup") };
       if ((!Object.hasOwn(controls, key) && key!=="sinceRun") || !state.filters[key]) return false;
       state.filters[key] = "";
+      if (key==="sinceRun") state.filters.sinceGroup="";
       if (controls[key]) controls[key].value = "";
       if (key === "category" || key === "runId") delete state.sharedSelection[key];
       renderFilteredViews();
@@ -5548,15 +5564,27 @@
       return Boolean(scanRunId(cutoff) && scanRunId(item.runId) && compareRunIds(item.runId,cutoff)>0);
     }
 
+    const RADAR_SINCE_GROUP_LABELS=Object.freeze({new:"First scored after",older:"Older rescored",unknown:"First scoring run unknown"});
+
+    function radarSinceGroup(item, cutoff) {
+      if (!radarScoredAfter(item,cutoff)) return "";
+      if (!scanRunId(item.firstRunId) || compareRunIds(item.firstRunId,item.runId)>0) return "unknown";
+      return compareRunIds(item.firstRunId,cutoff)>0 ? "new" : "older";
+    }
+
+    function radarSinceGroupCounts(items,latestRunId) {
+      const filters={...state.filters,sinceGroup:""};
+      return radarSinceCounts(items.filter(item=>matchesFilters(item,latestRunId,false,filters)),filters.sinceRun);
+    }
+
     function radarSinceCounts(items, cutoff) {
       const counts={total:0,new:0,older:0,unknown:0,excluded:0};
       for (const item of items) {
         if (!scanRunId(item.runId)) { counts.excluded++; continue; }
-        if (!radarScoredAfter(item,cutoff)) continue;
+        const group=radarSinceGroup(item,cutoff);
+        if (!group) continue;
         counts.total++;
-        if (!scanRunId(item.firstRunId) || compareRunIds(item.firstRunId,item.runId)>0) counts.unknown++;
-        else if (compareRunIds(item.firstRunId,cutoff)>0) counts.new++;
-        else counts.older++;
+        counts[group]++;
       }
       return counts;
     }
@@ -6168,6 +6196,7 @@
       gate: Object.keys(HUB_GATE_LABELS),
       homeScore: Object.keys(HOME_SCORE_LABELS),
       context: Object.keys(RADAR_CONTEXT_LABELS),
+      sinceGroup:Object.keys(RADAR_SINCE_GROUP_LABELS),
       sort: ["top", "newest", "home"],
       layout: ["cards", "list"]
     };
@@ -6241,7 +6270,7 @@
         } else return invalid;
         values[key] = value;
       }
-      if (values.runId && values.sinceRun) return invalid;
+      if (values.runId && values.sinceRun || values.sinceGroup && !values.sinceRun) return invalid;
       if (!radar) {
         if (Boolean(values.recordUrl) !== Boolean(values.recordSource)) return invalid;
         if (values.observationOrder==="latest" && values.observed !== "1") return invalid;
@@ -6811,10 +6840,16 @@
       [[els.runFilter, "runId"], [els.priorityFilter, "priority"], [els.statusFilter, "status"], [els.deviceFilter, "access"], [els.barrierFilter, "barrier"], [els.categoryFilter, "category"], [els.mentionFilter, "mention"], [els.taskFilter, "task"], [els.radarSourceFilter, "source"], [els.radarFamilyFilter,"family"], [els.radarTierFilter, "tier"], [els.radarPeriod, "period"], [els.repeatFilter, "repeat"], [els.radarWatchFilter, "watch"], [els.radarLicenseFilter, "license"], [els.radarGateFilter, "gate"],[els.homeScoreFilter,"homeScore"],[els.radarContextFilter,"context"]].forEach(([element, key]) => {
         element.addEventListener("change", () => {
           state.filters[key] = element.value;
-          if (key === "runId" && element.value) state.filters.sinceRun="";
+          if (key === "runId" && element.value) { state.filters.sinceRun=""; state.filters.sinceGroup=""; }
           if (key === "category" || key === "runId") delete state.sharedSelection[key];
           renderFilteredViews();
         });
+      });
+      byId("radarSinceGroup").addEventListener("change",event=>{
+        if (!state.filters.sinceRun) return;
+        const group=event.currentTarget.value;
+        state.filters.sinceGroup=Object.hasOwn(RADAR_SINCE_GROUP_LABELS,group)?group:"";
+        renderFilteredViews();
       });
       els.searchFilter.addEventListener("input", () => {
         if (!["wire", "radar"].includes(state.page)) resetWire();
