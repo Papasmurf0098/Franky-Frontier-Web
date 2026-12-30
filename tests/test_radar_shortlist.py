@@ -92,3 +92,25 @@ class RadarShortlist(unittest.TestCase):
               assert.ok(field.hidden);
             })().catch(e=>{console.error(e);process.exitCode=1});
         """)
+
+    def test_exact_watchlist_context_copies_bounded_confirmation_needs(self):
+        self.check(r"""
+            state.findings=[
+              {id:"a",headline:"Model",sourceUrl:"https://a.test/model",sourceName:"A",priority:"High",score:4.5},
+              {id:"b",headline:"Model",sourceUrl:"https://b.test/model",sourceName:"B",priority:"High",score:4.2}
+            ];
+            state.watchByUrl=indexWatchlist([
+              {sourceUrl:"https://a.test/model",category:"Momentum",needs:"Check actual device support"},
+              {sourceUrl:"https://a.test/model",category:"Frontier Watch",needs:"Check access\n<hidden>\u0000"},
+              {sourceUrl:"https://a.test/model",category:"Other",needs:"Third omitted"},
+              {sourceUrl:"javascript:alert(1)",category:"Bad",needs:"Bad never shown"}
+            ]);
+            const text=buildRadarShortlist().text;
+            assert.match(text,/Watchlist context: 3 recorded items .*not independent confirmation/);
+            assert.match(text,/Needs confirmation \(Momentum\): Check actual device support/);
+            assert.match(text,/Needs confirmation \(Frontier Watch\): Check access ‹hidden›/);
+            assert.match(text,/1 more Watchlist item in details/);
+            assert.doesNotMatch(text,/Third omitted|Bad never shown|<hidden>|\u0000/);
+            assert.equal((text.match(/Watchlist context:/g)||[]).length,1);
+            assert.doesNotMatch(text.split("2. Model")[1],/Needs confirmation/);
+        """)
