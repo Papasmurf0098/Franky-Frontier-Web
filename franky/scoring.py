@@ -169,6 +169,15 @@ def assess(item: Dict[str, str], source: Dict, prior_headlines: Sequence[str], t
     else:
         freshness = 3
 
+    # Keep the existing age gate for old modification-only feed signals, but
+    # never award publication freshness for an update date alone.
+    age_bound = freshness_days
+    if age_bound is None and item.get("feed_updated"):
+        try:
+            age_bound = max(0, (today - datetime.strptime(item["feed_updated"], "%Y-%m-%d").date()).days)
+        except (TypeError, ValueError):
+            pass
+
     # A hosted API can serve an open-weight model, but using it there isn't running it locally.
     on_device = has_any(text, ON_DEVICE) and not source.get("hosted_only")
     usable = has_any(headline, USABLE) or on_device
@@ -225,7 +234,7 @@ def assess(item: Dict[str, str], source: Dict, prior_headlines: Sequence[str], t
         "repeat_marker": marker,
         "frontier": frontier,
         "freshness_days": freshness_days,
-        "stale": freshness_days is not None and freshness_days > MAX_FRESHNESS_DAYS,
+        "stale": age_bound is not None and age_bound > MAX_FRESHNESS_DAYS,
         "flags": flags,
         "breakdown": {
             "freshness": freshness,

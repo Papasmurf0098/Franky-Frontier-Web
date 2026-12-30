@@ -237,9 +237,10 @@ def _collect_api(source: Dict, text: str, store: Store) -> Dict:
     return {"items": items, "seen": len(kept), "article_errors": 0, "first_error": "", "deferred": 0, "off_domain": 0}
 
 
-def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: Store, fetcher: Fetcher) -> Dict:
+def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: Store, fetcher: Fetcher,
+                  today: Optional[date] = None) -> Dict:
     # A generous read first, because excluded titles shouldn't use up the item limit.
-    entries = _without_excluded_titles(parse_feed(text, final_url, max_items=FEED_READ_LIMIT), source)
+    entries = _without_excluded_titles(parse_feed(text, final_url, max_items=FEED_READ_LIMIT, today=today), source)
     readable = len(entries)
     entries = _on_topic(entries, source)[: int(source.get("max_items", 8))]
     # Wire-only sources supply headlines, so their article pages are never read.
@@ -265,6 +266,7 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
             "description": entry["summary"],
             "text": "",
             "url": url,
+            "feed_updated": entry.get("feed_updated", ""),
             "published": entry["published"],
             "published_at": entry.get("published_at", ""),
             "published_source": "feed:entry" if entry["published"] else "unknown",
@@ -382,7 +384,8 @@ def _host(url: str) -> str:
     return match.group(1) if match else ""
 
 
-def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, force: bool, now: datetime) -> Dict:
+def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, force: bool, now: datetime,
+                   today: Optional[date] = None) -> Dict:
     domain = site_domain(source["url"])
     result: Dict = {"source": source, "status": "ok", "detail": "", "items": [], "seen": 0, "network_error": False}
     try:
@@ -400,7 +403,8 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
             # No results is a normal answer here, unlike a feed or page with nothing readable.
             collected = _collect_api(source, fetched.text, store)
         elif source["kind"] == "feed" or looks_like_feed(fetched.text):
-            collected = _collect_feed(source, fetched.text, fetched.final_url, domain, store, fetcher)
+            collected = _collect_feed(source, fetched.text, fetched.final_url, domain, store, fetcher,
+                                      today=today or now.astimezone().date())
             if not collected["seen"]:
                 result.update(status="empty", detail="The feed had no readable entries. The feed format may have changed.")
                 return result
@@ -460,6 +464,12 @@ def _watch_category(assessment: Dict) -> Tuple[str, str]:
     return "Confirmation Gap", "Weak signal so far. Wait for a clear at-home use or a stronger source."
 
 
+def _feed_date_note(item: Dict) -> str:
+    if item.get("feed_updated") and not item.get("published"):
+        return "Feed modified %s (date reported at capture; publication date not supplied)" % item["feed_updated"]
+    return ""
+
+
 def _save_entry(conn, entry: Dict, run_id: str, run_date: str, now: datetime) -> Dict:
     item, source, a = entry["item"], entry["source"], entry["assessment"]
     url = item["url"]
@@ -478,6 +488,9 @@ def _save_entry(conn, entry: Dict, run_id: str, run_date: str, now: datetime) ->
         note_parts.append("Flags: %s" % ", ".join(a["flags"]))
     if signal:
         note_parts.append(signal)
+    date_note = _feed_date_note(item)
+    if date_note:
+        note_parts.append(date_note)
     if source.get("caution"):
         note_parts.append(source["caution"])
     if entry["also"]:
@@ -546,13 +559,14 @@ def _save_headline(conn, entry: Dict, run_id: str, now: datetime) -> bool:
     item, source = entry["item"], entry["source"]
     url = item["url"]
     summary = _shorten(item["description"], WIRE_SUMMARY_LIMIT)
+    signal = item.get("signal", "") or _feed_date_note(item)
     known = conn.execute("SELECT source_name FROM headlines WHERE url = ?", (url,)).fetchone()
     if known:
         # The first source to report a page keeps it, the same rule the findings follow.
         if known["source_name"] == source["name"]:
             conn.execute(
                 "UPDATE headlines SET headline = ?, summary = ?, signal = ? WHERE url = ?",
-                (item["title"], summary, item.get("signal", ""), url),
+                (item["title"], summary, signal, url),
             )
         return False
     conn.execute(
@@ -573,7 +587,7 @@ def _save_headline(conn, entry: Dict, run_id: str, now: datetime) -> bool:
             source["company"],
             source.get("desk", DEFAULT_DESK),
             source["trust_tier"],
-            item.get("signal", ""),
+            signal,
         ),
     )
     return True
@@ -672,6 +686,8 @@ def _tidy_item(item: Dict, today: date) -> None:
         item["published_source"] = "unknown"
     if not item.get("published"):
         item["published_at"] = ""
+    if item.get("feed_updated") and item["feed_updated"] > (today + timedelta(days=1)).isoformat():
+        item["feed_updated"] = ""
 
 
 def _write_report(store: Store, run_row: Dict, findings: List[Dict], watch: List[Dict], failed: List[Dict]) -> Tuple[Optional[Path], str]:
@@ -737,7 +753,7 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
     try:
         with ThreadPoolExecutor(max_workers=4) as pool:
             futures = [
-                pool.submit(collect_source, source, states[source["url"]], store, fetcher, force, moment)
+                pool.submit(collect_source, source, states[source["url"]], store, fetcher, force, moment, local_day)
                 for source in to_check
             ]
             results = [future.result() for future in futures]
