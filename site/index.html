@@ -813,7 +813,8 @@
     .scan-history-list h3 { font: 600 1rem/1.4 var(--sans); margin: 0 0 4px; }
     .scan-history-list .watch-meta { margin: 4px 0; }
     .scan-history-output { margin: 4px 0; color: var(--text-soft); font-size: .86rem; }
-    .scan-history-list .btn, .scan-history-list .text-link, .scan-history-list summary { min-height: 44px; }
+    .scan-history-list .btn, .scan-history-list .text-link, .scan-history-list summary, .source-grid [data-source-attention] { min-height: 44px; }
+    .source-grid [data-source-attention] { max-width: calc(100% - 16px); white-space: normal; overflow-wrap: anywhere; text-align: left; }
     .scan-history-list .scan-attention { margin: 4px 0; }
     .scan-history-list .scan-attention summary { cursor: pointer; }
     .scan-history-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
@@ -1562,7 +1563,12 @@
                 <option value="push">Code push</option><option value="workflow_dispatch">Manual workflow</option>
                 <option value="manual">Manual</option><option value="unknown">Trigger not recorded</option></select>
             </div>
+            <div class="field" id="scanHistorySourceField" hidden>
+              <label for="scanHistorySource">Recorded attention source</label>
+              <select id="scanHistorySource" aria-describedby="scanHistorySourceNote"><option value="">All saved attempts</option></select>
+            </div>
           </div>
+          <p class="section-note" id="scanHistorySourceNote" hidden>Matches exact recorded names in saved attention lists, not verified URLs or all checks. Lists may omit names; absence is not proof of a successful check.</p>
           <p class="section-note" id="scanHistoryTotals"></p>
           <p class="section-note" id="scanHistoryResults" role="status">History unavailable until loaded.</p>
           <ol id="scanHistoryGrid" class="scan-history-list"></ol>
@@ -1733,6 +1739,7 @@
       sourceHealthExact: false,
       scanHistory: null,
       scanHistoryShown: 10,
+      scanHistorySource: "",
       filters: { ...RADAR_DEFAULT_FILTERS },
       quickViewApplied: null,
       sort: "top",
@@ -5590,6 +5597,7 @@
           ${source.detail ? `<p class="source-state">${safeText(source.detail)}</p>` : ""}
           ${sourceEligibilityMarkup(source, now)}
           ${sourceRecentHistoryMarkup(source)}
+          ${sourceAttentionAction(source)}
           ${info.tone !== "good" ? `<p class="source-history">${lastSuccess ? `Last successful check: ${lastSuccess}` : "No successful check recorded"}${failures ? ` · ${failures} consecutive failure${failures === 1 ? "" : "s"}` : ""}</p>` : ""}
           ${count ? `<button class="text-link" type="button" data-source="${safeText(source.name)}">${count} on the wire (latest view) ${ICON_OUT}</button>` : `<p class="source-history">0 latest Wire headlines</p>`}
           ${retained===null ? `<p class="source-history">Retained count unavailable.</p><button class="text-link" type="button" data-retained-source="${safeText(source.name)}">Search retained Wire ${ICON_OUT}</button>`
@@ -5726,7 +5734,49 @@
         Boolean(row.coverage && SCAN_ATTENTION.some(key => row.coverage[key] > 0));
     }
 
-    function selectScanHistory(rows, output = "", status = "", trigger = "") {
+    function scanAttentionBuckets(row,source) {
+      return source && row.coverage ? SCAN_ATTENTION.filter(key=>scanCount(row.coverage[key])>0 &&
+        Array.isArray(row.attention?.[key]) && row.attention[key].includes(source)) : [];
+    }
+
+    function scanAttentionNameCounts(rows) {
+      const counts=new Map();
+      for (const row of rows||[]) {
+        const names=new Set();
+        if (row.coverage) for (const key of SCAN_ATTENTION) {
+          if (!(scanCount(row.coverage[key])>0) || !Array.isArray(row.attention?.[key])) continue;
+          for (const name of row.attention[key]) if (typeof name==="string" && name) names.add(name);
+        }
+        for (const name of names) counts.set(name,(counts.get(name)||0)+1);
+      }
+      return counts;
+    }
+
+    function scanAttentionChoices(history,matching,current) {
+      const all=scanAttentionNameCounts(history), counts=scanAttentionNameCounts(matching);
+      const names=[...all.keys()].sort((a,b)=>a.localeCompare(b));
+      const choices=[[`All saved attempts (${matching.length})`,""],...names.map(name=>[`${name} (${counts.get(name)||0})`,name])];
+      if (current && !all.has(current)) choices.push([`${current} (not named in retained attempts)`,current]);
+      return choices;
+    }
+
+    function sourceAttentionAction(source) {
+      const count=scanAttentionNameCounts(state.scanHistory).get(source.name)||0;
+      return count?`<button class="text-link" type="button" data-source-attention="${safeText(source.name)}">Browse ${count} saved attempt${count===1?"":"s"} naming this source in attention lists ${ICON_OUT}</button>`:"";
+    }
+
+    function openSourceAttention(name) {
+      if (!scanAttentionNameCounts(state.scanHistory).has(name)) return;
+      for (const id of ["scanHistoryOutput","scanHistoryStatus","scanHistoryTrigger"]) byId(id).value="";
+      state.scanHistorySource=name;
+      state.scanHistoryShown=SCAN_HISTORY_STEP;
+      byId("scanHistory").open=true;
+      renderScanHistory();
+      go("scan-history");
+      requestAnimationFrame(()=>byId("scanHistorySource").focus({preventScroll:true}));
+    }
+
+    function selectScanHistory(rows, output = "", status = "", trigger = "", source = "") {
       return (rows || []).filter(row => {
         const radar = [row.newRadar, row.updatedRadar, row.watch];
         const counts = [row.newWire, ...radar];
@@ -5737,7 +5787,7 @@
         const statusOK = !status || (status === "attention" && scanHasAttention(row)) ||
           (status === "clean" && row.status === "completed" && Boolean(row.coverage) && !scanHasAttention(row)) ||
           (status === "unknown" && (!row.coverage || row.status === "unknown"));
-        return outputOK && statusOK && (!trigger || row.trigger === trigger);
+        return outputOK && statusOK && (!trigger || row.trigger === trigger) && (!source || scanAttentionBuckets(row,source).length>0);
       });
     }
 
@@ -5780,7 +5830,8 @@
         : safeText(name);
     }
 
-    function scanHistoryCard(row) {
+    function scanHistoryCard(row,selectedSource="") {
+      const selectedBuckets=scanAttentionBuckets(row,selectedSource);
       const outputs = [[row.newWire, "new Wire", "Wire output"], [row.newRadar, "new Radar", "new Radar"],
         [row.updatedRadar, "Radar updated", "Radar updates"], [row.watch, "Watchlist", "Watchlist"]];
       const output = outputs.map(([count, label, unknown]) => count === null ? `${unknown} not recorded` : `${count} ${label}`).join(" · ");
@@ -5796,6 +5847,7 @@
         <h3 tabindex="-1">${row.startedAt ? sourceEligibilityTime(Date.parse(row.startedAt)) : "Start time not recorded"} · ${safeText(SCAN_STATUS_LABELS[row.status] || "Status not recorded")}</h3>
         <p class="watch-meta">${safeText(SCAN_TRIGGER_LABELS[row.trigger] || "Trigger not recorded")} · ${row.finishedAt ? `Finished ${sourceEligibilityTime(Date.parse(row.finishedAt))}` : "Finish time not recorded"}${row.duration !== null ? ` · ${safeText(scanDuration(row.duration))}` : ""}</p>
         <p class="scan-history-output"><b>${safeText(output)}</b></p>
+        ${selectedBuckets.length?`<p class="watch-meta"><b>Recorded name: ${safeText(selectedSource)}</b> · ${safeText(selectedBuckets.map(key=>SCAN_BUCKET_LABELS[key]).join(" · "))}</p>`:""}
         <p class="watch-meta">${coverage ? `${coverage.total} saved source outcomes${outcomes ? ` · ${safeText(outcomes)}` : ""}` : "Coverage not recorded or incomplete in saved history."}</p>
         ${attention.length ? `<details class="scan-attention"><summary>Source names needing attention</summary><ul>${attention.join("")}</ul></details>` : ""}
         <p class="watch-meta">${row.retainedWire === null ? "Retained Wire count unavailable" : `${row.retainedWire} retained Wire`} ·
@@ -5817,29 +5869,34 @@
       const output = byId("scanHistoryOutput"), status = byId("scanHistoryStatus"), trigger = byId("scanHistoryTrigger");
       title.textContent = history === null ? "Recent saved scans" : `Recent saved scans (${history.length})`;
       controls.hidden = !history?.length;
-      const rows = selectScanHistory(history, output.value, status.value, trigger.value);
+      const source=state.scanHistorySource, withoutSource=selectScanHistory(history,output.value,status.value,trigger.value);
+      const sourceSelect=byId("scanHistorySource"), sourceChoices=scanAttentionChoices(history,withoutSource,source);
+      byId("scanHistorySourceField").hidden=sourceChoices.length<=1;
+      byId("scanHistorySourceNote").hidden=sourceChoices.length<=1;
+      renderCountedOptions(sourceSelect,sourceChoices,source);
+      const rows = selectScanHistory(history, output.value, status.value, trigger.value,source);
       const shown = rows.slice(0, state.scanHistoryShown);
       const outputLabels = {"":"All output",wire:"New Wire","wire-only":"Wire news only",radar:"Radar or Watchlist",quiet:"No new output",unknown:"Output not recorded"};
       const statusLabels = {"":"All outcomes",attention:"Issues or deferrals",clean:"Completed, no recorded issues",unknown:"Coverage unavailable"};
       const triggerLabels = {"":"All triggers",...SCAN_TRIGGER_LABELS};
       for (const option of output.options) {
-        const label = `${outputLabels[option.value]} (${selectScanHistory(history, option.value, status.value, trigger.value).length})`;
+        const label = `${outputLabels[option.value]} (${selectScanHistory(history, option.value, status.value, trigger.value,source).length})`;
         if (option.textContent !== label) option.textContent = label;
       }
       for (const option of status.options) {
-        const label = `${statusLabels[option.value]} (${selectScanHistory(history, output.value, option.value, trigger.value).length})`;
+        const label = `${statusLabels[option.value]} (${selectScanHistory(history, output.value, option.value, trigger.value,source).length})`;
         if (option.textContent !== label) option.textContent = label;
       }
       for (const option of trigger.options) {
-        const label = `${triggerLabels[option.value]} (${selectScanHistory(history, output.value, status.value, option.value).length})`;
+        const label = `${triggerLabels[option.value]} (${selectScanHistory(history, output.value, status.value, option.value,source).length})`;
         if (option.textContent !== label) option.textContent = label;
       }
-      byId("scanHistoryTotals").textContent = scanHistoryTotalsText(scanHistoryTotals(rows));
+      byId("scanHistoryTotals").textContent = scanHistoryTotalsText(scanHistoryTotals(rows)) + (source?" Totals describe whole matching attempts, not the selected source.":"");
       results.textContent = history === null ? "Recent scan history is not available in this edition." :
         !history.length ? "No saved scan attempts." : `Showing ${shown.length} of ${rows.length} matching saved attempts (${history.length} retained in this view).`;
       more.hidden = rows.length <= shown.length;
       if (!more.hidden) more.textContent = `Show ${Math.min(SCAN_HISTORY_STEP, rows.length - shown.length)} more saved scans`;
-      const markup = shown.map(scanHistoryCard).join("") || (history?.length ? "<li>No saved scans match these filters.</li>" : "");
+      const markup = shown.map(row=>scanHistoryCard(row,source)).join("") || (history?.length ? "<li>No saved scans match these filters.</li>" : "");
       if (markup !== previousScanHistoryMarkup) {
         const active = list.contains(document.activeElement) ? document.activeElement : null;
         const focused = active?.closest("[data-saved-run]")?.dataset.savedRun || "";
@@ -5936,7 +5993,7 @@
         const focused = els.sourceGrid.contains(document.activeElement) ? document.activeElement : null;
         const summaryName = focused?.closest("details[data-source-recent]")?.dataset.sourceRecent;
         const open = new Set([...els.sourceGrid.querySelectorAll("details[open][data-source-recent]")].map(el => el.dataset.sourceRecent));
-        const key = focused && ["source", "retainedSource", "radarSource"].find(name => focused.dataset[name]);
+        const key = focused && ["source", "retainedSource", "radarSource", "sourceAttention"].find(name => focused.dataset[name]);
         const name = key ? focused.dataset[key] : "";
         els.sourceGrid.innerHTML = markup;
         previousSourceMarkup = markup;
@@ -6861,6 +6918,8 @@
         } else if (target.dataset.historySource) {
           byId("scanHistory").open = false;
           openSourceHealth(target.dataset.historySource, true);
+        } else if (target.dataset.sourceAttention) {
+          openSourceAttention(target.dataset.sourceAttention);
         } else if (target.dataset.sourceHealth) {
           openSourceHealth(target.dataset.sourceHealth);
         } else if (target.dataset.sourceFamilyHealth) {
@@ -6953,6 +7012,11 @@
       });
       for (const id of ["scanHistoryOutput", "scanHistoryStatus", "scanHistoryTrigger"]) byId(id).addEventListener("change", () => {
         state.scanHistoryShown = SCAN_HISTORY_STEP;
+        renderScanHistory();
+      });
+      byId("scanHistorySource").addEventListener("change",event=>{
+        state.scanHistorySource=event.currentTarget.value;
+        state.scanHistoryShown=SCAN_HISTORY_STEP;
         renderScanHistory();
       });
       byId("scanHistoryMore").addEventListener("click", () => {
