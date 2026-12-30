@@ -596,6 +596,9 @@
 
     .timeline.hide-summaries .timeline-summary { display: none; }
     .wire-radar-search { min-height: 44px; padding: 0 4px; border: 0; background: transparent; }
+    .source-recent { margin: 4px 0 0 16px; color: var(--text-soft); font-size: .78rem; overflow-wrap: anywhere; }
+    .source-recent summary { min-height: 44px; cursor: pointer; padding: 8px 0; }
+    .source-recent p { margin: 5px 0; }
     .source-grid .text-link { margin: 4px 0 0 16px; border: 0; padding: 0; background: transparent; font-size: .78rem; }
     .desks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 36px 40px; align-items: start; }
     /* Desk columns have no box at all: a name, a count, and a list on the stone. */
@@ -1492,7 +1495,7 @@
           </div>
           <div class="field">
             <label for="sourceOrder">Order sources</label>
-            <select id="sourceOrder"><option value="health">Latest check health</option><option value="next">Earliest eligibility</option></select>
+            <select id="sourceOrder"><option value="health">Latest check health</option><option value="next">Earliest eligibility</option><option value="history">Most issues in saved history</option></select>
           </div>
         </div>
         <p class="section-note" id="sourceResults" role="status"></p>
@@ -2009,7 +2012,7 @@
         scanHistory: normalizeScanHistory(payload.scanHistory, payload.schema_version, payload.generated_at),
         watchlist: normalizeWatchlist(payload.watchlist),
         tools: normalizeTools(payload.foundationalTools),
-        sources: payload.schema_version === 3 ? payload.sources : payload.sources.map(({ eligibility, ...source }) => source),
+        sources: payload.schema_version === 3 ? payload.sources : payload.sources.map(({ eligibility, recent_checks, ...source }) => source),
         meta: {
           schemaVersion: payload.schema_version,
           generatedAt: pick(payload, "generated_at"),
@@ -4490,13 +4493,18 @@
         const value = sourceEligibility(row, now);
         return value.kind === "unknown" ? Infinity : (value.at ?? -Infinity);
       };
+      const historyIssues = order === "history" ? new Map(rows.map(row => [row, sourceHistoryIssueCount(row)])) : null;
+      const historicOrder = (a,b) => {
+        const av = historyIssues.get(a), bv = historyIssues.get(b);
+        return av === null && bv === null ? 0 : av === null ? 1 : bv === null ? -1 : bv - av;
+      };
       return rows.filter(source => {
         if (onlyIssues && sourceInfo(source).tone === "good") return false;
         if (eligibility && sourceEligibility(source, now).kind !== eligibility) return false;
         if (exact && query) return source.name === query;
         const name = String(source.name || "").toLowerCase();
         return terms.every(term => name.includes(term));
-      }).sort((a, b) => (order === "next" ? nextTime(a) - nextTime(b) : 0) || byHealth(a, b));
+      }).sort((a, b) => (order === "next" ? nextTime(a) - nextTime(b) : order === "history" ? historicOrder(a,b) : 0) || byHealth(a, b));
     }
 
     function setSourceHealthQuery(query = "", exact = false) {
@@ -4506,7 +4514,7 @@
       byId("clearSourceHealthSearch").hidden = !query;
     }
 
-    function openSourceHealth(name) {
+    function openSourceHealth(name, showRecent = false) {
       if (!name || !state.sources.some(source => source.name === name)) return;
       const dialog = byId("findingDialog");
       if (dialog.open) dialog.close();
@@ -4514,7 +4522,14 @@
       byId("sourceEligibilityFilter").value = "";
       byId("allSources").click();
       go("sources");
-      requestAnimationFrame(() => byId("sourcesTitle").focus({ preventScroll: true }));
+      requestAnimationFrame(() => {
+        const detail = showRecent && [...els.sourceGrid.querySelectorAll("details[data-source-recent]")]
+          .find(el => el.dataset.sourceRecent === name);
+        if (detail) {
+          detail.open = true;
+          detail.querySelector("summary")?.focus({ preventScroll: true });
+        } else byId("sourcesTitle").focus({ preventScroll: true });
+      });
     }
 
     function sourceTime(value) {
@@ -4550,6 +4565,56 @@
         `<br>${waits.join(" · ")}` : ""}</p>`;
     }
 
+    function sourceRecentEvidence(source) {
+      const raw = source.recent_checks;
+      if (!raw || typeof raw !== "object") return null;
+      const attempts = scanCount(raw.attempts), other = scanCount(raw.other_url), notListed = scanCount(raw.not_listed),
+        missing = scanCount(raw.missing_coverage);
+      if ([attempts, other, notListed, missing].some(value => value === null) || attempts > SCAN_HISTORY_LIMIT) return null;
+      const parse = values => {
+        if (!values || typeof values !== "object" || Array.isArray(values)) return null;
+        const counts = {};
+        for (const key of Object.keys(SCAN_BUCKET_LABELS)) {
+          const value = scanCount(values[key]);
+          if (value === null) return null;
+          counts[key] = value;
+        }
+        return counts;
+      };
+      const exact = parse(raw.exact), nameOnly = parse(raw.name_only);
+      if (!exact || !nameOnly) return null;
+      const count = values => Object.values(values).reduce((a,b) => a+b, 0);
+      const exactCount = count(exact), nameCount = count(nameOnly);
+      if (exactCount + nameCount + other + notListed + missing !== attempts) return null;
+      return { attempts, exact, nameOnly, exactCount, nameCount, other, notListed, missing };
+    }
+
+    function sourceHistoryIssueCount(source) {
+      const evidence = sourceRecentEvidence(source);
+      if (!evidence || !(evidence.exactCount + evidence.nameCount)) return null;
+      return ["failed", "offline", "paused", "server_wait", "invalid_timing"].reduce((sum,key) =>
+        sum + evidence.exact[key] + evidence.nameOnly[key], 0);
+    }
+
+    function sourceRecentHistoryMarkup(source) {
+      const evidence = sourceRecentEvidence(source);
+      if (!evidence) return "";
+      const { attempts, exact, nameOnly, exactCount, nameCount, other, notListed, missing } = evidence;
+      const issues = sourceHistoryIssueCount(source);
+      const line = values => Object.entries(SCAN_BUCKET_LABELS).filter(([key]) => values[key] > 0)
+        .map(([key,label]) => `${values[key]} ${label.toLowerCase()}`).join(" · ") || "None recorded";
+      return `<details class="source-recent" data-source-recent="${safeText(source.name)}">
+        <summary>Recent saved checks and skips (${exactCount} exact URL · ${nameCount} name-only)</summary>
+        ${issues !== null ? `<p><b>${issues} recorded issues or deferrals.</b> Includes both evidence groups; unknown outcomes are separate.</p>` : ""}
+        <p>Across ${attempts} saved scan attempts, not actual job activity.</p>
+        <p><b>Exact configured URL:</b> ${safeText(line(exact))}</p>
+        <p><b>Matching recorded name only:</b> ${safeText(line(nameOnly))}${nameCount ? ". Older records lack the URL; source continuity is not verified." : "."}</p>
+        ${other ? `<p>${other} different or unverified URL excluded.</p>` : ""}
+        ${notListed ? `<p>${notListed} attempts did not list this source name.</p>` : ""}
+        ${missing ? `<p>${missing} attempts with coverage unavailable.</p>` : ""}
+      </details>`;
+    }
+
     function sourceCard(source, count, radarCount = 0, now = Date.now()) {
       const info = sourceInfo(source);
       const checked = sourceTime(source.last_checked) || "Never";
@@ -4561,6 +4626,7 @@
           <p class="source-state">${safeText(info.label)}, checked ${checked}</p>
           ${source.detail ? `<p class="source-state">${safeText(source.detail)}</p>` : ""}
           ${sourceEligibilityMarkup(source, now)}
+          ${sourceRecentHistoryMarkup(source)}
           ${info.tone !== "good" ? `<p class="source-history">${lastSuccess ? `Last successful check: ${lastSuccess}` : "No successful check recorded"}${failures ? ` · ${failures} consecutive failure${failures === 1 ? "" : "s"}` : ""}</p>` : ""}
           ${count ? `<button class="text-link" type="button" data-source="${safeText(source.name)}">${count} on the wire (latest view) ${ICON_OUT}</button>`
             : `<button class="text-link" type="button" data-retained-source="${safeText(source.name)}">Search retained Wire ${ICON_OUT}</button>`}
@@ -4803,7 +4869,7 @@
       }
       const list = selectSourceHealth(state.sources, query, onlyIssues, state.sourceHealthExact, filter.value, now, order.value);
       const filtered = onlyIssues || Boolean(query.trim()) || Boolean(filter.value);
-      byId("sourceResults").textContent = filtered ? `Showing ${list.length} of ${state.sources.length} sources${state.sourceHealthExact ? " (exact publisher)" : ""}` : "";
+      byId("sourceResults").textContent = (filtered ? `Showing ${list.length} of ${state.sources.length} sources${state.sourceHealthExact ? " (exact publisher)" : ""}` : "") + (order.value === "history" ? " Sorted by recorded issues/deferrals, including name-only evidence; no recorded outcomes sort last." : "");
       const counts = new Map();
       state.headlines.forEach(item => counts.set(item.sourceName, (counts.get(item.sourceName) || 0) + 1));
       const radarCounts = new Map();
@@ -4812,11 +4878,17 @@
         (filter.value || query.trim() ? "<li>No source matches these filters. Try another name or eligibility option.</li>" : "<li>All sources have a successful latest check.</li>");
       if (markup !== previousSourceMarkup) {
         const focused = els.sourceGrid.contains(document.activeElement) ? document.activeElement : null;
+        const summaryName = focused?.closest("details[data-source-recent]")?.dataset.sourceRecent;
+        const open = new Set([...els.sourceGrid.querySelectorAll("details[open][data-source-recent]")].map(el => el.dataset.sourceRecent));
         const key = focused && ["source", "retainedSource", "radarSource"].find(name => focused.dataset[name]);
         const name = key ? focused.dataset[key] : "";
         els.sourceGrid.innerHTML = markup;
         previousSourceMarkup = markup;
-        if (key) {
+        for (const el of els.sourceGrid.querySelectorAll("details[data-source-recent]")) if (open.has(el.dataset.sourceRecent)) el.open = true;
+        if (summaryName) {
+          const detail = [...els.sourceGrid.querySelectorAll("details[data-source-recent]")].find(el => el.dataset.sourceRecent === summaryName);
+          (detail?.querySelector("summary") || filter).focus({ preventScroll: true });
+        } else if (key) {
           const replacement = [...els.sourceGrid.querySelectorAll("button")].find(button => button.dataset[key] === name);
           (replacement || filter).focus({ preventScroll: true });
         }
@@ -4884,20 +4956,44 @@
       if (els.noticeText.textContent !== (message || "")) els.noticeText.textContent = message || "";
     }
 
+    function latestSavedAttempt() {
+      const rows = state.scanHistory;
+      if (!rows?.length) return null;
+      const id = state.meta.latestRunId || state.summaries[0]?.runId;
+      return (id ? rows.find(row => row.runId === id) : rows[0]) || null;
+    }
+
     function describeLastScan() {
-      const latest = state.summaries[0];
-      if (!latest) return "No scans yet";
-      const when = clockLabel(latest.finishedAt || state.meta.generatedAt) || latest.runDate;
-      if (latest.status === "offline") return `Scan was <strong>offline</strong> at ${safeText(when)}`;
-      if (latest.status === "interrupted") return `Last scan was <strong>interrupted</strong>`;
-      const headlines = Number(latest.headlinesCount) || 0;
-      const found = Number(latest.findingsCount) || 0;
-      const updated = Number(latest.updatedCount) || 0;
+      const latest = state.summaries[0], attempt = latestSavedAttempt();
+      if (!latest && !attempt) return "No scans yet";
+      const status = attempt?.status || latest?.status || "unknown";
+      // A publication can happen without a saved attempt. Never use its time
+      // as the finish of a failed, interrupted, or legacy scan.
+      const reportedFinish = attempt ? attempt.finishedAt : latest?.finishedAt;
+      const finishMoment = eligibilityMoment(reportedFinish), generation = eligibilityMoment(state.meta.generatedAt);
+      const finished = finishMoment !== null && (generation === null || finishMoment <= generation) ? reportedFinish : "";
+      const started = attempt?.startedAt;
+      const when = clockLabel(finished) || (started ? `started ${clockLabel(started)} (finish not recorded)` :
+        latest?.runDate ? `${latest.runDate} (time not recorded)` : "time not recorded");
+      const coverageLink = ' <a class="text-link" href="#scan-history">Coverage</a>';
+      if (status === "failed" || status === "offline" || status === "interrupted")
+        return `Last recorded scan: <strong>${safeText(status)}</strong> (${safeText(when)}).${coverageLink}`;
+      const values = attempt ? [attempt.newWire, attempt.newRadar, attempt.updatedRadar, attempt.watch]
+        : [latest?.headlinesCount, latest?.findingsCount, latest?.updatedCount, latest?.watchCount].map(scanCount);
+      const [headlines, found, updated, watch] = values;
       const parts = [];
-      if (headlines) parts.push(`${headlines} new headline${headlines === 1 ? "" : "s"}`);
-      if (found) parts.push(`${found} new on the radar`);
-      else if (updated) parts.push(`${updated} updated on the radar`);
-      return `Last recorded scan: <strong>${safeText(when)}</strong>, ${safeText(parts.join(", ") || "nothing new")}`;
+      if (headlines > 0) parts.push(`${headlines} new headline${headlines === 1 ? "" : "s"}`);
+      if (found > 0) parts.push(`${found} new on the radar`);
+      if (updated > 0) parts.push(`${updated} updated on the radar`);
+      if (watch > 0) parts.push(`${watch} on the watchlist`);
+      if (values.some(value => value == null)) parts.push("some output counts not recorded");
+      if (!["completed","completed_with_errors"].includes(status)) parts.push("scan status not recorded");
+      const coverage = attempt?.coverage;
+      const affected = coverage ? ["failed", "offline", "paused", "server_wait", "invalid_timing"].reduce((count,key) => count + (coverage[key] || 0),0) : 0;
+      const partial = status === "completed_with_errors" || affected > 0;
+      const issue = partial ? ` · <strong>${status === "completed_with_errors" ? "Incomplete coverage" : "Partial coverage"}</strong>${affected ? ` (${affected} source${affected === 1 ? "" : "s"} unread or deferred)` : ""}.${coverageLink}` :
+        coverage?.unknown ? ` · ${coverage.unknown} outcome${coverage.unknown === 1 ? "" : "s"} unclassified.${coverageLink}` : "";
+      return `Last recorded scan: <strong>${safeText(when)}</strong>, ${safeText(parts.join(", ") || "nothing new")}${issue}`;
     }
 
     function utcMinute(value) {
@@ -4912,7 +5008,8 @@
     // A refresh of the published file is distinct from a recorded scan. Give the
     // scheduled slot time to run and Pages time to publish; never infer job status.
     function staleNotice(now = Date.now()) {
-      const recorded = parseMoment(state.summaries[0]?.finishedAt);
+      const attempt = latestSavedAttempt();
+      const recorded = parseMoment(attempt ? (attempt.finishedAt || attempt.startedAt) : state.summaries[0]?.finishedAt);
       const generated = parseMoment(state.meta.generatedAt);
       const reference = recorded || generated;
       if (reference) {
@@ -5069,6 +5166,7 @@
       const place = PAGES.includes(hash) ? { page: hash, anchor: "" } :
         hash.startsWith("desk-") && DESK_IDS.includes(hash.slice(5)) ? { page: "wire", anchor: hash } :
         hash === "timeline" ? { page: "wire", anchor: "", timeline: true } :
+        hash === "scan-history" ? { page: "sources", anchor: "scanHistory" } :
         ["findings", "scan-memo", "watchlist", "tools"].includes(hash) ? { page: "radar", anchor: hash } : null;
       if (question < 0) return place;
       if (!["radar", "wire", "timeline"].includes(hash)) return null;
@@ -5130,6 +5228,7 @@
     function showPage(page, anchor) {
       state.page = page;
       if (page === "sources" && hasData) renderSources();
+      if (anchor === "scanHistory") byId("scanHistory").open = true;
       document.querySelectorAll("[data-page]").forEach(section => { section.hidden = section.dataset.page !== page; });
       document.querySelectorAll("[data-nav]").forEach(link => {
         if (link.dataset.nav === page) link.setAttribute("aria-current", "page");
@@ -5514,7 +5613,7 @@
           }
         } else if (target.dataset.historySource) {
           byId("scanHistory").open = false;
-          openSourceHealth(target.dataset.historySource);
+          openSourceHealth(target.dataset.historySource, true);
         } else if (target.dataset.sourceHealth) {
           openSourceHealth(target.dataset.sourceHealth);
         } else if (target.dataset.radarSource) {

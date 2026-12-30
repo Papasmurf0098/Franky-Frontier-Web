@@ -880,7 +880,7 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
                     len(new_watch),
                     new_headlines,
                     json.dumps(
-                        [{"name": r["source"]["name"], "status": r["status"], "detail": r.get("detail", ""), "seen": r.get("seen", 0), "emitted": len(r["items"])} for r in results] + skipped
+                        [{"name": r["source"]["name"], "url": r["source"]["url"], "status": r["status"], "detail": r.get("detail", ""), "seen": r.get("seen", 0), "emitted": len(r["items"])} for r in results] + skipped
                     ),
                     run_id,
                 ),

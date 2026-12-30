@@ -29,31 +29,26 @@ def safe_count(value) -> Optional[int]:
     return value if type(value) is int and 0 <= value <= 2**53 - 1 else None
 
 
-def coverage_evidence(raw) -> tuple:
-    """Return exclusive counts, plus a short list of affected source names.
-
-    Absence/malformed/duplicate outcome records are not evidence of zero.
-    Source error messages and URLs are intentionally excluded.
-    """
+def source_outcomes(raw) -> Optional[List[Dict]]:
+    """Validate one saved outcome list. URLs stay internal for identity checks."""
     if not isinstance(raw, str):
-        return None, {}
+        return None
     try:
         rows = json.loads(raw)
     except (ValueError, TypeError):
-        return None, {}
+        return None
     if not isinstance(rows, list):
-        return None, {}
-    counts = dict.fromkeys(BUCKETS, 0)
-    names: Dict[str, List[str]] = {}
+        return None
     seen = set()
+    result = []
     for row in rows:
         if not isinstance(row, dict):
-            return None, {}
+            return None
         name, status = row.get("name"), row.get("status")
         if (not isinstance(name, str) or not name or name != name.strip() or len(name) > 160
                 or any(ord(ch) < 32 or ord(ch) == 127 for ch in name)
                 or name.casefold() in seen or not isinstance(status, str) or not status):
-            return None, {}
+            return None
         seen.add(name.casefold())
         bucket = SOURCE_BUCKETS.get(status, "unknown")
         invalid, retry = row.get("timing_invalid", False), row.get("retry_deferred", False)
@@ -65,10 +60,63 @@ def coverage_evidence(raw) -> tuple:
                 bucket = "invalid_timing"
             elif retry:
                 bucket = "server_wait"
+        result.append({"name": name, "bucket": bucket, "url": row.get("url")})
+    return result
+
+
+def coverage_evidence(raw) -> tuple:
+    """Exclusive buckets and bounded affected names, no raw diagnostics/URLs."""
+    rows = source_outcomes(raw)
+    if rows is None:
+        return None, {}
+    counts = dict.fromkeys(BUCKETS, 0)
+    names: Dict[str, List[str]] = {}
+    for row in rows:
+        name, bucket = row["name"], row["bucket"]
         counts[bucket] += 1
         if bucket in ATTENTION and len(names.setdefault(bucket, [])) < ATTENTION_NAME_LIMIT:
             names[bucket].append(name)
     return {"total": len(rows), **counts}, names
+
+
+def summarize_source_history(rows: List[Dict], configs: List[Dict]) -> Dict[str, Dict]:
+    """Qualify recent per-source outcomes by exact URL versus older name-only records."""
+    active = [source for source in configs if source.get("enabled", True) and isinstance(source.get("name"), str)
+              and source["name"] and isinstance(source.get("url"), str) and source["url"]]
+    name_counts = Counter(source["name"].casefold() for source in active)
+    url_counts = Counter(source["url"] for source in active)
+    by_name = {source["name"]: source["url"] for source in active
+               if name_counts[source["name"].casefold()] == 1 and url_counts[source["url"]] == 1}
+    stats = {url: {"attempts": 0, "exact": dict.fromkeys(BUCKETS, 0), "name_only": dict.fromkeys(BUCKETS, 0),
+                  "other_url": 0, "not_listed": 0, "missing_coverage": 0} for url in by_name.values()}
+    attempts = missing = 0
+    for row in rows:
+        run_id = row.get("run_id")
+        if not isinstance(run_id, str) or not RUN_ID.fullmatch(run_id):
+            continue
+        attempts += 1
+        outcomes = source_outcomes(row.get("sources_json"))
+        if outcomes is None:
+            missing += 1
+            continue
+        for outcome in outcomes:
+            url = by_name.get(outcome["name"])
+            if not url:
+                continue
+            recorded = outcome["url"]
+            if recorded == url:
+                stats[url]["exact"][outcome["bucket"]] += 1
+            elif recorded in (None, ""):
+                stats[url]["name_only"][outcome["bucket"]] += 1
+            else:
+                # A historical name can outlive a changed feed URL. Do not
+                # transfer that result to the currently configured source.
+                stats[url]["other_url"] += 1
+    for result in stats.values():
+        result["attempts"] = attempts
+        result["missing_coverage"] = missing
+        result["not_listed"] = attempts - missing - result["other_url"] - sum(result["exact"].values()) - sum(result["name_only"].values())
+    return stats
 
 
 def observed_time(value, as_of: datetime) -> Optional[datetime]:

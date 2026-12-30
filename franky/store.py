@@ -12,7 +12,7 @@ from typing import Dict, Iterator, List, Optional, Tuple
 from . import DATA_SCHEMA_VERSION
 from .catalog import is_hub_source, published_observation
 from .eligibility import authority_waits, eligibility
-from .scan_history import RECENT_SCAN_LIMIT, summarize_history
+from .scan_history import RECENT_SCAN_LIMIT, summarize_history, summarize_source_history
 from .timeutil import iso, now_utc, parse_ts
 
 SCHEMA = """
@@ -371,13 +371,17 @@ class Store:
         if include_configured_sources and observation_sources is not None:
             # Derive from the same state snapshot before removing private fields.
             waits = authority_waits(sources)
+            source_history = summarize_source_history(history, observation_sources)
             states = {row["url"]: row for row in sources}
             active = []
             for config in observation_sources:
                 if config.get("enabled", True):
                     url = config["url"]
                     row = states.get(url, {"url": url, "status": "", "last_checked": "", "detail": ""})
-                    active.append(dict(row, name=config["name"], eligibility=eligibility(config, row, waits)))
+                    item = dict(row, name=config["name"], eligibility=eligibility(config, row, waits))
+                    if url in source_history:
+                        item["recent_checks"] = source_history[url]
+                    active.append(item)
             sources = sorted(active, key=lambda row: row["name"])
         for source in sources:
             source.pop("etag", None)
