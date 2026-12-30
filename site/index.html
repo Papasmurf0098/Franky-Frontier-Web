@@ -507,6 +507,12 @@
     .share-view [role="status"] { flex-basis: 100%; }
     .wire-options.field { grid-template-columns: minmax(140px, 190px) minmax(130px, 180px) minmax(145px, 300px) auto auto; justify-content: start; align-items: center; gap: 10px; }
     .wire-options.field select { min-width: 0; font-size: .9rem; border-radius: 10px; }
+    .wire-refine { grid-column: 1 / -1; min-width: 0; }
+    .wire-refine > summary { min-height: 44px; cursor: pointer; padding-block: 8px; color: var(--text-soft); overflow-wrap: anywhere; }
+    .wire-refine-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,170px),1fr)); gap: 8px; align-items: center; margin-block: 4px; }
+    .wire-refine-grid > * { min-width: 0; max-width: 100%; }
+    #wireRefinementChips { margin-block: 4px 10px; }
+    #wireRefinementChips .facet-chip { min-height: 44px; }
     .wire-options .btn { min-height: 42px; border-radius: 10px; }
     .wire-options .btn[aria-pressed="true"] { box-shadow: inset 0 0 0 1px #257871; color: var(--turquoise-400); background: #113033; }
     #resetWire { background: transparent; box-shadow: none; padding: 0 6px; color: var(--turquoise-400); }
@@ -1234,8 +1240,12 @@
             <option value="30">Last 30 days</option>
           </select>
           <select id="wireDesk" aria-label="Filter by desk"><option value="">All desks</option></select>
-          <select id="wireEventType" aria-label="Filter by recorded source event type"><option value="">All event types</option></select>
           <select id="wireTask" aria-label="Filter by recorded task leads" aria-describedby="wireTaskNote"><option value="">All headlines</option></select>
+          <button class="btn" id="resetWire" type="button" hidden>Clear filters</button>
+          <details class="wire-refine" id="wireRefine">
+            <summary id="wireRefineSummary">Refine Wire <span class="quick-view-count" id="wireRefineCount" hidden></span></summary>
+            <div class="wire-refine-grid">
+          <select id="wireEventType" aria-label="Filter by recorded source event type"><option value="">All event types</option></select>
           <select id="wireFamily" aria-label="Filter by recorded publisher family, not story subject" title="Recorded publisher family (not story subject)"><option value="">All publisher families</option></select>
           <select id="wireSource" aria-label="Filter by source, with matching headline counts"><option value="">All sources</option></select>
           <button type="button" class="btn" id="wireScored" aria-pressed="false">
@@ -1244,8 +1254,10 @@
           </button>
           <button type="button" class="btn" id="wireWatched" aria-pressed="false">On watchlist <span id="wireWatchedCount"></span></button>
           <button type="button" class="btn" id="wireObserved" aria-pressed="false" aria-describedby="wireObservationNote">Observed again <span id="wireObservedCount"></span></button>
-          <button class="btn" id="resetWire" type="button" hidden>Clear filters</button>
+            </div>
+          </details>
         </div>
+        <div class="active-facets" id="wireRefinementChips" role="group" aria-label="Active Wire refinements" hidden></div>
         <p class="section-note" id="wireTaskNote" hidden>Task leads are recorded source mentions or exact catalog tags, including comparisons or limitations. They are not scores or confirmed capabilities.</p>
         <div class="share-view" id="wireTaskActions" role="group" aria-label="Task discovery shortcuts" hidden>
           <button type="button" class="btn" id="wireTaskRadar" aria-describedby="wireTaskRadarHint">Browse Radar leads</button>
@@ -4102,6 +4114,62 @@
       if (desks.options.length === 1) DESK_IDS.forEach(id => desks.add(new Option(id, id)));
     }
 
+    const WIRE_REFINEMENT_CONTROLS={eventType:"wireEventType",family:"wireFamily",source:"wireSource",scored:"wireScored",watched:"wireWatched",observed:"wireObserved"};
+    const WIRE_REFINEMENT_TOGGLES=new Set(["scored","watched","observed"]);
+
+    function wireRefinementValues() {
+      return Object.fromEntries(Object.entries(WIRE_REFINEMENT_CONTROLS).map(([key,id])=>{
+        const node=byId(id);
+        return [key,WIRE_REFINEMENT_TOGGLES.has(key)?node?.getAttribute("aria-pressed")==="true":node?.value||""];
+      }));
+    }
+
+    function wireRefinementFacets(values=wireRefinementValues()) {
+      return [["eventType",values.eventType&&(WIRE_EVENT_LABELS[values.eventType]||values.eventType)],
+        ["family",values.family&&`Family: ${values.family}`],["source",values.source&&`Source: ${values.source}`],
+        ["scored",values.scored&&"On Radar"],["watched",values.watched&&"On Watchlist"],["observed",values.observed&&"Observed again"]]
+        .filter(([,label])=>Boolean(label)).map(([key,label])=>({key,label}));
+    }
+
+    function wireRefinementMarkup(facets) {
+      return facets.map(({key,label})=>`<button class="facet-chip" type="button" data-remove-wire-facet="${safeText(key)}" aria-label="Remove ${safeText(label)}"><span>${safeText(label)}</span><span aria-hidden="true">×</span></button>`).join("");
+    }
+
+    function renderWireRefinement() {
+      const details=byId("wireRefine"),strip=byId("wireRefinementChips"),count=byId("wireRefineCount");
+      if(!details||!strip||!count)return;
+      const facets=wireRefinementFacets(),label=facets.length?`(${facets.length} active)`:"";
+      if(count.textContent!==label) count.textContent=label;
+      count.hidden=!label;
+      const focused=strip.contains(document.activeElement)?document.activeElement.dataset.removeWireFacet:"";
+      const signature=JSON.stringify(facets);
+      if(strip.dataset.signature!==signature) {
+        strip.dataset.signature=signature;
+        strip.innerHTML=wireRefinementMarkup(facets);
+      }
+      strip.hidden=details.open||!facets.length;
+      if(focused) {
+        const current=[...strip.querySelectorAll("button")].find(node=>node.dataset.removeWireFacet===focused);
+        if(strip.hidden||!current) byId("wireRefineSummary").focus({preventScroll:true});
+        else if(current!==document.activeElement) current.focus({preventScroll:true});
+      }
+    }
+
+    function clearWireRefinement(key) {
+      if(!Object.hasOwn(WIRE_REFINEMENT_CONTROLS,key))return false;
+      const field=byId(WIRE_REFINEMENT_CONTROLS[key]);
+      if(!field)return false;
+      if(WIRE_REFINEMENT_TOGGLES.has(key)) {
+        if(field.getAttribute("aria-pressed")!=="true")return false;
+        field.setAttribute("aria-pressed","false");
+        if(key==="observed"&&state.wireObservationOrder==="latest")state.wireObservationOrder="event";
+      } else {
+        if(!field.value)return false;
+        field.value="";
+      }
+      resetWireCount();renderDesks();return true;
+    }
+
     function resetWire() {
       resetWireCount();
       state.range = null;
@@ -4362,6 +4430,7 @@
           ? `Exact saved headline URL and recorded publisher: ${recordSource}. ${state.wireFull ? "Full retained Wire loaded." : "Latest view only; older matches may require loading the full Wire."}` : "";
       }
       renderWireOptions(sourceCounts, potentialTotal, familyCounts, familyTotal,eventCounts,eventTotal,taskCounts,taskTotal,taskAny);
+      renderWireRefinement();
       const total = items.length;
       const sources = new Set(pool.map(item => item.sourceName).filter(Boolean)).size;
       const desks = DESKS.filter(desk => !filtered || pool.some(item => item.desk === desk.id));
@@ -7568,6 +7637,7 @@
         chooseWireFamily(values.family);
         if (byId("wireEventType")) byId("wireEventType").value=values.eventType||"";
         if (byId("wireTask")) byId("wireTask").value=values.task||"";
+        if (byId("wireRefine")) byId("wireRefine").open=Boolean(values.eventType||values.family||values.source||values.scored||values.watched||values.observed);
         byId("wireScored").setAttribute("aria-pressed", String(values.scored === "1"));
         byId("wireWatched").setAttribute("aria-pressed", String(values.watched === "1"));
         byId("wireObserved").setAttribute("aria-pressed", String(values.observed === "1"));
@@ -7791,6 +7861,12 @@
           applyQuickView(target.dataset.quickView,Boolean(target.closest('[data-page="home"]')));
         } else if (target.hasAttribute("data-home-watch-review")) {
           applyWatchReviewShortcut(true);
+        } else if (target.dataset.removeWireFacet) {
+          const strip=byId("wireRefinementChips"),index=Array.from(strip.querySelectorAll("button")).indexOf(target);
+          if(clearWireRefinement(target.dataset.removeWireFacet)) {
+            const remaining=strip.querySelectorAll("button");
+            (remaining[Math.min(index,remaining.length-1)]||byId("wireRefineSummary")).focus({preventScroll:true});
+          }
         } else if (target.dataset.removeFacet) {
           const strip = byId("activeFacetStrip");
           const previous = Array.from(strip.querySelectorAll("button")).indexOf(target);
@@ -7945,6 +8021,8 @@
         openWire({task,search:state.filters.search,retained:true,anchor:"timeline"});
         requestAnimationFrame(()=>byId("desksTitle").focus({preventScroll:true}));
       });
+      byId("wireRefine").open=!window.matchMedia("(max-width: 680px)").matches;
+      byId("wireRefine").addEventListener("toggle",renderWireRefinement);
       document.querySelector(".wire-options").addEventListener("change", () => {
         resetWireCount();
         renderDesks();
