@@ -251,7 +251,7 @@ Add a line when you make a decision a future agent might otherwise undo.
 - **2026-11-04: The page warns when its own data is old.** A cloud schedule can stop silently, with no terminal for anyone to notice.
 - **2026-11-04: Follow 308 redirects by hand.** Python 3.9's `urllib` doesn't, and Next.js sites use them for trailing slashes. Remove this only if 3.9 support is dropped.
 - **2026-11-04: If no source answers at all, treat it as the scan being offline.** It must not count toward pausing a source.
-- **2026-11-04: Run IDs use UTC.** They are sorted as text to find the latest run.
+- **2026-11-04: Run IDs use UTC.** Saved run ordering uses the start time and numeric same-second suffix; lexical suffix order alone can misorder repeated scans.
 - **2026-11-04: Don't save a feed's ETag when any of its articles failed.** The next scan would get a 304 and never retry them.
 - **2026-11-04: Community sources are Tier 3 and need strong attention to reach High.** Anyone can post to them.
 - **2026-11-04: Set aside forum posts with no sign of usability.** Most popular AI posts are opinion, and this is an opportunity radar. They're counted in the scan summary, not hidden silently.

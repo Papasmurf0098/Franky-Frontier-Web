@@ -778,6 +778,18 @@
     .source-eligibility-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 12px 0; }
     .source-eligibility-controls .field { flex: 1 1 190px; max-width: 440px; min-width: 0; }
     .source-eligibility-controls select { width: 100%; min-height: 44px; }
+    .scan-history { margin: 12px 0 20px; padding: 12px 0; box-shadow: inset 0 1px 0 var(--line-soft), inset 0 -1px 0 var(--line-soft); }
+    .scan-history > summary { min-height: 44px; cursor: pointer; font-weight: 600; padding: 10px 0; overflow-wrap: anywhere; }
+    .scan-history-list { list-style: none; padding: 0; margin: 0; }
+    .scan-history-list > li { padding: 12px 0; box-shadow: inset 0 1px 0 var(--line-soft); overflow-wrap: anywhere; }
+    .scan-history-list h3 { font: 600 1rem/1.4 var(--sans); margin: 0 0 4px; }
+    .scan-history-list .watch-meta { margin: 4px 0; }
+    .scan-history-output { margin: 4px 0; color: var(--text-soft); font-size: .86rem; }
+    .scan-history-list .btn, .scan-history-list .text-link, .scan-history-list summary { min-height: 44px; }
+    .scan-history-list .scan-attention { margin: 4px 0; }
+    .scan-history-list .scan-attention summary { cursor: pointer; }
+    .scan-history-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
+
     .source-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 0 36px; }
     .source-grid > li { padding: 12px 0; box-shadow: inset 0 1px 0 var(--line-soft); }
     .source-name { display: flex; align-items: center; gap: 9px; font-size: 0.9rem; font-weight: 500; }
@@ -1180,6 +1192,10 @@
           <button type="button" class="btn" id="wireObserved" aria-pressed="false" aria-describedby="wireObservationNote">Observed again <span id="wireObservedCount"></span></button>
           <button class="btn" id="resetWire" type="button" hidden>Clear filters</button>
         </div>
+        <div class="source-lookup" id="wireRunFilter" hidden>
+          <p class="section-note" id="wireRunNote"></p>
+          <button type="button" class="btn" id="clearWireRun">Clear scan filter</button>
+        </div>
         <p class="section-note" id="wireObservationNote"></p>
         <div class="wire-observation-order field" id="wireObservationOrderField" hidden>
           <label for="wireObservationOrder">Order observed results</label>
@@ -1427,6 +1443,33 @@
           <p class="section-note" id="sourceEligibilitySummary">Eligibility evidence unavailable until loaded.</p>
           <p class="section-note" id="sourceNextSlot"></p>
         </div>
+        <details id="scanHistory" class="scan-history">
+          <summary id="scanHistoryTitle">Recent saved scans</summary>
+          <p class="section-note">Actual saved scan attempts, not GitHub job activity. A publication without a source check may not add a run. Radar memos are separate.</p>
+          <div class="source-eligibility-controls" id="scanHistoryControls" hidden>
+            <div class="field">
+              <label for="scanHistoryOutput">Recorded output</label>
+              <select id="scanHistoryOutput"><option value="">All output</option><option value="wire">New Wire</option>
+                <option value="wire-only">Wire news only</option><option value="radar">Radar or Watchlist</option>
+                <option value="quiet">No new output</option><option value="unknown">Output not recorded</option></select>
+            </div>
+            <div class="field">
+              <label for="scanHistoryStatus">Recorded outcome</label>
+              <select id="scanHistoryStatus"><option value="">All outcomes</option><option value="attention">Issues or deferrals</option>
+                <option value="clean">Completed, no recorded issues</option><option value="unknown">Coverage unavailable</option></select>
+            </div>
+            <div class="field">
+              <label for="scanHistoryTrigger">Saved trigger</label>
+              <select id="scanHistoryTrigger"><option value="">All triggers</option><option value="schedule">Scheduled</option>
+                <option value="push">Code push</option><option value="workflow_dispatch">Manual workflow</option>
+                <option value="manual">Manual</option><option value="unknown">Trigger not recorded</option></select>
+            </div>
+          </div>
+          <p class="section-note" id="scanHistoryTotals"></p>
+          <p class="section-note" id="scanHistoryResults" role="status">History unavailable until loaded.</p>
+          <ol id="scanHistoryGrid" class="scan-history-list"></ol>
+          <button id="scanHistoryMore" class="btn" type="button" hidden>Show more saved scans</button>
+        </details>
         <div class="tabs" role="group" aria-label="Source health">
           <button class="tab" type="button" id="allSources" aria-pressed="true">All sources</button>
           <button class="tab" type="button" id="sourceIssues" aria-pressed="false">Needs attention</button>
@@ -1554,6 +1597,7 @@
       deskShown: {},
       timeline: false,
       wireObservationOrder: "event",
+      wireRun: "",
       timelineShown: TIMELINE_STEP,
       findingsByUrl: new Map(),
       watchByUrl: new Map(),
@@ -1565,6 +1609,8 @@
       sharedSelection: {},
       sourceHealthQuery: "",
       sourceHealthExact: false,
+      scanHistory: null,
+      scanHistoryShown: 10,
       filters: { ...RADAR_DEFAULT_FILTERS },
       quickViewApplied: null,
       sort: "top",
@@ -1800,6 +1846,7 @@
         return {
           id: pick(item, "url"),
           url: pick(item, "url"),
+          runId: scanRunId(item.run_id),
           headline: pick(item, "headline"),
           summary: pick(item, "summary"),
           sourceName,
@@ -1959,6 +2006,7 @@
         headlines: normalizeHeadlines(payload.headlines, payload.schema_version, payload.generated_at),
         findings: normalizeFindings(payload.findings, payload.schema_version, payload.generated_at),
         summaries: normalizeSummaries(payload.summaries),
+        scanHistory: normalizeScanHistory(payload.scanHistory, payload.schema_version, payload.generated_at),
         watchlist: normalizeWatchlist(payload.watchlist),
         tools: normalizeTools(payload.foundationalTools),
         sources: payload.schema_version === 3 ? payload.sources : payload.sources.map(({ eligibility, ...source }) => source),
@@ -2029,6 +2077,18 @@
 
     const accessParts = item => String(item.access || "").split("|").map(part => part.trim()).filter(Boolean);
 
+    function compareRunIds(a, b) {
+      // Same-second runs use increasing numeric suffixes, not lexical order.
+      const validA = Boolean(scanRunId(a)), validB = Boolean(scanRunId(b));
+      if (validA !== validB) return validA ? 1 : -1;
+      if (validA && validB) {
+        const first = a.slice(0,20), second = b.slice(0,20);
+        if (first !== second) return first < second ? -1 : 1;
+        return Number(a.slice(21) || 0) - Number(b.slice(21) || 0);
+      }
+      return a < b ? -1 : a > b ? 1 : 0;
+    }
+
     function getLatestRunId() {
       // The newest run that found something. Most scans find nothing new for the radar, and a
       // quiet scan shouldn't blank the memo. The masthead reports the true last scan.
@@ -2038,12 +2098,12 @@
         ...state.findings.map(item => item.runId).filter(Boolean),
         ...state.watchlist.map(item => item.runId).filter(Boolean)
       ])];
-      return runIds.sort().at(-1) || state.summaries[0]?.runId || "";
+      return runIds.sort(compareRunIds).at(-1) || state.summaries[0]?.runId || "";
     }
 
     function getLatestFindingRunId() {
       // A watch-only or quiet scan must not make the latest findings view empty.
-      return state.findings.map(item => item.runId).filter(Boolean).sort().at(-1) || "";
+      return state.findings.map(item => item.runId).filter(Boolean).sort(compareRunIds).at(-1) || "";
     }
 
     function isFrontier(item) {
@@ -3469,14 +3529,14 @@
 
     // Count what each source would show under every filter except the source itself.
     // This also provides the exact result pool, so the selector and results cannot disagree.
-    function selectWireRows(items, { source, desk, range, onlyScored, onlyWatched, onlyObserved }) {
+    function selectWireRows(items, { source, desk, range, onlyScored, onlyWatched, onlyObserved, runId }) {
       const pool = [];
       const sourceCounts = new Map();
       let scoredCount = 0, watchedCount = 0, observedCount = 0, potentialTotal = 0;
       for (const item of items) {
         const name = item.sourceName;
         if (name && !sourceCounts.has(name)) sourceCounts.set(name, 0);
-        if ((desk && item.desk !== desk) || (range && !inRange(item, range)) || !matchesSearch(item)) continue;
+        if ((runId && item.runId !== runId) || (desk && item.desk !== desk) || (range && !inRange(item, range)) || !matchesSearch(item)) continue;
         const isScored = state.findingsByUrl.has(item.url);
         const isWatched = state.watchByUrl.has(item.url);
         const isObserved = Boolean(item.laterObservedAt);
@@ -3514,6 +3574,7 @@
     function resetWire() {
       resetWireCount();
       state.range = null;
+      state.wireRun = "";
       byId("wireScored").setAttribute("aria-pressed", "false");
       byId("wireWatched").setAttribute("aria-pressed", "false");
       byId("wireObserved").setAttribute("aria-pressed", "false");
@@ -3532,8 +3593,9 @@
       select.value = source || "";
     }
 
-    function openWire({ days, desk, source, range, anchor, retained = false, search = "" } = {}) {
+    function openWire({ days, desk, source, range, anchor, retained = false, search = "", runId = "" } = {}) {
       resetWire();
+      state.wireRun = scanRunId(runId);
       // Home charts and source counts describe the fast latest view, not the full archive.
       if (!retained && (days || desk || source || range || state.page === "home") && (state.wireFull || wireController)) useLatestWire();
       els.searchFilter.value = state.filters.search = search;
@@ -3608,9 +3670,10 @@
       const observedButton = byId("wireObserved");
       const onlyObserved = observedButton.getAttribute("aria-pressed") === "true";
       const observationAvailable = state.meta.schemaVersion === DATA_SCHEMA_VERSION;
-      const filtered = Boolean(searching || range || source || deskId || onlyScored || onlyWatched || onlyObserved);
+      const runId = state.wireRun;
+      const filtered = Boolean(searching || range || source || deskId || onlyScored || onlyWatched || onlyObserved || runId);
       const items = wireHeadlines();
-      const { pool: matchedPool, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal } = selectWireRows(items, { source, desk: deskId, range, onlyScored, onlyWatched, onlyObserved });
+      const { pool: matchedPool, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal } = selectWireRows(items, { source, desk: deskId, range, onlyScored, onlyWatched, onlyObserved, runId });
       const byObservation = onlyObserved && observationAvailable && state.wireObservationOrder === "latest";
       const pool = wireDisplayRows(matchedPool, byObservation);
       byId("wireObservationOrderField").hidden = !onlyObserved || !observationAvailable;
@@ -3624,6 +3687,11 @@
         ? "Observed again means the same configured source was processed again, not a new publication or verified revision." +
           (byObservation ? " Date filters and charts still use the original source event; only display order changes." : "")
         : "Later observation evidence is unavailable in this older edition; absence is not proof none occurred.";
+      const runFilter = byId("wireRunFilter");
+      if (runFilter) {
+        runFilter.hidden = !runId;
+        byId("wireRunNote").textContent = runId ? `First captured in saved scan ${runId}. These are retained records, not the historical original text; later observations may update details.${state.wireFull ? " Full retained Wire loaded." : " Latest view may omit records until full Wire loads."}` : "";
+      }
       renderWireOptions(sourceCounts, potentialTotal);
       const total = items.length;
       const sources = new Set(pool.map(item => item.sourceName).filter(Boolean)).size;
@@ -3651,7 +3719,7 @@
         return;
       }
       if (!pool.length) {
-        writeWireMarkup(`<div class="empty"><b>No matching headlines</b>Try a wider date range, a different source, a shorter search or fewer filters.${state.wireFull ? "" : " Or load all retained headlines above."}</div>`);
+        writeWireMarkup(`<div class="empty"><b>No matching headlines</b>${runId ? "No retained rows match this capture scan and the other filters. Clear the scan filter or try fewer filters." : "Try a wider date range, a different source, a shorter search or fewer filters."}${state.wireFull ? "" : " Or load all retained headlines above."}</div>`);
         return;
       }
       if (state.timeline) return renderTimeline(pool, byObservation);
@@ -4116,7 +4184,7 @@
     }
 
     function populateRunFilter() {
-      const runIds = [...new Set(state.findings.map(item => item.runId).filter(Boolean))].sort().reverse();
+      const runIds = [...new Set(state.findings.map(item => item.runId).filter(Boolean))].sort(compareRunIds).reverse();
       const current = state.filters.runId;
       const label = id => {
         const run = state.summaries.find(summary => summary.runId === id);
@@ -4500,6 +4568,205 @@
         </li>`;
     }
 
+    const SCAN_HISTORY_LIMIT = 50, SCAN_HISTORY_STEP = 10;
+    const SCAN_STATUS_LABELS = Object.freeze({ completed: "Completed", completed_with_errors: "Completed with errors",
+      failed: "Failed", offline: "Offline", interrupted: "Interrupted", unknown: "Status not recorded" });
+    const SCAN_TRIGGER_LABELS = Object.freeze({ schedule: "Scheduled", push: "Code push",
+      workflow_dispatch: "Manual workflow", manual: "Manual", unknown: "Trigger not recorded" });
+    const SCAN_BUCKET_LABELS = Object.freeze({ read: "Read", unchanged: "Unchanged", failed: "Could not read",
+      offline: "Offline", not_due: "Not due", paused: "Failure cooldown", server_wait: "Server wait",
+      invalid_timing: "Invalid saved timing", unknown: "Unclassified" });
+    const SCAN_ATTENTION = ["failed", "offline", "paused", "server_wait", "invalid_timing", "unknown"];
+
+    function scanRunId(value) {
+      return typeof value === "string" && /^FF-\d{4}-\d{2}-\d{2}-\d{6}(?:-\d{1,5})?$/.test(value) ? value : "";
+    }
+
+    function scanCount(value) {
+      return Number.isSafeInteger(value) && value >= 0 ? value : null;
+    }
+
+    function normalizeScanCoverage(raw) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+      const result = { total: scanCount(raw.total) };
+      for (const key of Object.keys(SCAN_BUCKET_LABELS)) result[key] = scanCount(raw[key]);
+      if (Object.values(result).some(value => value === null) ||
+          Object.keys(SCAN_BUCKET_LABELS).reduce((sum, key) => sum + result[key], 0) !== result.total) return null;
+      return result;
+    }
+
+    function normalizeScanHistory(rows, schemaVersion, generatedAt) {
+      if (schemaVersion !== 3 || !Array.isArray(rows)) return null;
+      const generated = eligibilityMoment(generatedAt);
+      const knownTime = value => {
+        const moment = eligibilityMoment(value);
+        return moment !== null && generated !== null && moment <= generated ? value : "";
+      };
+      const seen = new Set(), result = [];
+      for (const row of rows.slice(0, SCAN_HISTORY_LIMIT)) {
+        if (!row || typeof row !== "object" || Array.isArray(row)) continue;
+        const runId = scanRunId(row.run_id);
+        if (!runId || seen.has(runId)) continue;
+        seen.add(runId);
+        const startedAt = knownTime(row.started_at);
+        const finished = knownTime(row.finished_at);
+        const finishedAt = startedAt && finished && Date.parse(finished) >= Date.parse(startedAt) ? finished : "";
+        const coverage = normalizeScanCoverage(row.coverage), attention = {};
+        if (coverage && row.attention && typeof row.attention === "object" && !Array.isArray(row.attention)) {
+          for (const key of SCAN_ATTENTION) {
+            if (!Array.isArray(row.attention[key])) continue;
+            const values = row.attention[key].filter(value => typeof value === "string" && value.length > 0 &&
+              value.length <= 160 && !/[\u0000-\u001f\u007f]/.test(value));
+            attention[key] = [...new Set(values)].slice(0, Math.min(coverage[key], 12));
+          }
+        }
+        result.push({ runId, startedAt, finishedAt,
+          duration: finishedAt ? (Date.parse(finishedAt) - Date.parse(startedAt)) / 1000 : null,
+          trigger: typeof row.trigger === "string" && Object.hasOwn(SCAN_TRIGGER_LABELS, row.trigger) ? row.trigger : "unknown",
+          status: typeof row.status === "string" && Object.hasOwn(SCAN_STATUS_LABELS, row.status) ? row.status : "unknown",
+          newWire: scanCount(row.new_wire), newRadar: scanCount(row.new_radar),
+          updatedRadar: scanCount(row.updated_radar), watch: scanCount(row.watch),
+          retainedWire: scanCount(row.retained_wire), retainedRadar: scanCount(row.retained_radar),
+          coverage, attention, report: row.report === `reports/${runId}.md` ? row.report : "" });
+      }
+      return result;
+    }
+
+    function scanHasAttention(row) {
+      return ["completed_with_errors", "failed", "offline", "interrupted"].includes(row.status) ||
+        Boolean(row.coverage && SCAN_ATTENTION.some(key => row.coverage[key] > 0));
+    }
+
+    function selectScanHistory(rows, output = "", status = "", trigger = "") {
+      return (rows || []).filter(row => {
+        const radar = [row.newRadar, row.updatedRadar, row.watch];
+        const counts = [row.newWire, ...radar];
+        const outputOK = !output || (output === "wire" && row.newWire > 0) ||
+          (output === "wire-only" && row.newWire > 0 && radar.every(x => x === 0)) ||
+          (output === "radar" && radar.some(x => x > 0)) || (output === "quiet" && counts.every(x => x === 0)) ||
+          (output === "unknown" && counts.some(x => x === null));
+        const statusOK = !status || (status === "attention" && scanHasAttention(row)) ||
+          (status === "clean" && row.status === "completed" && Boolean(row.coverage) && !scanHasAttention(row)) ||
+          (status === "unknown" && (!row.coverage || row.status === "unknown"));
+        return outputOK && statusOK && (!trigger || row.trigger === trigger);
+      });
+    }
+
+    function scanHistoryTotals(rows) {
+      const totals = { attempts: rows.length, wireOnly: selectScanHistory(rows, "wire-only").length,
+        attention: rows.filter(scanHasAttention).length, coverageUnknown: rows.filter(row => !row.coverage).length };
+      for (const key of ["newWire", "newRadar", "updatedRadar", "watch"]) {
+        totals[key] = { known: 0, missing: 0 };
+        for (const row of rows) {
+          const count = scanCount(row[key]);
+          if (count === null) totals[key].missing++;
+          else totals[key].known += count;
+        }
+      }
+      return totals;
+    }
+
+    function scanHistoryTotalsText(totals) {
+      if (!totals.attempts) return "";
+      const label = (value, kind) => {
+        if (value.missing === totals.attempts) return `${kind} not recorded`;
+        const known = value.known.toLocaleString();
+        return value.missing ? `${known} recorded ${kind} (${value.missing} attempt${value.missing === 1 ? "" : "s"} missing count)` :
+          `${known} ${kind}`;
+      };
+      return `Matching saved attempts: ${label(totals.newWire, "new Wire")} · ${label(totals.newRadar, "new Radar")} · ${label(totals.updatedRadar, "Radar updated")} · ${label(totals.watch, "Watchlist")} · ${totals.wireOnly} Wire-only · ${totals.attention} with issues or deferrals${totals.coverageUnknown ? ` · ${totals.coverageUnknown} coverage unavailable` : ""}.`;
+    }
+
+    function scanDuration(seconds) {
+      if (seconds === null) return "";
+      if (seconds < 60) return `${seconds}s`;
+      const minutes = Math.floor(seconds / 60), rest = seconds % 60;
+      return minutes < 60 ? `${minutes}m${rest ? ` ${rest}s` : ""}` :
+        `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+    }
+
+    function scanHistorySourceName(name) {
+      return state.sources.some(source => source.name === name)
+        ? `<button type="button" class="text-link" data-history-source="${safeText(name)}" aria-label="Current health for ${safeText(name)}" title="Current source health">${safeText(name)}</button>`
+        : safeText(name);
+    }
+
+    function scanHistoryCard(row) {
+      const outputs = [[row.newWire, "new Wire", "Wire output"], [row.newRadar, "new Radar", "new Radar"],
+        [row.updatedRadar, "Radar updated", "Radar updates"], [row.watch, "Watchlist", "Watchlist"]];
+      const output = outputs.map(([count, label, unknown]) => count === null ? `${unknown} not recorded` : `${count} ${label}`).join(" · ");
+      const coverage = row.coverage;
+      const outcomes = coverage ? Object.entries(SCAN_BUCKET_LABELS).filter(([key]) => coverage[key] > 0)
+        .map(([key, label]) => `${coverage[key]} ${label.toLowerCase()}`).join(" · ") : "";
+      const attention = coverage ? SCAN_ATTENTION.filter(key => row.attention?.[key]?.length).map(key => {
+        const names = row.attention[key], more = coverage[key] - names.length;
+        return `<li><b>${safeText(SCAN_BUCKET_LABELS[key])}:</b> ${names.map(scanHistorySourceName).join(", ")}${more > 0 ? ` · ${more} more recorded` : ""}</li>`;
+      }) : [];
+      return `<li data-saved-run="${safeText(row.runId)}">
+        <h3 tabindex="-1">${row.startedAt ? sourceEligibilityTime(Date.parse(row.startedAt)) : "Start time not recorded"} · ${safeText(SCAN_STATUS_LABELS[row.status] || "Status not recorded")}</h3>
+        <p class="watch-meta">${safeText(SCAN_TRIGGER_LABELS[row.trigger] || "Trigger not recorded")} · ${row.finishedAt ? `Finished ${sourceEligibilityTime(Date.parse(row.finishedAt))}` : "Finish time not recorded"}${row.duration !== null ? ` · ${safeText(scanDuration(row.duration))}` : ""}</p>
+        <p class="scan-history-output"><b>${safeText(output)}</b></p>
+        <p class="watch-meta">${coverage ? `${coverage.total} saved source outcomes${outcomes ? ` · ${safeText(outcomes)}` : ""}` : "Coverage not recorded or incomplete in saved history."}</p>
+        ${attention.length ? `<details class="scan-attention"><summary>Source names needing attention</summary><ul>${attention.join("")}</ul></details>` : ""}
+        <p class="watch-meta">${row.retainedWire === null ? "Retained Wire count unavailable" : `${row.retainedWire} retained Wire`} ·
+          ${row.retainedRadar === null ? "Retained Radar count unavailable" : `${row.retainedRadar} retained Radar`}. Retained records may differ from output at that scan.</p>
+        <div class="scan-history-actions">
+          ${row.retainedWire > 0 && scanRunId(row.runId) ? `<a class="btn" data-history-wire href="${safeText(makeSharedFragment("timeline",{runId:row.runId,scope:"all"}))}">Retained Wire from this scan</a>` : ""}
+          ${row.retainedRadar > 0 && scanRunId(row.runId) ? `<a class="btn" data-history-radar href="${safeText(makeSharedFragment("radar",{runId:row.runId}))}">Radar last scored in this scan</a>` : ""}
+          ${row.report ? `<a class="text-link" href="${safeText(row.report)}" target="_blank" rel="noopener noreferrer">Saved Radar memo ${ICON_OUT}</a>` : ""}
+        </div>
+      </li>`;
+    }
+
+    let previousScanHistoryMarkup = "";
+    function renderScanHistory() {
+      const history = state.scanHistory, title = byId("scanHistoryTitle"), controls = byId("scanHistoryControls");
+      const list = byId("scanHistoryGrid"), results = byId("scanHistoryResults"), more = byId("scanHistoryMore");
+      const output = byId("scanHistoryOutput"), status = byId("scanHistoryStatus"), trigger = byId("scanHistoryTrigger");
+      title.textContent = history === null ? "Recent saved scans" : `Recent saved scans (${history.length})`;
+      controls.hidden = !history?.length;
+      const rows = selectScanHistory(history, output.value, status.value, trigger.value);
+      const shown = rows.slice(0, state.scanHistoryShown);
+      const outputLabels = {"":"All output",wire:"New Wire","wire-only":"Wire news only",radar:"Radar or Watchlist",quiet:"No new output",unknown:"Output not recorded"};
+      const statusLabels = {"":"All outcomes",attention:"Issues or deferrals",clean:"Completed, no recorded issues",unknown:"Coverage unavailable"};
+      const triggerLabels = {"":"All triggers",...SCAN_TRIGGER_LABELS};
+      for (const option of output.options) {
+        const label = `${outputLabels[option.value]} (${selectScanHistory(history, option.value, status.value, trigger.value).length})`;
+        if (option.textContent !== label) option.textContent = label;
+      }
+      for (const option of status.options) {
+        const label = `${statusLabels[option.value]} (${selectScanHistory(history, output.value, option.value, trigger.value).length})`;
+        if (option.textContent !== label) option.textContent = label;
+      }
+      for (const option of trigger.options) {
+        const label = `${triggerLabels[option.value]} (${selectScanHistory(history, output.value, status.value, option.value).length})`;
+        if (option.textContent !== label) option.textContent = label;
+      }
+      byId("scanHistoryTotals").textContent = scanHistoryTotalsText(scanHistoryTotals(rows));
+      results.textContent = history === null ? "Recent scan history is not available in this edition." :
+        !history.length ? "No saved scan attempts." : `Showing ${shown.length} of ${rows.length} matching saved attempts (${history.length} retained in this view).`;
+      more.hidden = rows.length <= shown.length;
+      if (!more.hidden) more.textContent = `Show ${Math.min(SCAN_HISTORY_STEP, rows.length - shown.length)} more saved scans`;
+      const markup = shown.map(scanHistoryCard).join("") || (history?.length ? "<li>No saved scans match these filters.</li>" : "");
+      if (markup !== previousScanHistoryMarkup) {
+        const active = list.contains(document.activeElement) ? document.activeElement : null;
+        const focused = active?.closest("[data-saved-run]")?.dataset.savedRun || "";
+        const focusSelector = active?.hasAttribute("data-history-wire") ? "[data-history-wire]" :
+          active?.hasAttribute("data-history-radar") ? "[data-history-radar]" : active?.matches("summary") ? "summary" :
+          active?.matches("a.text-link") ? "a.text-link" : "h3";
+        const open = new Set([...list.querySelectorAll("details[open]")].map(el => el.closest("[data-saved-run]")?.dataset.savedRun));
+        list.innerHTML = markup;
+        previousScanHistoryMarkup = markup;
+        for (const el of list.querySelectorAll("details")) if (open.has(el.closest("[data-saved-run]")?.dataset.savedRun)) el.open = true;
+        if (focused) {
+          const row = [...list.querySelectorAll("[data-saved-run]")].find(el => el.dataset.savedRun === focused);
+          const sourceButton = active?.dataset.historySource ? [...(row?.querySelectorAll("[data-history-source]") || [])]
+            .find(el => el.dataset.historySource === active.dataset.historySource) : null;
+          (sourceButton || row?.querySelector(focusSelector) || row?.querySelector("h3") || output).focus({ preventScroll: true });
+        }
+      }
+    }
+
     let previousSourceMarkup = "";
     function renderSources() {
       const now = Date.now(), nextSlot = nextScanAt(now).getTime();
@@ -4582,6 +4849,7 @@
       renderWatchlist();
       renderTools();
       renderSources();
+      renderScanHistory();
     }
 
     function applyData(data) {
@@ -4597,6 +4865,7 @@
       updateRadarHistoryNote();
       state.findingsByUrl = indexFindings(data.findings);
       state.summaries = data.summaries;
+      state.scanHistory = data.scanHistory ?? null;
       state.watchlist = data.watchlist;
       state.watchByUrl = indexWatchlist(data.watchlist);
       state.tools = data.tools;
@@ -4826,7 +5095,7 @@
           if (!validShareText(value, 160)) return invalid;
         } else if (radar && key === "license") {
           if (!["hub", "missing", "conflict"].includes(value) && !/^tag:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value)) return invalid;
-        } else if (radar && key === "runId") {
+        } else if (key === "runId") {
           if (!/^FF-\d{4}-\d{2}-\d{2}-\d{6}(?:-\d{1,5})?$/.test(value)) return invalid;
         } else if (!radar && (key === "start" || key === "end")) {
           if (!/^\d{12,13}$/.test(value)) return invalid;
@@ -4994,7 +5263,7 @@
         watched: byId("wireWatched").getAttribute("aria-pressed") === "true" ? "1" : "",
         observed: byId("wireObserved").getAttribute("aria-pressed") === "true" ? "1" : "",
         observationOrder: byId("wireObserved").getAttribute("aria-pressed") === "true" && state.wireObservationOrder === "latest" ? "latest" : "",
-        scope: state.wireFull ? "all" : "", search: state.filters.search
+        runId: state.wireRun || "", scope: (state.wireFull || (state.wireRun && wireController)) ? "all" : "", search: state.filters.search
       };
       if (state.timeline && !byId("showSummaries").checked) values.summaries = "0";
       if (period === "slot" && state.range) {
@@ -5126,6 +5395,7 @@
           values.category || values.mention || values.task || values.source || values.tier || values.period || values.repeat || values.watch || values.license || values.gate || values.runId);
       } else {
         resetWire();
+        state.wireRun = scanRunId(values.runId);
         if (values.scope !== "all" && (state.wireFull || wireController)) useLatestWire();
         assignRadarFilters({ search: values.search || "" });
         state.timeline = Boolean(place.timeline);
@@ -5201,6 +5471,13 @@
       byId("findingDialog").addEventListener("close", closeDetailState);
       byId("copyRadarShortlist").addEventListener("click", copyRadarShortlist);
       document.addEventListener("click", event => {
+        const historyLink = event.target.closest("a[data-history-wire], a[data-history-radar]");
+        if (historyLink && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+          event.preventDefault();
+          go(historyLink.hash.slice(1));
+          requestAnimationFrame(() => (historyLink.hasAttribute("data-history-wire") ? byId("desksTitle") : els.feedTitle).focus({ preventScroll: true }));
+          return;
+        }
         const fullWire = event.target.closest('[data-page="home"] a[href="#wire"], [data-page="home"] a[href^="#desk-"]');
         if (fullWire && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
           event.preventDefault();
@@ -5235,6 +5512,9 @@
           if (clearRadarFacet(target.dataset.recoverFacet)) {
             els.feedTitle.focus({ preventScroll: true });
           }
+        } else if (target.dataset.historySource) {
+          byId("scanHistory").open = false;
+          openSourceHealth(target.dataset.historySource);
         } else if (target.dataset.sourceHealth) {
           openSourceHealth(target.dataset.sourceHealth);
         } else if (target.dataset.radarSource) {
@@ -5314,6 +5594,16 @@
         renderSources();
         byId("sourceHealthSearch").focus();
       });
+      for (const id of ["scanHistoryOutput", "scanHistoryStatus", "scanHistoryTrigger"]) byId(id).addEventListener("change", () => {
+        state.scanHistoryShown = SCAN_HISTORY_STEP;
+        renderScanHistory();
+      });
+      byId("scanHistoryMore").addEventListener("click", () => {
+        const previous = state.scanHistoryShown;
+        state.scanHistoryShown += SCAN_HISTORY_STEP;
+        renderScanHistory();
+        byId("scanHistoryGrid").querySelectorAll("h3")[previous]?.focus({ preventScroll: true });
+      });
       byId("sourceEligibilityFilter").addEventListener("change", renderSources);
       byId("sourceOrder").addEventListener("change", renderSources);
       const healthButtons = [byId("allSources"), byId("sourceIssues")];
@@ -5330,6 +5620,12 @@
       document.querySelector(".wire-options").addEventListener("change", () => {
         resetWireCount();
         renderDesks();
+      });
+      byId("clearWireRun").addEventListener("click", () => {
+        state.wireRun = "";
+        resetWireCount();
+        renderDesks();
+        byId("wirePeriod").focus({ preventScroll: true });
       });
       byId("wireScope").addEventListener("click", () => {
         if (wireController || state.wireFull) useLatestWire();

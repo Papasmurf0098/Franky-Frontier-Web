@@ -12,6 +12,7 @@ from typing import Dict, Iterator, List, Optional, Tuple
 from . import DATA_SCHEMA_VERSION
 from .catalog import is_hub_source, published_observation
 from .eligibility import authority_waits, eligibility
+from .scan_history import RECENT_SCAN_LIMIT, summarize_history
 from .timeutil import iso, now_utc, parse_ts
 
 SCHEMA = """
@@ -205,8 +206,8 @@ class Store:
 
     def latest_run_id(self) -> Optional[str]:
         with self.reader() as conn:
-            row = conn.execute("SELECT MAX(run_id) AS run_id FROM runs WHERE status != 'running'").fetchone()
-        return row["run_id"]
+            row = conn.execute("SELECT run_id FROM runs WHERE status != 'running' ORDER BY started_at DESC, length(run_id) DESC, run_id DESC LIMIT 1").fetchone()
+        return row["run_id"] if row else None
 
     def source_state(self, url: str) -> Dict:
         with self.reader() as conn:
@@ -308,11 +309,20 @@ class Store:
                     SELECT * FROM runs
                     WHERE status != 'running'
                       AND (num_findings + num_updated + num_watchlist_items > 0
-                           OR run_id = (SELECT MAX(run_id) FROM runs WHERE status != 'running'))
-                    ORDER BY run_id DESC LIMIT 50
+                           OR run_id = (SELECT run_id FROM runs WHERE status != 'running'
+                                        ORDER BY started_at DESC, length(run_id) DESC, run_id DESC LIMIT 1))
+                    ORDER BY started_at DESC, length(run_id) DESC, run_id DESC LIMIT 50
                     """
                 )
             ]
+            # Separate saved attempts from the memo-oriented run selection.
+            # Same-second suffixes are numeric in generation order.
+            history = [dict(r) for r in conn.execute("""
+                SELECT run_id, trigger, status, started_at, finished_at, num_headlines,
+                       num_findings, num_updated, num_watchlist_items, sources_json, report_name
+                FROM runs WHERE status != 'running'
+                ORDER BY started_at DESC, length(run_id) DESC, run_id DESC LIMIT ?
+            """, (RECENT_SCAN_LIMIT,))]
             sources = [dict(r) for r in conn.execute("SELECT * FROM source_state ORDER BY name")]
             catalog = {r["url"]: dict(r) for r in conn.execute(
                 "SELECT c.* FROM catalog_observations c JOIN seen_items s ON s.url=c.url AND s.source_url=c.source_url"
@@ -347,6 +357,7 @@ class Store:
                                                 catalog_owners, as_of)
             if observation is not None:
                 row["catalog_observation"] = observation
+        scan_history = summarize_history(history, wire, findings, as_of)
         headlines = wire if include_all_headlines else split_wire(wire)[0]
 
         for row in findings:
@@ -378,6 +389,7 @@ class Store:
             "headlines": headlines,
             "findings": findings,
             "summaries": summaries,
+            "scanHistory": scan_history,
             "watchlist": watchlist,
             "foundationalTools": tools,
             "sources": sources,

@@ -49,6 +49,9 @@ def build_site(
     for summary in data["summaries"]:
         if summary["link_to_report"] not in published:
             summary["link_to_report"] = ""
+    for attempt in data["scanHistory"]:
+        if attempt["report"] not in published:
+            attempt["report"] = ""
     data["latest_run_id"] = store.latest_run_id() or ""
     data["generated_at"] = iso(generated)
     data["repository"] = repository if REPOSITORY.match(repository or "") else ""

@@ -1,0 +1,110 @@
+"""Compact public evidence from saved scan attempts, independent of Radar memos."""
+from __future__ import annotations
+
+import json
+import re
+from collections import Counter
+from datetime import datetime
+from typing import Dict, List, Optional
+
+from .timeutil import iso
+from .timing_safety import aware_time
+
+RECENT_SCAN_LIMIT = 50
+ATTENTION_NAME_LIMIT = 12
+RUN_ID = re.compile(r"FF-\d{4}-\d{2}-\d{2}-\d{6}(?:-\d{1,5})?")
+STATUSES = {"completed", "completed_with_errors", "failed", "offline", "interrupted"}
+TRIGGERS = {"schedule", "push", "workflow_dispatch", "manual"}
+BUCKETS = ("read", "unchanged", "failed", "offline", "not_due", "paused", "server_wait", "invalid_timing", "unknown")
+ATTENTION = ("failed", "offline", "paused", "server_wait", "invalid_timing", "unknown")
+SOURCE_BUCKETS = {
+    "ok": "read", "not_modified": "unchanged", "error": "failed",
+    "robots_blocked": "failed", "empty": "failed", "offline": "offline",
+    "circuit_open": "paused", "not_due": "not_due",
+}
+
+
+def safe_count(value) -> Optional[int]:
+    # Number.isSafeInteger on the static client has the same bound.
+    return value if type(value) is int and 0 <= value <= 2**53 - 1 else None
+
+
+def coverage_evidence(raw) -> tuple:
+    """Return exclusive counts, plus a short list of affected source names.
+
+    Absence/malformed/duplicate outcome records are not evidence of zero.
+    Source error messages and URLs are intentionally excluded.
+    """
+    if not isinstance(raw, str):
+        return None, {}
+    try:
+        rows = json.loads(raw)
+    except (ValueError, TypeError):
+        return None, {}
+    if not isinstance(rows, list):
+        return None, {}
+    counts = dict.fromkeys(BUCKETS, 0)
+    names: Dict[str, List[str]] = {}
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            return None, {}
+        name, status = row.get("name"), row.get("status")
+        if (not isinstance(name, str) or not name or name != name.strip() or len(name) > 160
+                or any(ord(ch) < 32 or ord(ch) == 127 for ch in name)
+                or name.casefold() in seen or not isinstance(status, str) or not status):
+            return None, {}
+        seen.add(name.casefold())
+        bucket = SOURCE_BUCKETS.get(status, "unknown")
+        invalid, retry = row.get("timing_invalid", False), row.get("retry_deferred", False)
+        if (type(invalid) is not bool or type(retry) is not bool or (invalid and retry)
+                or ((invalid or retry) and status != "not_due")):
+            bucket = "unknown"
+        elif status == "not_due":
+            if invalid:
+                bucket = "invalid_timing"
+            elif retry:
+                bucket = "server_wait"
+        counts[bucket] += 1
+        if bucket in ATTENTION and len(names.setdefault(bucket, [])) < ATTENTION_NAME_LIMIT:
+            names[bucket].append(name)
+    return {"total": len(rows), **counts}, names
+
+
+def observed_time(value, as_of: datetime) -> Optional[datetime]:
+    parsed = aware_time(value)
+    return parsed if parsed is not None and as_of.tzinfo is not None and parsed <= as_of else None
+
+
+def summarize_history(rows: List[Dict], wire: List[Dict], findings: List[Dict], as_of: datetime) -> List[Dict]:
+    wire_counts = Counter(row.get("run_id") for row in wire)
+    radar_counts = Counter(row.get("run_id") for row in findings)
+    result = []
+    for row in rows:
+        run_id = row["run_id"]
+        if not isinstance(run_id, str) or not RUN_ID.fullmatch(run_id):
+            continue
+        status = row["status"] if row["status"] in STATUSES else "unknown"
+        trigger = row["trigger"] if row["trigger"] in TRIGGERS else "unknown"
+        started = observed_time(row["started_at"], as_of)
+        finished = observed_time(row["finished_at"], as_of)
+        if not started or (finished and finished < started):
+            finished = None
+        coverage, attention = coverage_evidence(row["sources_json"])
+        # Failed/interrupted attempts lacking a saved result may just retain
+        # zero defaults from INSERT; don't present those as measured output.
+        output_known = coverage is not None or status in {"completed", "completed_with_errors"}
+        def output(key):
+            return safe_count(row[key]) if output_known else None
+        report = "reports/" + run_id + ".md" if row["report_name"] == run_id + ".md" else ""
+        result.append({
+            "run_id": run_id, "trigger": trigger, "status": status,
+            "started_at": iso(started) if started else None,
+            "finished_at": iso(finished) if finished else None,
+            "duration_seconds": int((finished - started).total_seconds()) if started and finished else None,
+            "new_wire": output("num_headlines"), "new_radar": output("num_findings"),
+            "updated_radar": output("num_updated"), "watch": output("num_watchlist_items"),
+            "retained_wire": wire_counts[run_id], "retained_radar": radar_counts[run_id],
+            "coverage": coverage, "attention": attention, "report": report,
+        })
+    return result
