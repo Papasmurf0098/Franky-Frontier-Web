@@ -13,8 +13,10 @@ link anywhere on the web. The scanner only shows those links and never fetches t
 
 from __future__ import annotations
 
+import math
 import re
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from typing import Callable, Dict, List
 
 from .parsing import normalize_space, parse_date, parse_timestamp, strip_tags
@@ -32,7 +34,8 @@ def _text(value: object) -> str:
 
 def _count(value: object) -> int:
     # bool is an int in Python, and neither it nor a negative number is a real count.
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+    if (isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0
+            or (isinstance(value, float) and not math.isfinite(value))):
         return 0
     return int(value)
 
@@ -104,19 +107,41 @@ def github_repositories(data: object) -> List[Dict]:
     return entries
 
 
+def _catalog_tag(value: object) -> str:
+    # Catalog tags are labels, not arbitrary prose, links or compatibility evidence.
+    return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", value) else ""
+
+
 def hugging_face_models(data: object) -> List[Dict]:
     """https://huggingface.co/docs/hub/api"""
     entries = []
     for model in _rows(data):
         model_id = _text(model.get("id") or model.get("modelId"))
-        if "/" not in model_id:
+        if "/" not in model_id or model.get("private") is True or model.get("disabled") is True:
             continue
         likes, downloads = _count(model.get("likes")), _count(model.get("downloads"))
         tags = [tag for tag in model.get("tags", []) if isinstance(tag, str)] if isinstance(model.get("tags"), list) else []
         licence = next((tag.split(":", 1)[1] for tag in tags if tag.startswith("license:")), "")
-        # "gguf" in the text is what marks it as something that runs on a laptop.
-        format_name = "GGUF" if "gguf" in tags else "open"
-        summary = "Trending %s model on Hugging Face%s." % (format_name, ", license %s" % licence if licence else "")
+        # GGUF is an explicit format tag, not proof of access or device compatibility.
+        # A missing tag never means open weights or a permissive license.
+        format_name = "GGUF " if "gguf" in tags else ""
+        summary = "Trending %smodel on Hugging Face%s." % (format_name, ", license %s" % licence if licence else "")
+        signal = "%s and %s on Hugging Face" % (_plural(likes, "like"), _plural(downloads, "download"))
+        # These optional fields already come from the listing, so no model-card
+        # fetch (or per-item authentication) is needed. Keep metadata in the
+        # signal so additional context alone does not create a new finding.
+        task, library = _catalog_tag(model.get("pipeline_tag")), _catalog_tag(model.get("library_name"))
+        if task:
+            signal += "; task tag: %s" % task
+        if library:
+            signal += "; library tag: %s" % library
+        gated = model.get("gated")
+        if gated == "manual":
+            signal += "; gated access (manual approval)"
+        elif gated == "auto":
+            signal += "; gated access (automatic approval mode)"
+        elif gated is True:
+            signal += "; gated access (account and request required)"
         entries.append(
             {
                 "title": model_id,
@@ -124,21 +149,59 @@ def hugging_face_models(data: object) -> List[Dict]:
                 "published": parse_date(_text(model.get("createdAt"))) or "",
                 "published_at": parse_timestamp(_text(model.get("createdAt"))),
                 "summary": summary,
-                "signal": "%s and %s on Hugging Face" % (_plural(likes, "like"), _plural(downloads, "download")),
+                "signal": signal,
                 "strength": _strength(likes, 300, 50),
             }
         )
     return entries
 
 
+# The model catalog exposes default and conditional per-token/per-request
+# prices. Image and web-search add-ons are separate from ordinary text.
+TEXT_PRICE_FIELDS = ("prompt", "completion", "request", "internal_reasoning", "input_cache_read", "input_cache_write")
+
+
+def _zero_price(value: object) -> bool:
+    # Decimal avoids floating-point underflow (a tiny positive price is still paid).
+    # Do not interpret bool, missing values, NaN or variable-pricing -1 as free.
+    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+        return False
+    try:
+        return Decimal(str(value)).is_zero()
+    except (InvalidOperation, ValueError):
+        return False
+
+
 def _is_free(pricing: object) -> bool:
     if not isinstance(pricing, dict):
         return False
-    try:
-        # Not "<= 0": OpenRouter's auto-router lists -1, which means variable, not free.
-        return float(pricing.get("prompt")) == 0 and float(pricing.get("completion")) == 0
-    except (TypeError, ValueError):
+    if not all(_zero_price(pricing.get(key)) for key in ("prompt", "completion")):
         return False
+    if any(key in pricing and not _zero_price(pricing[key]) for key in TEXT_PRICE_FIELDS):
+        return False
+    # Do not promote a catalog entry whose text pricing can become positive
+    # depending on a time or token threshold. Missing rate keys inherit base.
+    overrides = pricing.get("overrides", [])
+    if not isinstance(overrides, list):
+        return False
+    return all(isinstance(override, dict) and
+               all(key not in override or _zero_price(override[key]) for key in TEXT_PRICE_FIELDS)
+               for override in overrides)
+
+
+def _text_modalities(architecture: object) -> bool:
+    # Older listing responses may omit architecture. When it explicitly
+    # describes modalities, do not call an image/audio-only model free text.
+    if architecture is None:
+        return True
+    if not isinstance(architecture, dict):
+        return False
+    for key in ("input_modalities", "output_modalities"):
+        if key in architecture:
+            modalities = architecture[key]
+            if not isinstance(modalities, list) or "text" not in modalities:
+                return False
+    return True
 
 
 def openrouter_free_models(data: object) -> List[Dict]:
@@ -146,26 +209,39 @@ def openrouter_free_models(data: object) -> List[Dict]:
     entries = []
     for model in _rows(data, "data"):
         model_id = _text(model.get("id"))
-        if not model_id or not _is_free(model.get("pricing")):
+        if not model_id or not _is_free(model.get("pricing")) or not _text_modalities(model.get("architecture")):
             continue
         name = normalize_space(_text(model.get("name")).replace("(free)", "")) or model_id
         created = _count(model.get("created"))
         try:
-            published = datetime.fromtimestamp(created, timezone.utc).date().isoformat() if created else ""
+            added = datetime.fromtimestamp(created, timezone.utc) if created else None
         except (OverflowError, OSError, ValueError):
-            published = ""
+            added = None
+        # The model catalog supplies when it was added to OpenRouter, not the
+        # underlying model's release date. Keep its actual UTC precision.
+        published = added.date().isoformat() if added else ""
+        published_at = added.isoformat().replace("+00:00", "Z") if added else ""
+        signal = "Listed at $0 text pricing; calling it needs an OpenRouter account; rate limits apply, and paid add-ons or fallbacks may charge"
+        context = _count(model.get("context_length"))
+        top_provider = model.get("top_provider")
+        completion = _count(top_provider.get("max_completion_tokens")) if isinstance(top_provider, dict) else 0
+        if context:
+            signal += "; listed context: %s tokens" % format(context, ",")
+        if completion:
+            signal += "; top-provider completion ceiling: %s tokens (input and output share the context window)" % format(completion, ",")
         entries.append(
             {
                 "title": "%s is free on OpenRouter" % name,
                 "link": "https://openrouter.ai/%s" % model_id,
                 "published": published,
+                "published_at": published_at,
                 "summary": strip_tags(_text(model.get("description"))),
                 # Listing the models needs no account, but actually calling one does.
-                "signal": "Free to call, but calling it needs an OpenRouter account",
+                "signal": signal,
                 "strength": 0,
             }
         )
-    entries.sort(key=lambda entry: entry["published"], reverse=True)
+    entries.sort(key=lambda entry: entry["published_at"], reverse=True)
     return entries
 
 
