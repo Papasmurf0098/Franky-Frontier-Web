@@ -531,6 +531,8 @@
     .wire-meta .score-btn::before { display: none; }
     .wire-observation { color: var(--text-soft); font-size: .78rem; overflow-wrap: anywhere; }
     #wireObservationNote { margin-bottom: 8px; }
+    .wire-observation-order.field { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 10px; }
+    .wire-observation-order select { min-height: 44px; max-width: 100%; min-width: 0; }
     .timeline-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; }
     .timeline-tools label { display: inline-flex; gap: 8px; align-items: center; font-size: .86rem; color: var(--text-soft); cursor: pointer; }
     .timeline-tools input { accent-color: var(--turquoise-400); width: 16px; height: 16px; margin: 0; }
@@ -1176,6 +1178,13 @@
           <button class="btn" id="resetWire" type="button" hidden>Clear filters</button>
         </div>
         <p class="section-note" id="wireObservationNote"></p>
+        <div class="wire-observation-order field" id="wireObservationOrderField" hidden>
+          <label for="wireObservationOrder">Order observed results</label>
+          <select id="wireObservationOrder">
+            <option value="event">Newest original event first</option>
+            <option value="latest">Latest observation first</option>
+          </select>
+        </div>
         <div class="share-view">
           <button class="btn" type="button" data-share-view="wire" aria-describedby="wireShareHint">Copy view link</button>
           <span class="section-note" id="wireShareHint">Includes current filters and search.</span>
@@ -1515,6 +1524,7 @@
       watchFilters: { query: "", category: "", radar: "", sort: "" },
       deskShown: {},
       timeline: false,
+      wireObservationOrder: "event",
       timelineShown: TIMELINE_STEP,
       findingsByUrl: new Map(),
       watchByUrl: new Map(),
@@ -1676,8 +1686,11 @@
 
     function hnMetadata(source, value) {
       const text = String(value || "");
-      const match = HN_SOURCES.has(source) && text.match(/(?:^|\n)HN discussion ID: ([1-9][0-9]{0,19})$/);
-      return match ? { text: text.slice(0, match.index), id: match[1] } : { text, id: "" };
+      const match = HN_SOURCES.has(source) && text.match(/(?:^|\n)HN discussion ID: ([1-9][0-9]{0,19})(?:; posted: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z))?$/);
+      if (!match) return { text, id: "", postedAt: "" };
+      const posted = parseMoment(match[2]);
+      const postedAt = posted && posted.toISOString().replace(".000Z", "Z") === match[2] ? match[2] : "";
+      return { text: text.slice(0, match.index), id: match[1], postedAt };
     }
 
     function hnDiscussionUrl(item) {
@@ -1693,13 +1706,22 @@
     }
 
     function hnDiscussionAction(item) {
+      if (!HN_SOURCES.has(item.sourceName || item.sourceLead) ||
+          typeof item.hnDiscussionId !== "string" || !/^[1-9][0-9]{0,19}$/.test(item.hnDiscussionId)) return "";
       const url = hnDiscussionUrl(item);
-      return url ? `<a class="text-link hn-discussion-link" href="${safeText(url)}" target="_blank" rel="noopener noreferrer">HN discussion ${ICON_OUT}</a>` : "";
+      const link = url ? `<a class="text-link hn-discussion-link" href="${safeText(url)}" target="_blank" rel="noopener noreferrer">HN discussion ${ICON_OUT}</a>` : "";
+      const posted = parseMoment(item.hnDiscussionPostedAt);
+      // Wire already shows its first saved source event, so add the linked
+      // discussion's date only when that separate evidence is useful.
+      const separate = posted && (!item.url || item.publishedAt !== item.hnDiscussionPostedAt);
+      const note = separate ? `<span class="wire-observation hn-post-time">Linked discussion posted <time datetime="${safeText(item.hnDiscussionPostedAt)}">${safeText(clockLabel(item.hnDiscussionPostedAt))}</time></span>` : "";
+      return link + note;
     }
 
     function hnAttentionText(value, item) {
       if (typeof value !== "string" || !HN_SOURCES.has(item?.sourceName || item?.sourceLead)) return value;
-      return value.replace(/([0-9,]+ points? and [0-9,]+ comments? on Hacker News)(?=\.|$)/, "$1 (at capture)");
+      return value.replace(/([0-9,]+ points? and [0-9,]+ comments? on Hacker News)(?=\.|$)/,
+        item.laterObservedAt ? "$1 (recorded, not live)" : "$1 (at capture)");
     }
 
     function laterObservation(value, capturedAt, generatedAt) {
@@ -1735,6 +1757,7 @@
           laterObservedAt: schemaVersion === 3 ? laterObservation(item.later_observed_at, capturedAt, generatedAt) : "",
           signal: evidence.text,
           hnDiscussionId: evidence.id,
+          hnDiscussionPostedAt: evidence.postedAt,
           when: moment ? moment.getTime() : 0,
           // Set only when the source gave an exact event time. Charts by the hour use this.
           precise: parseMoment(publishedAt)?.getTime() ?? 0
@@ -1765,7 +1788,8 @@
           repeat: pick(item, "repeat_relevance_marker"),
           status: pick(item, "status"),
           notes: evidence.text,
-          hnDiscussionId: evidence.id
+          hnDiscussionId: evidence.id,
+          hnDiscussionPostedAt: evidence.postedAt
         };
       });
     }
@@ -1798,6 +1822,7 @@
         needs: pick(item, "what_needs_confirmation"),
         sourceLead: pick(item, "source_lead"),
         hnDiscussionId: hnMetadata(pick(item, "source_lead"), pick(item, "notes")).id,
+        hnDiscussionPostedAt: hnMetadata(pick(item, "source_lead"), pick(item, "notes")).postedAt,
         sourceUrl: pick(item, "source_url"),
         priority: pick(item, "priority"),
         status: pick(item, "status"),
@@ -2382,6 +2407,9 @@
     ]);
 
     function sourceEventLabel(item) {
+      if (item.url && HN_SOURCES.has(item.sourceName) && (item.laterObservedAt ||
+          (item.hnDiscussionPostedAt && item.hnDiscussionPostedAt !== item.publishedAt)))
+        return "First saved HN post";
       return SOURCE_EVENT_LABELS.get(item.sourceName) || "";
     }
 
@@ -3052,7 +3080,20 @@
       return `<span class="wire-observation" title="A later processed observation from the same configured source, not a publication date or verified revision."><time datetime="${safeText(item.laterObservedAt)}">Observed again ${safeText(label)}</time></span>`;
     }
 
-    function timelineStamp(item) {
+    function wireDisplayRows(rows, byObservation) {
+      if (!byObservation) return rows;
+      const value = item => parseMoment(item.laterObservedAt)?.getTime() || 0;
+      return rows.slice().sort((a,b) => value(b) - value(a) || b.when - a.when ||
+        (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
+    }
+
+    function timelineStamp(item, byObservation = false) {
+      const observation = byObservation && parseMoment(item.laterObservedAt);
+      if (observation) {
+        const day = observation.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric", year: "numeric" });
+        const time = observation.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+        return { date: `Observations: ${day}`, label: `Observed again ${time}` };
+      }
       const published = parseMoment(item.publishedAt);
       const day = published || parseDay(item.date);
       const seen = day ? null : parseMoment(item.capturedAt);
@@ -3089,16 +3130,16 @@
       (matching || byId("desksTitle")).focus({ preventScroll: true });
     }
 
-    function renderTimeline(pool) {
+    function renderTimeline(pool, byObservation = false) {
       const shown = pool.slice(0, state.timelineShown);
       const remaining = pool.length - shown.length;
       const groups = new Map();
       for (const item of shown) {
-        const { date, label } = timelineStamp(item);
+        const { date, label } = timelineStamp(item, byObservation);
         if (!groups.has(date)) groups.set(date, []);
         groups.get(date).push(`
           <li class="timeline-item">
-            <span class="timeline-time">${safeText(label)}</span>
+            ${byObservation ? `<time class="timeline-time" datetime="${safeText(item.laterObservedAt)}">${safeText(label)}</time>` : `<span class="timeline-time">${safeText(label)}</span>`}
             <div>
               <h4>${wireTitle(item)}</h4>
               ${item.summary ? `<p class="timeline-summary">${safeText(hnAttentionText(displaySummary(item), item))}</p>` : ""}
@@ -3107,7 +3148,7 @@
             <div class="timeline-source">
               <span class="wire-source">${safeText(item.sourceName || item.company)}</span>
               <span class="desk-tag">${safeText(item.desk)}</span>
-              ${wireObservationMarkup(item)}
+              ${byObservation ? `<span class="wire-observation">Original event: ${safeText(fixedLabel(item))}</span>` : wireObservationMarkup(item)}
               ${hnDiscussionAction(item)}
               ${wireScore(item)}
             </div>
@@ -3233,6 +3274,7 @@
       byId("wireScored").setAttribute("aria-pressed", "false");
       byId("wireWatched").setAttribute("aria-pressed", "false");
       byId("wireObserved").setAttribute("aria-pressed", "false");
+      state.wireObservationOrder = "event";
       byId("wirePeriod").value = "";
       byId("wireSlot")?.remove();
       byId("wireDesk").value = "";
@@ -3324,14 +3366,19 @@
       const observationAvailable = state.meta.schemaVersion === DATA_SCHEMA_VERSION;
       const filtered = Boolean(searching || range || source || deskId || onlyScored || onlyWatched || onlyObserved);
       const items = wireHeadlines();
-      const { pool, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal } = selectWireRows(items, { source, desk: deskId, range, onlyScored, onlyWatched, onlyObserved });
+      const { pool: matchedPool, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal } = selectWireRows(items, { source, desk: deskId, range, onlyScored, onlyWatched, onlyObserved });
+      const byObservation = onlyObserved && observationAvailable && state.wireObservationOrder === "latest";
+      const pool = wireDisplayRows(matchedPool, byObservation);
+      byId("wireObservationOrderField").hidden = !onlyObserved || !observationAvailable;
+      byId("wireObservationOrder").value = state.wireObservationOrder;
       byId("wireScoredCount").textContent = scoredCount;
       byId("wireWatchedCount").textContent = watchedCount;
       byId("wireObservedCount").textContent = observationAvailable ? observedCount : "—";
       observedButton.disabled = !observationAvailable && !onlyObserved;
       const observationNote = byId("wireObservationNote");
       observationNote.textContent = observationAvailable
-        ? "Observed again means the same configured source was processed again, not a new publication or verified revision."
+        ? "Observed again means the same configured source was processed again, not a new publication or verified revision." +
+          (byObservation ? " Date filters and charts still use the original source event; only display order changes." : "")
         : "Later observation evidence is unavailable in this older edition; absence is not proof none occurred.";
       renderWireOptions(sourceCounts, potentialTotal);
       const total = items.length;
@@ -3348,7 +3395,7 @@
       });
       byId("resetWire").hidden = !filtered;
       els.wireStatus.textContent = filtered
-        ? `${pool.length} of ${total} headlines match.`
+        ? `${pool.length} of ${total} headlines match.${byObservation ? " Latest observation first." : ""}`
         : `${total} headlines from ${sources} sources, newest first.`;
       // One search covers the radar too, so say what it found there.
       const latestRunId = getLatestFindingRunId();
@@ -3363,7 +3410,7 @@
         writeWireMarkup(`<div class="empty"><b>No matching headlines</b>Try a wider date range, a different source, a shorter search or fewer filters.${state.wireFull ? "" : " Or load all retained headlines above."}</div>`);
         return;
       }
-      if (state.timeline) return renderTimeline(pool);
+      if (state.timeline) return renderTimeline(pool, byObservation);
       writeWireMarkup(desks.map(desk => {
         const items = pool.filter(item => item.desk === desk.id);
         const limit = state.deskShown[desk.id] || DESK_PREVIEW;
@@ -4367,7 +4414,7 @@
     };
     const SHARE_WIRE_ENUMS = {
       period: ["1", "7", "30", "slot"], desk: DESK_IDS,
-      scope: ["all"], scored: ["1"], watched: ["1"], observed: ["1"], summaries: ["0"], precise: ["1"]
+      scope: ["all"], scored: ["1"], watched: ["1"], observed: ["1"], observationOrder: ["latest"], summaries: ["0"], precise: ["1"]
     };
 
     function validShareText(value, max) {
@@ -4429,6 +4476,7 @@
         values[key] = value;
       }
       if (!radar) {
+        if (values.observationOrder && values.observed !== "1") return invalid;
         if (values.period === "slot") {
           if (!sharedRange(values)) return invalid;
         } else if (values.start || values.end || values.precise) return invalid;
@@ -4584,6 +4632,7 @@
         scored: byId("wireScored").getAttribute("aria-pressed") === "true" ? "1" : "",
         watched: byId("wireWatched").getAttribute("aria-pressed") === "true" ? "1" : "",
         observed: byId("wireObserved").getAttribute("aria-pressed") === "true" ? "1" : "",
+        observationOrder: byId("wireObserved").getAttribute("aria-pressed") === "true" && state.wireObservationOrder === "latest" ? "latest" : "",
         scope: state.wireFull ? "all" : "", search: state.filters.search
       };
       if (state.timeline && !byId("showSummaries").checked) values.summaries = "0";
@@ -4673,6 +4722,7 @@
         if (url) lines.push(`   Source URL: ${url}`);
         const discussion = hnDiscussionUrl(item);
         if (discussion) lines.push(`   HN discussion: ${discussion}`);
+        if (item.hnDiscussionPostedAt) lines.push(`   Linked HN discussion posted: ${item.hnDiscussionPostedAt} (source event)`);
       });
       return { count: items.length, total: matches.length, text: lines.join("\n") };
     }
@@ -4726,6 +4776,7 @@
         byId("wireScored").setAttribute("aria-pressed", String(values.scored === "1"));
         byId("wireWatched").setAttribute("aria-pressed", String(values.watched === "1"));
         byId("wireObserved").setAttribute("aria-pressed", String(values.observed === "1"));
+        state.wireObservationOrder = values.observationOrder || "event";
         byId("showSummaries").checked = values.summaries !== "0";
         els.deskGrid.classList.toggle("hide-summaries", values.summaries === "0");
       }
@@ -4906,10 +4957,16 @@
         openWire({ anchor: state.timeline ? "timeline" : "wire" });
         byId("wirePeriod").focus({ preventScroll: true });
       });
+      byId("wireObservationOrder").addEventListener("change", event => {
+        state.wireObservationOrder = event.currentTarget.value === "latest" ? "latest" : "event";
+        resetWireCount();
+        renderDesks();
+      });
       for (const id of ["wireScored", "wireWatched", "wireObserved"]) {
         byId(id).addEventListener("click", event => {
           const button = event.currentTarget;
           button.setAttribute("aria-pressed", String(button.getAttribute("aria-pressed") !== "true"));
+          if (id === "wireObserved" && button.getAttribute("aria-pressed") !== "true") state.wireObservationOrder = "event";
           resetWireCount();
           renderDesks();
         });

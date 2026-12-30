@@ -472,7 +472,7 @@ def _save_entry(conn, entry: Dict, run_id: str, run_date: str, now: datetime) ->
     signal = item.get("signal", "")
     # Preserve HN metadata in notes, even when the attention signal supplies the
     # entire visible summary. Never include the technical ID in that summary.
-    discussion = (re.search(r"(?:^|\n)(HN discussion ID: [1-9][0-9]{0,19})\Z", signal)
+    discussion = (re.search(r"(?:^|\n)(HN discussion ID: [1-9][0-9]{0,19}(?:; posted: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)?)\Z", signal)
                   if source.get("adapter") == "hacker_news" else None)
     if discussion:
         signal = signal[:discussion.start()]
@@ -678,6 +678,14 @@ def _tidy_item(item: Dict, today: date) -> None:
     story_id = item.get("discussion_id", "")
     if isinstance(story_id, str) and re.fullmatch(r"[1-9][0-9]{0,19}", story_id):
         marker = "HN discussion ID: " + story_id
+        # Bind the exact posted time to this discussion ID, not to the Wire
+        # row's immutable first source event. Reject the same far-future dates
+        # that the ordinary date sanity check removes below.
+        posted = parse_ts(item.get("published_at"))
+        day = item.get("published") or ""
+        if (posted is not None and posted.tzinfo is not None and day
+                and day <= (today + timedelta(days=1)).isoformat() and iso(posted)[:10] == day):
+            marker += "; posted: " + iso(posted)
         signal = item.get("signal", "")
         if signal != marker and not signal.endswith("\n" + marker):
             item["signal"] = ("%s\n" % signal if signal else "") + marker
