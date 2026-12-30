@@ -2120,7 +2120,7 @@
         scanHistory: normalizeScanHistory(payload.scanHistory, payload.schema_version, payload.generated_at),
         watchlist: normalizeWatchlist(payload.watchlist),
         tools: normalizeTools(payload.foundationalTools),
-        sources: payload.schema_version === 3 ? payload.sources : payload.sources.map(({ eligibility, recent_checks, ...source }) => source),
+        sources: payload.schema_version === 3 ? payload.sources : payload.sources.map(({ eligibility, recent_checks, retained_wire_count, ...source }) => source),
         meta: {
           schemaVersion: payload.schema_version,
           generatedAt: pick(payload, "generated_at"),
@@ -3722,6 +3722,7 @@
         updateWatchArchive();
         resetWireCount();
         renderDesks();
+        if (state.page==="sources") renderSources();
       } catch {
         if (wireController !== controller) return;
         wireController = null;
@@ -5154,11 +5155,21 @@
       </details>`;
     }
 
-    function sourceCard(source, count, radarCount = 0, now = Date.now()) {
+    function sourceRetainedCount(source, latest, archiveCount = undefined) {
+      const base=scanCount(latest??0);
+      if (base===null) return null;
+      // A successfully validated same-edition full supplement can also answer
+      // older schema snapshots. Never treat an unloaded archive as empty.
+      const value=scanCount(archiveCount===undefined ? source.retained_wire_count : archiveCount);
+      return value!==null && value>=base ? value : null;
+    }
+
+    function sourceCard(source, count, radarCount = 0, now = Date.now(), archiveCount = undefined) {
       const info = sourceInfo(source);
       const checked = sourceTime(source.last_checked) || "Never";
       const lastSuccess = sourceTime(source.last_success);
       const failures = Math.max(0, Number(source.consecutive_failures) || 0);
+      const retained=sourceRetainedCount(source,count,archiveCount);
       return `
         <li class="tone-${info.tone}">
           <p class="source-name"><span class="dot" aria-hidden="true"></span>${safeText(source.name)}</p>
@@ -5167,8 +5178,10 @@
           ${sourceEligibilityMarkup(source, now)}
           ${sourceRecentHistoryMarkup(source)}
           ${info.tone !== "good" ? `<p class="source-history">${lastSuccess ? `Last successful check: ${lastSuccess}` : "No successful check recorded"}${failures ? ` · ${failures} consecutive failure${failures === 1 ? "" : "s"}` : ""}</p>` : ""}
-          ${count ? `<button class="text-link" type="button" data-source="${safeText(source.name)}">${count} on the wire (latest view) ${ICON_OUT}</button>`
-            : `<button class="text-link" type="button" data-retained-source="${safeText(source.name)}">Search retained Wire ${ICON_OUT}</button>`}
+          ${count ? `<button class="text-link" type="button" data-source="${safeText(source.name)}">${count} on the wire (latest view) ${ICON_OUT}</button>` : `<p class="source-history">0 latest Wire headlines</p>`}
+          ${retained===null ? `<p class="source-history">Retained count unavailable.</p><button class="text-link" type="button" data-retained-source="${safeText(source.name)}">Search retained Wire ${ICON_OUT}</button>`
+            : retained>(count||0) ? `<p><button class="text-link" type="button" data-retained-source="${safeText(source.name)}">${retained.toLocaleString()} retained Wire (recorded publisher name) ${ICON_OUT}</button></p>`
+            : `<p class="source-history">${retained.toLocaleString()} retained Wire (recorded publisher name${retained?" · all in latest view":""})</p>`}
           ${radarCount ? `<p><button class="text-link" type="button" data-radar-source="${safeText(source.name)}">${radarCount} on Radar (all retained) ${ICON_OUT}</button></p>` : ""}
         </li>`;
     }
@@ -5413,7 +5426,9 @@
       state.headlines.forEach(item => counts.set(item.sourceName, (counts.get(item.sourceName) || 0) + 1));
       const radarCounts = new Map();
       state.findings.forEach(item => radarCounts.set(item.sourceName, (radarCounts.get(item.sourceName) || 0) + 1));
-      const markup = list.map(source => sourceCard(source, counts.get(source.name), radarCounts.get(source.name), now)).join("") ||
+      const retainedCounts = state.wireAll===null ? null : new Map();
+      if (retainedCounts) state.wireAll.forEach(item=>retainedCounts.set(item.sourceName,(retainedCounts.get(item.sourceName)||0)+1));
+      const markup = list.map(source => sourceCard(source, counts.get(source.name), radarCounts.get(source.name), now, retainedCounts ? retainedCounts.get(source.name)||0 : undefined)).join("") ||
         (filter.value || query.trim() ? "<li>No source matches these filters. Try another name or eligibility option.</li>" : "<li>All sources have a successful latest check.</li>");
       if (markup !== previousSourceMarkup) {
         const focused = els.sourceGrid.contains(document.activeElement) ? document.activeElement : null;

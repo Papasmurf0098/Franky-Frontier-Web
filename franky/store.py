@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections import Counter
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -374,6 +375,12 @@ class Store:
             source_history = summarize_source_history(history, observation_sources)
             states = {row["url"]: row for row in sources}
             active = []
+            # Count the full retained snapshot by exact recorded publisher
+            # name, not the current feed URL or the capped latest view.
+            retained = Counter(row["source_name"] for row in wire)
+            active_configs = [config for config in observation_sources if config.get("enabled", True)]
+            active_names = Counter(config["name"].casefold() for config in active_configs)
+            active_urls = Counter(config["url"] for config in active_configs)
             for config in observation_sources:
                 if config.get("enabled", True):
                     url = config["url"]
@@ -381,6 +388,8 @@ class Store:
                     item = dict(row, name=config["name"], eligibility=eligibility(config, row, waits))
                     if url in source_history:
                         item["recent_checks"] = source_history[url]
+                    if active_names[config["name"].casefold()] == 1 and active_urls[url] == 1:
+                        item["retained_wire_count"] = retained[config["name"]]
                     active.append(item)
             sources = sorted(active, key=lambda row: row["name"])
         for source in sources:
