@@ -23,7 +23,7 @@ from .adapters import ADAPTERS, AdapterError
 from .fetcher import FetchError, Fetcher, RobotsBlocked, host_in_domain, site_domain
 from .parsing import FeedError, canonical_url, external_url, key_sentences, looks_like_feed, parse_feed, parse_page
 from .report import render_report
-from .scoring import assess, has_any, similarity
+from .scoring import assess, freshness_evidence, has_any, similarity
 from .store import Store
 from .timeutil import iso, now_utc, parse_ts
 
@@ -102,6 +102,14 @@ def load_sources(path: Path) -> List[Dict]:
             raise ConfigError("source %s has unknown trust tier %s" % (name, source["trust_tier"]))
         if source["kind"] == "page" and not source.get("article_path"):
             raise ConfigError("page source %s needs article_path" % name)
+        feed_link_pattern = source.get("feed_link_pattern")
+        if feed_link_pattern is not None:
+            if source["kind"] != "feed" or not isinstance(feed_link_pattern, str) or not feed_link_pattern or len(feed_link_pattern)>512:
+                raise ConfigError("source %s needs a bounded feed_link_pattern only for a feed" % name)
+            try:
+                re.compile(feed_link_pattern)
+            except re.error as exc:
+                raise ConfigError("source %s has a bad feed_link_pattern: %s" % (name, exc)) from exc
         for key in ("article_path", "article_path_exclude", "exclude_title_pattern"):
             try:
                 re.compile(source.get(key) or "")
@@ -181,6 +189,22 @@ def _without_excluded_titles(entries: List[Dict], source: Dict) -> List[Dict]:
     return [entry for entry in entries if not re.search(pattern, entry["title"])] if pattern else entries
 
 
+def _with_feed_links(entries: List[Dict], source: Dict) -> List[Dict]:
+    """Optional precise canonical-link constraint before the bounded source cap."""
+    pattern = source.get("feed_link_pattern")
+    if not pattern:
+        return entries
+    kept = []
+    for entry in entries:
+        try:
+            url = canonical_url(entry["link"])
+        except ValueError:
+            continue
+        if re.fullmatch(pattern, url):
+            kept.append(entry)
+    return kept
+
+
 def _on_topic(entries: List[Dict], source: Dict) -> List[Dict]:
     """Apply a source's require_keywords and exclude_keywords. General feeds need this to stay on AI."""
     required = source.get("require_keywords") or []
@@ -237,10 +261,14 @@ def _collect_api(source: Dict, text: str, store: Store) -> Dict:
     return {"items": items, "seen": len(kept), "article_errors": 0, "first_error": "", "deferred": 0, "off_domain": 0}
 
 
-def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: Store, fetcher: Fetcher) -> Dict:
+def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: Store, fetcher: Fetcher,
+                  today: Optional[date] = None) -> Dict:
     # A generous read first, because excluded titles shouldn't use up the item limit.
-    entries = _without_excluded_titles(parse_feed(text, final_url, max_items=FEED_READ_LIMIT), source)
-    readable = len(entries)
+    parsed = parse_feed(text, final_url, max_items=FEED_READ_LIMIT, today=today)
+    # A valid feed can contain only prereleases, dependency artifacts or
+    # out-of-scope links. That is a successful read, not an empty/broken feed.
+    readable = len(parsed)
+    entries = _with_feed_links(_without_excluded_titles(parsed, source), source)
     entries = _on_topic(entries, source)[: int(source.get("max_items", 8))]
     # Wire-only sources supply headlines, so their article pages are never read.
     read_articles = source.get("read_articles", not source.get("wire_only"))
@@ -259,12 +287,19 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
         seen = store.seen_item(url)
         if seen and seen["fingerprint"] == mark:
             continue
+        # A prefix gives bare titles meaning without duplicating an already
+        # publisher-labelled release title. The raw feed fingerprint is unchanged.
+        prefix = str(source.get("title_prefix") or "")
+        title = entry["title"]
+        if prefix and not title.casefold().startswith(prefix.casefold()):
+            title = prefix + title
         item = {
-            # A prefix gives bare titles meaning: a release feed's "v0.9" becomes "Ollama v0.9".
-            "title": "%s%s" % (source.get("title_prefix", ""), entry["title"]),
+            "title": title,
             "description": entry["summary"],
             "text": "",
             "url": url,
+            "feed_updated": entry.get("feed_updated", ""),
+            "feed_category": entry.get("feed_category", ""),
             "published": entry["published"],
             "published_at": entry.get("published_at", ""),
             "published_source": "feed:entry" if entry["published"] else "unknown",
@@ -382,7 +417,8 @@ def _host(url: str) -> str:
     return match.group(1) if match else ""
 
 
-def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, force: bool, now: datetime) -> Dict:
+def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, force: bool, now: datetime,
+                   today: Optional[date] = None) -> Dict:
     domain = site_domain(source["url"])
     result: Dict = {"source": source, "status": "ok", "detail": "", "items": [], "seen": 0, "network_error": False}
     try:
@@ -400,7 +436,8 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
             # No results is a normal answer here, unlike a feed or page with nothing readable.
             collected = _collect_api(source, fetched.text, store)
         elif source["kind"] == "feed" or looks_like_feed(fetched.text):
-            collected = _collect_feed(source, fetched.text, fetched.final_url, domain, store, fetcher)
+            collected = _collect_feed(source, fetched.text, fetched.final_url, domain, store, fetcher,
+                                      today=today or now.astimezone().date())
             if not collected["seen"]:
                 result.update(status="empty", detail="The feed had no readable entries. The feed format may have changed.")
                 return result
@@ -460,6 +497,12 @@ def _watch_category(assessment: Dict) -> Tuple[str, str]:
     return "Confirmation Gap", "Weak signal so far. Wait for a clear at-home use or a stronger source."
 
 
+def _feed_date_note(item: Dict) -> str:
+    if item.get("feed_updated") and not item.get("published"):
+        return "Feed modified %s (date reported at capture; publication date not supplied)" % item["feed_updated"]
+    return ""
+
+
 def _save_entry(conn, entry: Dict, run_id: str, run_date: str, now: datetime) -> Dict:
     item, source, a = entry["item"], entry["source"], entry["assessment"]
     url = item["url"]
@@ -478,6 +521,9 @@ def _save_entry(conn, entry: Dict, run_id: str, run_date: str, now: datetime) ->
         note_parts.append("Flags: %s" % ", ".join(a["flags"]))
     if signal:
         note_parts.append(signal)
+    date_note = _feed_date_note(item)
+    if date_note:
+        note_parts.append(date_note)
     if source.get("caution"):
         note_parts.append(source["caution"])
     if entry["also"]:
@@ -546,13 +592,20 @@ def _save_headline(conn, entry: Dict, run_id: str, now: datetime) -> bool:
     item, source = entry["item"], entry["source"]
     url = item["url"]
     summary = _shorten(item["description"], WIRE_SUMMARY_LIMIT)
+    signal = item.get("signal", "") or _feed_date_note(item)
+    # Keep the publisher's explicit content format on the Wire without a schema
+    # change or arbitrary feed text. It is not a release/availability claim.
+    formats = {"publisher_webinar": "webinar", "publisher_demo": "demonstration", "publisher_guide": "guide"}
+    labels = [label for flag, label in formats.items() if flag in entry.get("assessment", {}).get("flags", [])]
+    if source.get("name") == "OpenAI News" and len(labels) == 1:
+        signal = " · ".join(part for part in (signal, "Publisher RSS format: " + labels[0]) if part)
     known = conn.execute("SELECT source_name FROM headlines WHERE url = ?", (url,)).fetchone()
     if known:
         # The first source to report a page keeps it, the same rule the findings follow.
         if known["source_name"] == source["name"]:
             conn.execute(
                 "UPDATE headlines SET headline = ?, summary = ?, signal = ? WHERE url = ?",
-                (item["title"], summary, item.get("signal", ""), url),
+                (item["title"], summary, signal, url),
             )
         return False
     conn.execute(
@@ -573,7 +626,7 @@ def _save_headline(conn, entry: Dict, run_id: str, now: datetime) -> bool:
             source["company"],
             source.get("desk", DEFAULT_DESK),
             source["trust_tier"],
-            item.get("signal", ""),
+            signal,
         ),
     )
     return True
@@ -672,6 +725,8 @@ def _tidy_item(item: Dict, today: date) -> None:
         item["published_source"] = "unknown"
     if not item.get("published"):
         item["published_at"] = ""
+    if item.get("feed_updated") and item["feed_updated"] > (today + timedelta(days=1)).isoformat():
+        item["feed_updated"] = ""
 
 
 def _write_report(store: Store, run_row: Dict, findings: List[Dict], watch: List[Dict], failed: List[Dict]) -> Tuple[Optional[Path], str]:
@@ -737,7 +792,7 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
     try:
         with ThreadPoolExecutor(max_workers=4) as pool:
             futures = [
-                pool.submit(collect_source, source, states[source["url"]], store, fetcher, force, moment)
+                pool.submit(collect_source, source, states[source["url"]], store, fetcher, force, moment, local_day)
                 for source in to_check
             ]
             results = [future.result() for future in futures]
@@ -748,8 +803,7 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
             for result in results:
                 result.update(status="offline", detail="Couldn't reach it. The scan itself looks offline, so the next one will try again.")
 
-        with store.reader() as conn:
-            ledger = conn.execute("SELECT source_url, headline FROM findings").fetchall()
+        ledger = None  # Load history only when a fresh Radar candidate needs scoring.
 
         assessed: List[Dict] = []
         stale: List[Dict] = []
@@ -757,19 +811,30 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
         wire: List[Dict] = []
         wire_only: List[Dict] = []
         for result in results:
+            source = result["source"]
+            only_wire = source.get("wire_only")
             for item in result["items"]:
                 _tidy_item(item, local_day)
-                prior = [row["headline"] for row in ledger if row["source_url"] != item["url"]]
-                assessment = assess(item, result["source"], prior, local_day)
-                entry = {"item": item, "source": result["source"], "assessment": assessment, "also": []}
-                if assessment["stale"]:
-                    stale.append(entry)
+                # Every candidate shares the exact age gate. Nothing stale or
+                # Wire-only needs relevance calculations or history comparisons.
+                _, too_old = freshness_evidence(item, local_day)
+                if too_old:
+                    stale.append({"item": item, "source": source, "assessment": {"stale": True}, "also": []})
                     continue
+                if only_wire:
+                    assessment = {"stale": False}
+                else:
+                    if ledger is None:
+                        with store.reader() as conn:
+                            ledger = conn.execute("SELECT source_url, headline FROM findings").fetchall()
+                    prior = [row["headline"] for row in ledger if row["source_url"] != item["url"]]
+                    assessment = assess(item, source, prior, local_day)
+                entry = {"item": item, "source": source, "assessment": assessment, "also": []}
                 # Everything fresh is news, including what the radar sets aside below.
                 wire.append(entry)
-                if result["source"].get("wire_only"):
+                if only_wire:
                     wire_only.append(entry)
-                elif result["source"].get("require_usable") and not assessment["usable"]:
+                elif source.get("require_usable") and not assessment["usable"]:
                     # A busy forum is mostly opinion, which isn't an opportunity.
                     set_aside.append(entry)
                 else:

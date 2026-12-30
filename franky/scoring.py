@@ -26,7 +26,7 @@ import re
 from urllib.parse import urlsplit
 from datetime import date, datetime
 from functools import lru_cache
-from typing import Dict, Iterable, List, Sequence
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 MAX_FRESHNESS_DAYS = 60
 HIGH_THRESHOLD = 4.2
@@ -158,32 +158,49 @@ def _barrier(text: str, default: str) -> str:
     return default or "Low-code"
 
 
-def publisher_case_study(item: Dict, source: Dict) -> bool:
-    """Recognize an exact, documented publisher article class, not keyword guesses."""
+def _openai_article_path(item: Dict, source: Dict) -> str:
     if source.get("name") != "OpenAI News":
-        return False
+        return ""
     url = item.get("url")
-    if not isinstance(url, str) or any(c.isspace() or ord(c) < 32 for c in url):
-        return False
+    if not isinstance(url, str) or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url):
+        return ""
     try:
         parts = urlsplit(url)
     except ValueError:
-        return False
-    return (parts.scheme == "https" and parts.netloc.lower() in ("openai.com", "www.openai.com")
-            and re.fullmatch(r"/business/customer-stories/[a-z0-9][a-z0-9-]*/?", parts.path) is not None)
+        return ""
+    return parts.path if parts.scheme == "https" and parts.netloc.lower() in ("openai.com", "www.openai.com") else ""
+
+
+def publisher_case_study(item: Dict, source: Dict) -> bool:
+    """Recognize an exact, documented publisher article class, not keyword guesses."""
+    return re.fullmatch(r"/business/customer-stories/[a-z0-9][a-z0-9-]*/?", _openai_article_path(item, source)) is not None
+
+
+def publisher_learning_format(item: Dict, source: Dict) -> str:
+    """Use the publisher's explicit RSS category, not a title or mixed route alone."""
+    if not re.fullmatch(r"/business/learn/[a-z0-9][a-z0-9-]*/?", _openai_article_path(item, source)):
+        return ""
+    category = item.get("feed_category")
+    if not isinstance(category, str):
+        return ""
+    return {"Webinar":"webinar","Webinars":"webinar","Demos":"demo","Guides":"guide"}.get(category, "")
 
 
 def _at_home_use(headline: str, text: str, on_device: bool, usable: bool,
                  device: str, hosted_only: bool, local_hint: bool, unavailable: bool, discussion: bool,
-                 case_study: bool = False) -> str:
+                 case_study: bool = False, learning_format: str = "") -> str:
     if case_study:
         return "Read the publisher's customer example for workflow ideas; check separately which tools and access are available to you."
+    if learning_format == "webinar":
+        return "Read or watch the publisher's webinar for ideas; check separately which demonstrated tools and access are available to you."
     if unavailable:
         return "Check availability before planning a hands-on trial."
     if discussion:
         return "Read the discussion for ideas; verify any concrete suggestion before trying it."
     if hosted_only:
         return "Check hosted API access, account requirements and usage limits before trying it."
+    if learning_format == "demo":
+        return "Review the publisher's demonstration; verify the demonstrated tool, access and requirements separately."
     if on_device:
         target = {"Phone": "phone", "Laptop": "laptop", "Both": "phone or laptop"}.get(device, "device")
         return "Before running locally, check runtime and memory requirements for your %s." % target
@@ -195,6 +212,23 @@ def _at_home_use(headline: str, text: str, on_device: bool, usable: bool,
             if has_any(scope, terms):
                 return line
     return TRY_IT if usable else NO_CLEAR_USE
+
+
+def freshness_evidence(item: Dict[str, str], today: date) -> Tuple[Optional[int], bool]:
+    """The shared dated/unknown age gate; no user relevance or similarity scoring."""
+    published = item.get("published") or ""
+    freshness_days = None
+    if published:
+        freshness_days = max(0, (today - datetime.strptime(published, "%Y-%m-%d").date()).days)
+    # Keep the old-signal gate for modification-only entries, without claiming
+    # publication freshness for a modification date alone.
+    age_bound = freshness_days
+    if age_bound is None and item.get("feed_updated"):
+        try:
+            age_bound = max(0, (today - datetime.strptime(item["feed_updated"], "%Y-%m-%d").date()).days)
+        except (TypeError, ValueError):
+            pass
+    return freshness_days, age_bound is not None and age_bound > MAX_FRESHNESS_DAYS
 
 
 def assess(item: Dict[str, str], source: Dict, prior_headlines: Sequence[str], today: date) -> Dict:
@@ -226,21 +260,22 @@ def assess(item: Dict[str, str], source: Dict, prior_headlines: Sequence[str], t
     trust = 5 if tier == "Tier 1" else 4 if tier == "Tier 2" else 3
 
     published = item.get("published") or ""
-    freshness_days = None
-    if published:
-        freshness_days = max(0, (today - datetime.strptime(published, "%Y-%m-%d").date()).days)
+    freshness_days, stale = freshness_evidence(item, today)
+    if freshness_days is not None:
         freshness = 5 if freshness_days <= 7 else 4 if freshness_days <= 30 else 3 if freshness_days <= MAX_FRESHNESS_DAYS else 2
     else:
         freshness = 3
 
     # A publisher customer story may describe another team's implementation, not a released tool.
     case_study = publisher_case_study(item, source)
+    learning_format = publisher_learning_format(item, source)
+    contextual = case_study or learning_format == "webinar"
     # A hosted API can serve an open-weight model, but using it there isn't running it locally.
     hosted_only = bool(source.get("hosted_only"))
-    on_device = _local_lead(headline, text) and not hosted_only and not case_study
-    local_hint = not hosted_only and not on_device and not case_study and has_any(headline, LOCAL_HINTS)
+    on_device = _local_lead(headline, text) and not hosted_only and not contextual
+    local_hint = not hosted_only and not on_device and not contextual and has_any(headline, LOCAL_HINTS)
     device = _device(text, source.get("device_access", "Both"))
-    usable = (has_any(headline, USABLE) or on_device or local_hint) and not unavailable and not case_study
+    usable = (has_any(headline, USABLE) or on_device or local_hint) and not unavailable and not contextual
     corporate = has_any(headline, CORPORATE)
     practicality = 0.25 if usable else 0.0
 
@@ -281,6 +316,8 @@ def assess(item: Dict[str, str], source: Dict, prior_headlines: Sequence[str], t
         flags.append("discussion_only")
     if case_study:
         flags.append("publisher_case_study")
+    if learning_format:
+        flags.append("publisher_" + learning_format)
 
     priority = priority_from_score(total)
     if corporate:
@@ -298,11 +335,11 @@ def assess(item: Dict[str, str], source: Dict, prior_headlines: Sequence[str], t
         "device_access": device,
         "technical_barrier": _barrier(text, source.get("technical_barrier", "Low-code")),
         "on_device": on_device,
-        "at_home_use": _at_home_use(headline, text, on_device, usable, device, hosted_only, local_hint, unavailable, discussion, case_study),
+        "at_home_use": _at_home_use(headline, text, on_device, usable, device, hosted_only, local_hint, unavailable, discussion, case_study, learning_format),
         "repeat_marker": marker,
         "frontier": frontier,
         "freshness_days": freshness_days,
-        "stale": freshness_days is not None and freshness_days > MAX_FRESHNESS_DAYS,
+        "stale": stale,
         "flags": flags,
         "breakdown": {
             "freshness": freshness,
