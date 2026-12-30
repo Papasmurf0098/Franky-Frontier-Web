@@ -47,12 +47,15 @@ class Fetching(unittest.TestCase):
         self.assertEqual(caught.exception.status, 404)
         self.assertEqual(self.site.hits("/missing"), 1)
 
-    def test_retry_after_is_honored_and_capped(self):
+    def test_retry_after_beyond_wait_budget_defers_not_retries_early(self):
         self.site.routes["/slow"] = (429, "wait", {"Retry-After": "9999"})
         fetcher = quick_fetcher(attempts=2, max_delay=60)
-        with self.assertRaises(FetchError):
+        with self.assertRaises(FetchError) as caught:
             fetcher.get(self.site.base + "/slow")
-        self.assertEqual(fetcher.recorded_sleeps, [60])
+        self.assertEqual(caught.exception.status, 429)
+        self.assertTrue(caught.exception.retry_not_before)
+        self.assertEqual(self.site.hits("/slow"), 1)
+        self.assertEqual(fetcher.recorded_sleeps, [])
 
     def test_robots_is_obeyed(self):
         self.site.routes["/robots.txt"] = (200, "User-agent: *\nDisallow: /private\n", {"Content-Type": "text/plain"})

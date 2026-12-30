@@ -117,6 +117,7 @@ CREATE TABLE IF NOT EXISTS source_state (
   last_modified TEXT,
   consecutive_failures INTEGER DEFAULT 0,
   circuit_open_until TEXT,
+  retry_not_before TEXT,
   items_seen INTEGER DEFAULT 0,
   items_emitted INTEGER DEFAULT 0
 );
@@ -143,6 +144,9 @@ class Store:
             # A history saved before the news wire existed has a runs table without this column.
             if "num_headlines" not in [row["name"] for row in conn.execute("PRAGMA table_info(runs)")]:
                 conn.execute("ALTER TABLE runs ADD COLUMN num_headlines INTEGER DEFAULT 0")
+            # Older saved histories have no server Retry-After deadline.
+            if "retry_not_before" not in [row["name"] for row in conn.execute("PRAGMA table_info(source_state)")]:
+                conn.execute("ALTER TABLE source_state ADD COLUMN retry_not_before TEXT")
             conn.execute(
                 "INSERT OR REPLACE INTO meta (key, value) VALUES ('data_schema_version', ?)",
                 (str(DATA_SCHEMA_VERSION),),
@@ -307,6 +311,7 @@ class Store:
         for source in sources:
             source.pop("etag", None)
             source.pop("last_modified", None)
+            source.pop("retry_not_before", None)
         return {
             "schema_version": DATA_SCHEMA_VERSION,
             "updatedAt": runs[0]["finished_at"] if runs else "",

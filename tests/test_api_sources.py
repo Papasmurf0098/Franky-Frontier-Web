@@ -247,8 +247,10 @@ class Pipeline(unittest.TestCase):
     def test_being_rate_limited_is_visible_and_retried(self):
         self.site.routes["/hn"] = (429, "slow down", {"Retry-After": "1"})
         fetcher = quick_fetcher()
+        fetcher.clock = lambda: FIXED_NOW
         result = scan(self.store, [self.source], fetcher=fetcher)
-        self.assertEqual(result["sources"][0]["detail"], "HTTP 429")
+        self.assertEqual(result["sources"][0]["detail"], "HTTP 429; server Retry-After until 2026-11-04T12:00:01Z")
+        self.assertEqual(self.store.source_state(self.source["url"])["retry_not_before"], "2026-11-04T12:00:01Z")
         self.assertEqual(self.site.hits("/hn"), 3)
         self.assertEqual(fetcher.recorded_sleeps, [1.0, 1.0])
 
