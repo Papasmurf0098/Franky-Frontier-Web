@@ -675,6 +675,7 @@
     .compare-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); gap: 10px; }
     #toolCompareGrid { grid-template-columns: minmax(0,1fr); }
     #toolComparePanel { min-width: 0; overflow-wrap: anywhere; }
+    #toolCompareDetails > summary { min-height: 44px; cursor: pointer; color: var(--text-soft); padding-block: 8px; }
     .compare-card { min-width: 0; padding: 12px; display: grid; gap: 9px; border-radius: var(--radius-s); box-shadow: inset 0 0 0 1px var(--line); overflow-wrap: anywhere; }
     .compare-card h4 { font-size: .95rem; line-height: 1.35; }
     .compare-card dl { display: grid; gap: 4px; margin: 0; font-size: .8rem; }
@@ -1583,9 +1584,13 @@
                 <p class="section-note">Choose from any shelf filter. Curated guides and recorded release context are not benchmark, cost, privacy or hardware-fit tests.</p>
                 <div class="compare-actions">
                   <button class="btn" type="button" id="clearToolCompare">Clear selections</button>
+                  <button class="btn" type="button" id="copyToolCompareLink" disabled>Copy comparison link</button>
                 </div>
                 <p class="section-note" id="toolCompareStatus" role="status"></p>
-                <div class="compare-grid" id="toolCompareGrid"></div>
+                <details id="toolCompareDetails">
+                  <summary>Comparison details</summary>
+                  <div class="compare-grid" id="toolCompareGrid"></div>
+                </details>
               </section>
               <p class="watch-meta" id="toolStatus" role="status"></p>
               <ul class="rail-list" id="toolsGrid"></ul>
@@ -5473,6 +5478,12 @@
       return typeof value==="string" && /^[a-z0-9][a-z0-9-]{0,79}$/.test(value);
     }
 
+    function validToolComparison(value) {
+      if (typeof value!=="string") return false;
+      const ids=value.split(",");
+      return ids.length>=2 && ids.length<=COMPARE_LIMIT && ids.every(validToolId) && new Set(ids).size===ids.length;
+    }
+
     function validToolFilter(value) {
       return ["mode:local","mode:releases","mode:connections"].includes(value) ||
         (value.startsWith("category:") && validShareText(value.slice(9),160)) ||
@@ -5649,6 +5660,7 @@
       panel.hidden=!state.toolCompareMode;
       if (!state.toolCompareMode) return;
       byId("clearToolCompare").disabled=!rows.length;
+      byId("copyToolCompareLink").disabled=!validToolComparison(state.toolCompareIds.join(","));
       const outside=rows.filter(row=>row.tool&&!visibleTools.some(tool=>tool.id===row.id)).length;
       const unavailable=rows.filter(row=>!row.tool).length;
       const message=`${rows.length} of 3 selected.${outside?" "+outside+" outside current filters.":""}${unavailable?" "+unavailable+" exact guides unavailable in this edition.":""}${rows.length<2?" Choose at least two to compare.":""}${state.toolCompareNotice?" "+state.toolCompareNotice:""}`;
@@ -6881,6 +6893,8 @@
             if (!validShareText(value,120)) return invalid;
           } else if (key==="filter") {
             if (!validToolFilter(value)) return invalid;
+          } else if (key==="compare") {
+            if (!validToolComparison(value)) return invalid;
           } else return invalid;
         } else if (watch) {
           if (key==="query") {
@@ -6907,7 +6921,7 @@
         } else return invalid;
         values[key] = value;
       }
-      if (tools) return {...place,sharePage:"tools",shared:values};
+      if (tools) return values.compare&&Object.keys(values).length!==1?invalid:{...place,sharePage:"tools",shared:values};
       if (watch) return values.runId&&values.sinceRun?invalid:{...place,sharePage:"watchlist",shared:values};
       if (values.runId && values.sinceRun || values.sinceGroup && !values.sinceRun) return invalid;
       if (!radar) {
@@ -6965,6 +6979,10 @@
             applySharedView(place);
           }
           showPage(place.page, place.anchor);
+          if (hasData && place.sharePage==="tools" && place.shared?.compare) requestAnimationFrame(()=>{
+            byId("toolCompareTitle").focus({preventScroll:true});
+            byId("toolCompareTitle").scrollIntoView({block:"start"});
+          });
           return;
         }
         if (place.page === "wire" && state.timeline !== Boolean(place.timeline)) {
@@ -7130,6 +7148,7 @@
 
     async function copySharedView(page, override = null) {
       const exactTool=page==="tools" && override?.filter?.startsWith("id:");
+      const comparisonLink=page==="tools" && validToolComparison(override?.compare);
       const routeName = page === "wire" && state.timeline ? "timeline" : page;
       let link;
       try {
@@ -7145,9 +7164,9 @@
       try {
         if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") throw new Error("Clipboard unavailable");
         await navigator.clipboard.writeText(link);
-        setShareStatus(page, exactTool?"Tool link copied. Other shelf filters and search are omitted.":"View link copied. The copied link includes the selected filters and search.");
+        setShareStatus(page, comparisonLink?"Comparison link copied. Includes only selected tool IDs.":exactTool?"Tool link copied. Other shelf filters and search are omitted.":"View link copied. The copied link includes the selected filters and search.");
       } catch {
-        setShareStatus(page, exactTool?"Copy the selected tool link manually. Other shelf filters and search are omitted.":"Copy the selected view link manually. It includes the selected filters and search.", link);
+        setShareStatus(page, comparisonLink?"Copy the selected comparison link manually. Includes only selected tool IDs.":exactTool?"Copy the selected tool link manually. Other shelf filters and search are omitted.":"Copy the selected view link manually. It includes the selected filters and search.", link);
         const input = byId(`${page}ShareLink`);
         input.focus();
         input.select();
@@ -7309,11 +7328,17 @@
         state.toolQuery=values.query||"";
         state.toolFilter=values.filter||"";
         state.toolAccessFilter=values.access||"";
+        if (values.compare) {
+          state.toolCompareMode=true;
+          state.toolCompareIds=values.compare.split(",");
+          state.toolCompareNotice="Opened shared selection.";
+          byId("toolCompareDetails").open=true;
+        }
         renderTools();
         const exact=state.toolFilter.startsWith("id:")?state.toolFilter.slice(3):"";
         const card=exact?[...els.toolsGrid.querySelectorAll("[data-tool-card]")].find(row=>row.dataset.toolCard===exact):null;
         if (card?.querySelector("details")) card.querySelector("details").open=true;
-        setShareStatus("tools","Opened shared tools view. Results use the current edition’s curated shelf.");
+        setShareStatus("tools",values.compare?"Opened shared comparison. Exact tool guides use the current edition’s shelf.":"Opened shared tools view. Results use the current edition’s curated shelf.");
         return;
       }
       if (place.sharePage==="watchlist") {
@@ -7536,6 +7561,7 @@
           toggleToolCompare(target.dataset.toolCompare);
           renderTools();
         } else if (target.hasAttribute("data-tool-compare-jump")) {
+          byId("toolCompareDetails").open=true;
           byId("toolCompareTitle").focus({preventScroll:true});
           byId("toolCompareTitle").scrollIntoView({block:"start"});
         } else if (target.hasAttribute("data-tool-compare-remove")) {
@@ -7796,9 +7822,14 @@
         renderTools();
         if (state.toolCompareMode) byId("toolCompareTitle").focus({preventScroll:true});
       });
+      byId("copyToolCompareLink").addEventListener("click",()=>{
+        const compare=state.toolCompareIds.join(",");
+        if (validToolComparison(compare)) void copySharedView("tools",{compare});
+      });
       byId("clearToolCompare").addEventListener("click",()=>{
         state.toolCompareIds=[];
         state.toolCompareNotice="Cleared selections.";
+        byId("toolCompareDetails").open=false;
         renderTools();
         byId("toolCompareTitle").focus({preventScroll:true});
       });

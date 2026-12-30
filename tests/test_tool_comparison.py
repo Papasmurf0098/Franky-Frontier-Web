@@ -49,3 +49,37 @@ class ToolComparison(unittest.TestCase):
           assert.doesNotMatch(toolCompareCard({id:"malformed",tool:{id:"malformed",name:"Bad",officialUrl:"javascript:alert(1)"}}),/javascript:alert/);
           state.toolCompareMode=false;assert.equal(toolCompareButtons(ollama),"");
         """)
+
+    def test_comparison_link_roundtrip_is_bounded_and_omits_other_filters(self):
+        self.check("""
+          const data={compare:"ollama,mlx-lm,whisper-cpp"};
+          const place=parseViewHash(makeSharedFragment("tools",data));
+          assert.equal(place.sharePage,"tools");
+          assert.deepEqual(place.shared,data);
+          for(const value of ["ollama","ollama,ollama","a,b,c,d","a,b/evil","a,,b"]) {
+            const h="#tools?v=1&compare="+encodeURIComponent(value);
+            assert.equal(parseViewHash(h).invalidView,true,h);
+          }
+          assert.ok(parseViewHash("#tools?v=1&compare=a%2Cb&query=private").invalidView);
+          assert.ok(parseViewHash("#radar?v=1&compare=a%2Cb").invalidView);
+          state.toolQuery="private shelf text";state.toolFilter="mode:local";state.toolAccessFilter="device:laptop";
+          state.toolCompareIds=["ollama","mlx-lm"];
+          assert.deepEqual(currentSharedValues("tools"),{query:"private shelf text",filter:"mode:local",access:"device:laptop"});
+        """)
+
+    def test_copy_comparison_link_is_explicit_and_keeps_missing_ids(self):
+        self.check("""
+          const status={hidden:true,textContent:""},input={hidden:true,value:"",focus(){this.focused=true},select(){this.selected=true}};
+          document.getElementById=id=>id==="toolsShareStatus"?status:input;
+          global.window={location:{href:"https://example.test/repo/?tracking=x#tools"}};
+          Object.defineProperty(globalThis,"navigator",{configurable:true,value:{clipboard:{}}});
+          state.toolCompareIds=["ollama","not-on-shelf"];state.toolQuery="private query";state.toolCompareMode=true;
+          (async()=>{
+            await copySharedView("tools",{compare:state.toolCompareIds.join(",")});
+            assert.match(status.textContent,/comparison link manually/i);
+            assert(input.selected);
+            assert.deepEqual(parseViewHash(new URL(input.value).hash).shared,{compare:"ollama,not-on-shelf"});
+            assert.equal(input.value.includes("private"),false);
+            assert.equal(state.toolQuery,"private query");
+          })().catch(e=>{console.error(e);process.exitCode=1});
+        """)
