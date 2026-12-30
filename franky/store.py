@@ -196,6 +196,16 @@ class Store:
             row = conn.execute("SELECT * FROM seen_items WHERE url = ?", (url,)).fetchone()
         return dict(row) if row else None
 
+    def has_radar_record(self, url: str) -> bool:
+        """A historic Wire outcome may be inconsistent with an existing Radar row."""
+        with self.reader() as conn:
+            row = conn.execute(
+                "SELECT EXISTS(SELECT 1 FROM findings WHERE source_url=? UNION ALL "
+                "SELECT 1 FROM watchlist WHERE source_url=?)",
+                (url, url),
+            ).fetchone()
+        return bool(row[0])
+
     def seed_tools(self, tools: List[Dict], today: str) -> None:
         with self.transaction() as conn:
             for tool in tools:

@@ -198,26 +198,48 @@ def _on_topic(entries: List[Dict], source: Dict) -> List[Dict]:
     return kept
 
 
+def _wire_promotion(store: Store, source: Dict, url: str, seen: Optional[Dict]) -> bool:
+    # A Wire-only report does not exhaust a URL's Radar eligibility. Only a
+    # configured Radar source independently reporting it may claim that lane.
+    # Older overlapping scans occasionally recorded "wire" for an already
+    # stored finding; never let such a row displace the existing Radar record.
+    return bool(seen and seen["outcome"] == "wire" and not source.get("wire_only")
+                and not store.has_radar_record(url))
+
+
 def _collect_api(source: Dict, text: str, store: Store) -> Dict:
     try:
         data = json.loads(text)
     except ValueError as exc:
         raise AdapterError("response is not valid JSON: %s" % exc) from exc
     entries = _without_excluded_titles(ADAPTERS[source["adapter"]](data), source)
-    kept = _on_topic(entries, source)[: int(source.get("max_items", 8))]
-
-    items: List[Dict] = []
-    for entry in kept:
+    # The cap is on unique, valid candidate URLs in the source's own rank
+    # order, before checking history. Skipping seen items before the cap
+    # would let an unchanged response dribble out new rows on every replay.
+    kept = []
+    unique_urls = set()
+    limit = int(source.get("max_items", 8))
+    for entry in _on_topic(entries, source):
         try:
             url = external_url(entry["link"])
         except ValueError:
             # Not a web address, so it never becomes a link on the dashboard.
             continue
+        if url in unique_urls:
+            continue
+        unique_urls.add(url)
+        kept.append((entry, url))
+        if len(kept) >= limit:
+            break
+
+    items: List[Dict] = []
+    for entry, url in kept:
         # Attention isn't in the fingerprint, or every new upvote would count as an edit.
         mark = fingerprint(entry["title"], entry["summary"])
         seen = store.seen_item(url)
-        if seen and (seen["fingerprint"] == mark or seen["source_url"] != source["url"]):
-            # Another source already has this page, and a community repost must not replace it.
+        promote_wire = _wire_promotion(store, source, url, seen)
+        if seen and not promote_wire and (seen["fingerprint"] == mark or seen["source_url"] != source["url"]):
+            # Another source already owns the Radar decision; a repost cannot replace it.
             continue
         items.append(
             {
@@ -228,8 +250,9 @@ def _collect_api(source: Dict, text: str, store: Store) -> Dict:
                 "published": entry["published"],
                 "published_at": entry.get("published_at", ""),
                 "published_source": "api" if entry["published"] else "unknown",
-                "status": "updated" if seen else "new",
+                "status": "updated" if seen and not promote_wire else "new",
                 "fingerprint": mark,
+                "promote_wire": promote_wire,
                 "signal": entry["signal"],
                 "strength": entry["strength"],
             }
@@ -241,7 +264,20 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
     # A generous read first, because excluded titles shouldn't use up the item limit.
     entries = _without_excluded_titles(parse_feed(text, final_url, max_items=FEED_READ_LIMIT), source)
     readable = len(entries)
-    entries = _on_topic(entries, source)[: int(source.get("max_items", 8))]
+    # A feed can publish the same canonical link with different titles or
+    # tracking parameters. Use the first ranked entry for that URL before
+    # the cap, as for API sources; same-domain checks still run below.
+    candidates = []
+    unique_urls = set()
+    limit = int(source.get("max_items", 8))
+    for entry in _on_topic(entries, source):
+        url = canonical_url(entry["link"])
+        if url in unique_urls:
+            continue
+        unique_urls.add(url)
+        candidates.append((entry, url))
+        if len(candidates) >= limit:
+            break
     # Wire-only sources supply headlines, so their article pages are never read.
     read_articles = source.get("read_articles", not source.get("wire_only"))
     items: List[Dict] = []
@@ -250,14 +286,14 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
     deferred = 0
     first_error = ""
     skipped_off_domain = 0
-    for entry in entries:
-        url = canonical_url(entry["link"])
+    for entry, url in candidates:
         if not host_in_domain(_host(url), domain):
             skipped_off_domain += 1
             continue
         mark = fingerprint(entry["title"], entry["summary"])
         seen = store.seen_item(url)
-        if seen and seen["fingerprint"] == mark:
+        promote_wire = _wire_promotion(store, source, url, seen)
+        if seen and not promote_wire and (seen["fingerprint"] == mark or seen["source_url"] != source["url"]):
             continue
         item = {
             # A prefix gives bare titles meaning: a release feed's "v0.9" becomes "Ollama v0.9".
@@ -268,8 +304,9 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
             "published": entry["published"],
             "published_at": entry.get("published_at", ""),
             "published_source": "feed:entry" if entry["published"] else "unknown",
-            "status": "updated" if seen else "new",
+            "status": "updated" if seen and not promote_wire else "new",
             "fingerprint": mark,
+            "promote_wire": promote_wire,
         }
         # Some feeds carry only a title. Read the article only when the feed isn't enough.
         if len(entry["summary"]) < SHORT_SUMMARY_CHARS and read_articles:
@@ -299,7 +336,7 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
     return {
         "items": items,
         # A feed whose entries are all off topic was still read fine, so that isn't "empty".
-        "seen": len(entries) or readable,
+        "seen": len(candidates) or readable,
         "article_errors": article_errors,
         "first_error": first_error,
         "deferred": deferred,
@@ -332,7 +369,8 @@ def _collect_page(source: Dict, text: str, final_url: str, domain: str, store: S
     attempted = 0
     for url in candidates:
         seen = store.seen_item(url)
-        if seen and not force:
+        promote_wire = _wire_promotion(store, source, url, seen)
+        if seen and not promote_wire and (not force or seen["source_url"] != source["url"]):
             continue
         if failures_in_a_row >= ARTICLE_FAILURE_LIMIT:
             break
@@ -351,7 +389,7 @@ def _collect_page(source: Dict, text: str, final_url: str, domain: str, store: S
             continue
         description = _description(info, source, listing_description=str(listing["description"]))
         mark = fingerprint(str(info["title"]), description)
-        if seen and seen["fingerprint"] == mark:
+        if seen and not promote_wire and seen["fingerprint"] == mark:
             continue
         items.append(
             {
@@ -362,8 +400,9 @@ def _collect_page(source: Dict, text: str, final_url: str, domain: str, store: S
                 "published": str(info["published"]),
                 "published_at": "",
                 "published_source": str(info["published_source"]),
-                "status": "updated" if seen else "new",
+                "status": "updated" if seen and not promote_wire else "new",
                 "fingerprint": mark,
+                "promote_wire": promote_wire,
             }
         )
     return {
@@ -581,13 +620,18 @@ def _save_headline(conn, entry: Dict, run_id: str, now: datetime) -> bool:
 
 def _remember(conn, entry: Dict, outcome: str, now: datetime) -> None:
     item = entry["item"]
+    # The Wire row and its original publisher remain intact. A fresh Radar
+    # decision may take ownership of the dedup ledger exactly once.
+    promote = item.get("promote_wire", False) and outcome in ("stored", "merged", "set_aside")
     conn.execute(
         """
         INSERT INTO seen_items (url, source_url, fingerprint, outcome, first_seen, last_seen)
         VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT(url) DO UPDATE SET fingerprint = excluded.fingerprint, outcome = excluded.outcome, last_seen = excluded.last_seen
+        ON CONFLICT(url) DO UPDATE SET source_url = excluded.source_url, fingerprint = excluded.fingerprint,
+                                      outcome = excluded.outcome, last_seen = excluded.last_seen
+        WHERE seen_items.source_url = excluded.source_url OR (? AND seen_items.outcome = 'wire')
         """,
-        (item["url"], entry["source"]["url"], item["fingerprint"], outcome, iso(now), iso(now)),
+        (item["url"], entry["source"]["url"], item["fingerprint"], outcome, iso(now), iso(now), bool(promote)),
     )
 
 
@@ -784,6 +828,17 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
         checked = len(results)
         failed_note = " %d could not be read." % len(failed) if failed else ""
         with store.transaction() as conn:
+            remembered_urls = set()
+
+            def remember_once(entry: Dict, outcome: str) -> None:
+                # A ranked winner may share its exact URL with another source
+                # in the same run. Store its winning outcome and matching
+                # fingerprint together, not whichever loop happens to run last.
+                url = entry["item"]["url"]
+                if url not in remembered_urls:
+                    _remember(conn, entry, outcome, moment)
+                    remembered_urls.add(url)
+
             # The same order the dashboard uses, so the memo's top item matches its lead story.
             ranked = sorted(kept, key=lambda e: e["assessment"]["score"], reverse=True)
             ranked.sort(key=lambda e: e["item"].get("published") or "", reverse=True)
@@ -796,15 +851,15 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
                     updated_findings.append(created["updated"])
                 if created["watch"]:
                     new_watch.append(created["watch"])
-                _remember(conn, entry, "stored", moment)
+                remember_once(entry, "stored")
             for entry in merged:
-                _remember(conn, entry, "merged", moment)
-            for entry in stale:
-                _remember(conn, entry, "stale", moment)
+                remember_once(entry, "merged")
             for entry in set_aside:
-                _remember(conn, entry, "set_aside", moment)
+                remember_once(entry, "set_aside")
             for entry in wire_only:
-                _remember(conn, entry, "wire", moment)
+                remember_once(entry, "wire")
+            for entry in stale:
+                remember_once(entry, "stale")
             for entry in wire:
                 new_headlines += 1 if _save_headline(conn, entry, run_id, moment) else 0
             conn.execute("DELETE FROM headlines WHERE captured_at < ?", (iso(moment - timedelta(days=WIRE_KEEP_DAYS)),))
