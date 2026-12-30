@@ -102,6 +102,14 @@ def load_sources(path: Path) -> List[Dict]:
             raise ConfigError("source %s has unknown trust tier %s" % (name, source["trust_tier"]))
         if source["kind"] == "page" and not source.get("article_path"):
             raise ConfigError("page source %s needs article_path" % name)
+        feed_link_pattern = source.get("feed_link_pattern")
+        if feed_link_pattern is not None:
+            if source["kind"] != "feed" or not isinstance(feed_link_pattern, str) or not feed_link_pattern or len(feed_link_pattern)>512:
+                raise ConfigError("source %s needs a bounded feed_link_pattern only for a feed" % name)
+            try:
+                re.compile(feed_link_pattern)
+            except re.error as exc:
+                raise ConfigError("source %s has a bad feed_link_pattern: %s" % (name, exc)) from exc
         for key in ("article_path", "article_path_exclude", "exclude_title_pattern"):
             try:
                 re.compile(source.get(key) or "")
@@ -181,6 +189,22 @@ def _without_excluded_titles(entries: List[Dict], source: Dict) -> List[Dict]:
     return [entry for entry in entries if not re.search(pattern, entry["title"])] if pattern else entries
 
 
+def _with_feed_links(entries: List[Dict], source: Dict) -> List[Dict]:
+    """Optional precise canonical-link constraint before the bounded source cap."""
+    pattern = source.get("feed_link_pattern")
+    if not pattern:
+        return entries
+    kept = []
+    for entry in entries:
+        try:
+            url = canonical_url(entry["link"])
+        except ValueError:
+            continue
+        if re.fullmatch(pattern, url):
+            kept.append(entry)
+    return kept
+
+
 def _on_topic(entries: List[Dict], source: Dict) -> List[Dict]:
     """Apply a source's require_keywords and exclude_keywords. General feeds need this to stay on AI."""
     required = source.get("require_keywords") or []
@@ -240,8 +264,11 @@ def _collect_api(source: Dict, text: str, store: Store) -> Dict:
 def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: Store, fetcher: Fetcher,
                   today: Optional[date] = None) -> Dict:
     # A generous read first, because excluded titles shouldn't use up the item limit.
-    entries = _without_excluded_titles(parse_feed(text, final_url, max_items=FEED_READ_LIMIT, today=today), source)
-    readable = len(entries)
+    parsed = parse_feed(text, final_url, max_items=FEED_READ_LIMIT, today=today)
+    # A valid feed can contain only prereleases, dependency artifacts or
+    # out-of-scope links. That is a successful read, not an empty/broken feed.
+    readable = len(parsed)
+    entries = _with_feed_links(_without_excluded_titles(parsed, source), source)
     entries = _on_topic(entries, source)[: int(source.get("max_items", 8))]
     # Wire-only sources supply headlines, so their article pages are never read.
     read_articles = source.get("read_articles", not source.get("wire_only"))
