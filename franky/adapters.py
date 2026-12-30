@@ -260,9 +260,41 @@ def hugging_face_mlx_models(data: object) -> List[Dict]:
     return entries
 
 
+def github_hermes_release(data: object) -> List[Dict]:
+    """Official public latest stable release for NousResearch/hermes-agent."""
+    if not isinstance(data, dict):
+        raise AdapterError("expected a release object")
+    tag = _text(data.get("tag_name"))
+    link = _text(data.get("html_url"))
+    prefix, separator, link_tag = link.rpartition("/")
+    if (data.get("draft") is not False or data.get("prerelease") is not False
+            or not re.fullmatch(r"v?\d{1,6}\.\d{1,6}\.\d{1,6}", tag)
+            or separator != "/" or link_tag != tag
+            or prefix.lower() != "https://github.com/nousresearch/hermes-agent/releases/tag"):
+        return []
+    # The endpoint supplies an exact UTC publication instant. Do not substitute
+    # a commit / creation date, a release name, or a locally assumed timestamp.
+    raw = _text(data.get("published_at"))
+    published_at = parse_timestamp(raw)
+    if not published_at or published_at != raw:
+        return []
+    summary = normalize_space(URL_IN_TEXT.sub("", strip_tags(_text(data.get("body"))[:10000])))[:600]
+    return [{
+        "title": "Hermes Agent " + tag,
+        # GitHub owner/repo names are case-insensitive; release tags are not.
+        "link": "https://github.com/NousResearch/hermes-agent/releases/tag/" + tag,
+        "published": published_at[:10],
+        "published_at": published_at,
+        "summary": summary,
+        "signal": "Official stable release",
+        "strength": 0,
+    }]
+
+
 ADAPTERS: Dict[str, Callable[[object], List[Dict]]] = {
     "hacker_news": hacker_news,
     "github_repositories": github_repositories,
+    "github_hermes_release": github_hermes_release,
     "hugging_face_models": hugging_face_models,
     "hugging_face_mlx_models": hugging_face_mlx_models,
     "hugging_face_papers": hugging_face_papers,

@@ -1538,6 +1538,25 @@
       "negative_keywords": [],
       "title_prefix": "Piper ",
       "exclude_title_pattern": "(?i)(rc\\d+|alpha|beta|nightly|\\.dev\\d*)"
+    },
+    {
+      "name": "Hermes Agent Stable Releases",
+      "company": "Hermes Agent",
+      "url": "https://api.github.com/repos/NousResearch/hermes-agent/releases/latest",
+      "kind": "api",
+      "adapter": "github_hermes_release",
+      "enabled": true,
+      "trust_tier": "Tier 1",
+      "desk": "Releases",
+      "wire_only": true,
+      "read_articles": false,
+      "category": "Releases",
+      "cadence_hours": 24,
+      "max_items": 1,
+      "device_access": "Laptop",
+      "technical_barrier": "Code",
+      "positive_keywords": [],
+      "negative_keywords": []
     }
   ]
 }
