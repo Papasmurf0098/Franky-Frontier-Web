@@ -35,7 +35,7 @@ class WireSinceScan(unittest.TestCase):
             assert.equal(scanRunId(bad),"");
           const shared=parseViewHash(makeSharedFragment("timeline",{sinceRun:id,scope:"all",source:"A"})).shared;
           assert.deepEqual(shared,{sinceRun:id,scope:"all",source:"A"});
-          for(const hash of ["#radar?v=1&sinceRun="+id,"#wire?v=1&runId="+id+"&sinceRun="+id,
+          for(const hash of ["#radar?v=1&runId="+id+"&sinceRun="+id,"#wire?v=1&runId="+id+"&sinceRun="+id,
              "#timeline?v=1&sinceRun=FF-2026-02-30-100000","#wire?v=1&runId=FF-2026-12-01-240000"])
             assert.equal(parseViewHash(hash).invalidView,true);
         """)
