@@ -503,6 +503,11 @@
     .share-view .section-note { margin: 0; overflow-wrap: anywhere; }
     .share-view input, .share-view textarea { flex: 1 1 100%; min-width: 0; max-width: 100%; color: var(--text); background: var(--glass-card); border: 0; box-shadow: var(--edge); padding: 10px 12px; border-radius: 9px; min-height: 44px; font-size: 16px; }
     .share-view textarea { min-height: 140px; max-height: 36vh; resize: vertical; }
+    #scanBriefSection { padding-top: 24px; margin-bottom: 12px; }
+    #scanBrief { border-radius: var(--radius-s); padding: 0 12px 4px; overflow-wrap: anywhere; }
+    #scanBrief > summary { min-height: 44px; cursor: pointer; width: 100%; color: var(--text-soft); }
+    #scanBriefContent .memo-body { display: grid; gap: 8px; margin-block: 4px 12px; min-width: 0; }
+    #scanBriefContent .text-link { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
     #watchQuickReview, [data-watch-list] { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
     .share-view [role="status"] { flex-basis: 100%; }
     .wire-options.field { grid-template-columns: minmax(140px, 190px) minmax(130px, 180px) minmax(145px, 300px) auto auto; justify-content: start; align-items: center; gap: 10px; }
@@ -1071,8 +1076,20 @@
       <section class="statusline wrap" aria-label="Scan status">
         <p><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7q0-2 2-2h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2zM7 3v4m10-4v4M3 10h18"/></svg><span id="editionDate"></span></p>
         <p class="clock" id="clock"></p>
-        <p class="scan-status push" id="scanStatus" role="status">Loading...</p>
+        <p class="scan-status push" id="scanStatus" role="status" tabindex="-1">Loading...</p>
         <p title="GitHub starts scheduled scans late when it is busy."><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2"/></svg><span id="nextScan"></span></p>
+      </section>
+
+      <section class="wrap" id="scanBriefSection" aria-label="Latest saved scan briefing" hidden>
+        <details class="more-filters glass" id="scanBrief">
+          <summary>Latest scan brief <span id="scanBriefCount"></span></summary>
+          <div id="scanBriefContent"></div>
+          <div class="share-view">
+            <button class="btn" id="copyScanBrief" type="button">Copy scan brief</button>
+            <p class="section-note" id="scanBriefStatus" role="status" hidden></p>
+            <textarea id="scanBriefText" readonly aria-label="Latest scan brief" hidden></textarea>
+          </div>
+        </details>
       </section>
 
       <section class="hero wrap" aria-label="Front page">
@@ -7104,8 +7121,10 @@
     function latestSavedAttempt() {
       const rows = state.scanHistory;
       if (!rows?.length) return null;
-      const id = state.meta.latestRunId || state.summaries[0]?.runId;
-      return (id ? rows.find(row => row.runId === id) : rows[0]) || null;
+      const id=scanRunId(state.meta.latestRunId);
+      if(id)return rows.find(row=>row.runId===id)||null;
+      // With no valid edition pointer, use the latest valid saved attempt, not an older Radar memo.
+      return rows.reduce((latest,row)=>scanRunId(row.runId)&&(!latest||compareRunIds(row.runId,latest.runId)>0)?row:latest,null);
     }
 
     function latestSavedWireMarkup(includeOriginal = true) {
@@ -7135,8 +7154,14 @@
         (watch?` · <a class="text-link" data-history-watch href="${safeText(makeSharedFragment("watchlist",{runId:id,scope:"latest"}))}" title="Retained Watchlist first added in this scan">${watch} retained Watchlist item${watch===1?"":"s"}</a>`:"");
     }
 
+    function latestExactSummary() {
+      const id=scanRunId(state.meta.latestRunId)||scanRunId(latestSavedAttempt()?.runId);
+      return id?state.summaries.find(row=>row.runId===id):state.summaries[0];
+    }
+
     function describeLastScan() {
-      const latest = state.summaries[0], attempt = latestSavedAttempt();
+      const latest = latestExactSummary(), attempt = latestSavedAttempt();
+      if (!latest && !attempt && scanRunId(state.meta.latestRunId)) return 'Latest recorded scan details unavailable. <a class="text-link" href="#scan-history">Coverage</a>';
       if (!latest && !attempt) return "No scans yet";
       const status = attempt?.status || latest?.status || "unknown";
       // A publication can happen without a saved attempt. Never use its time
@@ -7165,7 +7190,8 @@
       const affected = coverage ? ["failed", "offline", "paused", "server_wait", "invalid_timing"].reduce((count,key) => count + (coverage[key] || 0),0) : 0;
       const partial = status === "completed_with_errors" || affected > 0;
       const issue = partial ? ` · <strong>${status === "completed_with_errors" ? "Incomplete coverage" : "Partial coverage"}</strong>${affected ? ` (${affected} source${affected === 1 ? "" : "s"} unread or deferred)` : ""}.${coverageLink}` :
-        coverage?.unknown ? ` · ${coverage.unknown} outcome${coverage.unknown === 1 ? "" : "s"} unclassified.${coverageLink}` : "";
+        coverage?.unknown ? ` · ${coverage.unknown} outcome${coverage.unknown === 1 ? "" : "s"} unclassified.${coverageLink}` :
+        !coverage ? ` · Coverage not recorded.${coverageLink}` : "";
       return `Last recorded scan: <strong>${safeText(when)}</strong>, ${safeText(parts.join(", ") || "nothing new")}${issue}${wireLink}`;
     }
 
@@ -7182,7 +7208,7 @@
     // scheduled slot time to run and Pages time to publish; never infer job status.
     function staleNotice(now = Date.now()) {
       const attempt = latestSavedAttempt();
-      const recorded = parseMoment(attempt ? (attempt.finishedAt || attempt.startedAt) : state.summaries[0]?.finishedAt);
+      const recorded = parseMoment(attempt ? (attempt.finishedAt || attempt.startedAt) : latestExactSummary()?.finishedAt);
       const generated = parseMoment(state.meta.generatedAt);
       const reference = recorded || generated;
       if (reference) {
@@ -7198,9 +7224,19 @@
       return `No newer published snapshot after the ${utcMinute(expected)} scheduled slot. GitHub scheduling or Pages publication may be delayed; job status is unknown.`;
     }
 
+    let previousScanStatusMarkup="";
+    function renderScanStatus() {
+      const markup=describeLastScan(),box=els.scanStatus;
+      if(markup===previousScanStatusMarkup)return;
+      const focused=box.contains(document.activeElement)?document.activeElement:null,href=focused?.getAttribute("href");
+      box.innerHTML=markup;previousScanStatusMarkup=markup;
+      if(focused)([...box.querySelectorAll("a")].find(a=>a.getAttribute("href")===href)||box).focus({preventScroll:true});
+    }
+
     function showStatus() {
       els.editionDate.textContent = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
-      els.scanStatus.innerHTML = describeLastScan();
+      renderScanStatus();
+      renderLatestScanBrief();
       els.scanStatus.title = snapshotStatus();
       byId("sourceSnapshot").textContent = snapshotStatus();
       showNotice(staleNotice());
@@ -7431,6 +7467,7 @@
     }
 
     function showPage(page, anchor) {
+      if(state.page==="home" && page!=="home") clearLatestScanBriefFeedback();
       if(state.page==="radar" && page!=="radar") clearWatchChecklistFeedback();
       state.page = page;
       if (page === "sources" && hasData) renderSources();
@@ -7669,6 +7706,83 @@
         .replace(/</g, "‹").replace(/>/g, "›").replace(/\s+/g, " ").trim();
       const chars = Array.from(clean);
       return chars.length > limit ? chars.slice(0, limit - 1).join("") + "…" : clean;
+    }
+
+    function buildLatestScanBrief() {
+      const attempt=latestSavedAttempt(),id=scanRunId(attempt?.runId);
+      if(!id)return null;
+      const validTime=value=>{const moment=eligibilityMoment(value),generation=eligibilityMoment(state.meta.generatedAt);return moment!==null && (generation===null||moment<=generation)?utcMinute(new Date(moment)):"";};
+      const finished=validTime(attempt.finishedAt),started=validTime(attempt.startedAt);
+      const facts=[
+        `Saved attempt: ${id} · ${SCAN_STATUS_LABELS[attempt.status]||"Status not recorded"} · ${SCAN_TRIGGER_LABELS[attempt.trigger]||"Trigger not recorded"}`,
+        finished?`Finished ${finished}`:`Finish time not recorded${started?" · Started "+started:""}`,
+        `Snapshot: ${validTime(state.meta.generatedAt)||"Generation time unavailable"} (not source check time)`,
+        memoRecordedOutput({findingsCount:attempt.newRadar,updatedCount:attempt.updatedRadar,headlinesCount:attempt.newWire,watchCount:attempt.watch}),
+        `${memoCountPhrase(attempt.retainedWire,"retained Wire headline","retained Wire headlines","Retained Wire count unavailable")}; ${memoCountPhrase(attempt.retainedRadar,"retained Radar finding","retained Radar findings","Retained Radar count unavailable")}. Retained counts can differ from scan output.`
+      ];
+      const coverage=attempt.coverage;
+      facts.push(coverage?`Coverage: ${coverage.total} recorded source outcomes · ${Object.entries(SCAN_BUCKET_LABELS).filter(([key])=>scanCount(coverage[key])>0).map(([key,label])=>coverage[key]+" "+label.toLowerCase()).join(" · ")}. Not due does not mean checked this scan.`:"Coverage unavailable; source checks cannot be inferred.");
+      const watch=watchRunCounts(state.watchlist,id);
+      facts.push(`${watch.exact} retained Watchlist items first added in this scan${watch.unknown?` (${watch.unknown} items have unknown first-added scan IDs)`:""}.`);
+      const matches=state.findings.filter(item=>scanRunId(item.runId)===id).sort(byTop);
+      const rows=matches.slice(0,5).map(item=>{
+        const evidence=scoringRunEvidence(item);
+        return {title:shortlistLine(displayHeadline(item),220)||"Untitled finding",
+          detail:`${Object.hasOwn(PRIORITY_RANK,item.priority)?item.priority+" priority":"Priority not recorded"} · ${shortlistLine(item.sourceName)||"Source unknown"} · ${evidence.relation==="same"?"First scored in this scan":evidence.relation==="rescored"?"Older finding rescored":"First scoring scan unknown"}`,
+          url:safeUrl(item.sourceUrl)||""};
+      });
+      const heading=`${rows.length} of ${matches.length} retained Radar findings last scored in this scan (saved ranking)`;
+      const caveat="Source statements are leads, not verified compatibility or availability. No claims about newer scans.";
+      const text=["Franky Frontier — Latest saved scan brief",...facts,heading,...rows.flatMap(row=>[row.title,row.detail,...(row.url?[row.url]:[])]),caveat].join("\n");
+      return {id,facts,rows,heading,caveat,text,total:matches.length};
+    }
+
+    function latestScanBriefMarkup(brief) {
+      if(!brief)return "";
+      return `<div class="memo-body">${brief.facts.map(f=>`<p class="section-note">${safeText(f)}</p>`).join("")}
+        <h3 class="panel-title">${safeText(brief.heading)}</h3>${brief.rows.length?`<ul class="rail-list">${brief.rows.map(row=>`<li>${row.url?`<a class="text-link" href="${safeText(row.url)}" target="_blank" rel="noopener noreferrer">${safeText(row.title)}</a>`:`<b>${safeText(row.title)}</b>`}<p class="watch-meta">${safeText(row.detail)}</p></li>`).join("")}</ul>`:""}
+        <p class="section-note">${safeText(brief.caveat)}</p></div>`;
+    }
+
+    let latestScanBriefSignature="",latestScanBriefToken=0,previousScanBriefMarkup="";
+    function clearLatestScanBriefFeedback() {
+      latestScanBriefToken++;
+      const status=byId("scanBriefStatus"),field=byId("scanBriefText");
+      if(status){status.hidden=true;status.textContent="";}
+      if(field){field.hidden=true;field.value="";}
+    }
+
+    function updateLatestScanBriefContext() {
+      const brief=buildLatestScanBrief(),signature=brief?.text||"";
+      if(signature!==latestScanBriefSignature){latestScanBriefSignature=signature;clearLatestScanBriefFeedback();}
+      return brief;
+    }
+
+    function renderLatestScanBrief() {
+      const brief=updateLatestScanBriefContext(),box=byId("scanBriefContent"),section=byId("scanBriefSection"),markup=latestScanBriefMarkup(brief);
+      if(!brief && section.contains(document.activeElement))els.scanStatus.focus({preventScroll:true});
+      section.hidden=!brief;
+      byId("scanBriefCount").textContent=brief?`(${brief.total} retained Radar)`:"";
+      if(markup===previousScanBriefMarkup)return;
+      const focus=box.contains(document.activeElement)?document.activeElement:null,href=focus?.getAttribute("href");
+      box.innerHTML=markup;previousScanBriefMarkup=markup;
+      if(focus&&brief)([...box.querySelectorAll("a")].find(a=>a.getAttribute("href")===href)||byId("scanBrief").querySelector("summary")).focus({preventScroll:true});
+    }
+
+    async function copyLatestScanBrief() {
+      const brief=updateLatestScanBriefContext();if(!brief)return;
+      const token=++latestScanBriefToken,status=byId("scanBriefStatus"),field=byId("scanBriefText");
+      const stillCurrent=()=>token===latestScanBriefToken&&state.page==="home";
+      status.hidden=false;status.textContent="Copying scan brief…";field.hidden=true;field.value="";
+      try{
+        if(!navigator.clipboard?.writeText)throw Error("Clipboard unavailable");
+        await navigator.clipboard.writeText(brief.text);
+        if(stillCurrent())status.textContent="Copied latest saved scan brief.";
+      }catch{
+        if(!stillCurrent())return;
+        status.textContent="Select and copy the saved scan brief manually.";field.value=brief.text;field.hidden=false;
+        if(document.activeElement===byId("copyScanBrief")){field.focus();field.select();}
+      }
     }
 
     function buildRadarShortlist(selected = null) {
@@ -8431,6 +8545,7 @@
       });
       byId("watchQuickReview").addEventListener("click",()=>applyWatchReviewShortcut());
       byId("copyWatchChecklist").addEventListener("click",()=>void copyWatchChecklist());
+      byId("copyScanBrief").addEventListener("click",()=>void copyLatestScanBrief());
       byId("clearWatchRun").addEventListener("click",()=>{
         state.watchFilters.runId="";state.watchFilters.sinceRun="";
         state.watchExpanded=false;renderWatchlist();
