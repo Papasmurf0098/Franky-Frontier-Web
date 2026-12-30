@@ -282,7 +282,7 @@
 
     .search { position: relative; flex: 0 1 250px; min-width: 150px; display: block; }
     .search svg { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: var(--text-faint); pointer-events: none; }
-    .search input, .field select {
+    .search input, .field select, .source-lookup input {
       width: 100%; min-height: 38px; border-radius: 999px; font-size: 16px; border: 0;
       background: rgba(255, 255, 255, 0.05); box-shadow: inset 0 0 0 1px var(--line); color: var(--text);
       transition: box-shadow 160ms var(--ease), background-color 160ms var(--ease);
@@ -291,8 +291,8 @@
     .search kbd { position: absolute; top: 50%; right: 11px; transform: translateY(-50%); color: var(--text-faint); padding: 0 6px; box-shadow: var(--edge); border-radius: 5px; font: 0.78rem/20px var(--mono); }
     .search:focus-within kbd, .search input:not(:placeholder-shown) + kbd { display: none; }
     .search input::placeholder { color: var(--text-faint); opacity: 1; }
-    .search input:hover, .field select:hover { background: rgba(255, 255, 255, 0.08); }
-    .search input:focus-visible, .field select:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--turquoise-400), 0 0 0 4px rgba(53, 226, 208, 0.14); }
+    .search input:hover, .field select:hover, .source-lookup input:hover { background: rgba(255, 255, 255, 0.08); }
+    .search input:focus-visible, .field select:focus-visible, .source-lookup input:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--turquoise-400), 0 0 0 4px rgba(53, 226, 208, 0.14); }
 
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -737,6 +737,10 @@
 
     /* ---------- Sources page ---------- */
 
+    .source-lookup { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+    .source-lookup .field { flex: 1 1 240px; max-width: 440px; min-width: 0; }
+    .source-lookup input { width: 100%; min-height: 44px; border-radius: var(--radius-s); padding: 0 14px; font-size: 1rem; }
+    .source-lookup .btn { min-height: 44px; }
     .source-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 0 36px; }
     .source-grid > li { padding: 12px 0; box-shadow: inset 0 1px 0 var(--line-soft); }
     .source-name { display: flex; align-items: center; gap: 9px; font-size: 0.9rem; font-weight: 500; }
@@ -1238,6 +1242,16 @@
                     <p class="filter-hint" id="mentionHint">Platform or runtime terms, not verified support.</p>
                   </div>
                   <div class="field">
+                    <label for="radarSourceFilter">Publisher / source</label>
+                    <select id="radarSourceFilter" aria-describedby="radarSourceHint"><option value="">All publishers</option></select>
+                    <p class="filter-hint" id="radarSourceHint">Counts match the other selected filters.</p>
+                  </div>
+                  <div class="field">
+                    <label for="radarTierFilter">Saved source tier</label>
+                    <select id="radarTierFilter" aria-describedby="radarTierHint"><option value="">All tiers</option></select>
+                    <p class="filter-hint" id="radarTierHint">Scanner-assigned tier at capture, not independent verification.</p>
+                  </div>
+                  <div class="field">
                     <label for="radarPeriod">Finding date</label>
                     <select id="radarPeriod">
                       <option value="">All dates</option>
@@ -1299,12 +1313,20 @@
     <div class="page wrap" data-page="sources" hidden>
       <section class="section" aria-labelledby="sourcesTitle">
         <div class="section-head is-page">
-          <h2 id="sourcesTitle">Sources</h2>
+          <h2 id="sourcesTitle" tabindex="-1">Sources</h2>
           <p class="section-note" id="sourcesSummary" role="status">No sources checked yet</p>
+          <p class="section-note" id="sourceSnapshot">Snapshot generation time unknown</p>
         </div>
         <div class="tabs" role="group" aria-label="Source health">
           <button class="tab" type="button" id="allSources" aria-pressed="true">All sources</button>
           <button class="tab" type="button" id="sourceIssues" aria-pressed="false">Needs attention</button>
+        </div>
+        <div class="source-lookup">
+          <div class="field">
+            <label for="sourceHealthSearch">Find a source by name</label>
+            <input id="sourceHealthSearch" type="search" autocomplete="off" placeholder="e.g. Hugging Face" />
+          </div>
+          <button class="btn" id="clearSourceHealthSearch" type="button" hidden>Clear name</button>
         </div>
         <p class="section-note" id="sourceResults" role="status"></p>
         <ul class="source-grid" id="sourceGrid"></ul>
@@ -1338,6 +1360,7 @@
     const SCAN_EVERY_HOURS = 3;
     const SCAN_MINUTE_UTC = 23;
     const STALE_AFTER_HOURS = 12;
+    const PUBLICATION_GRACE_HOURS = 1;
     const CHECK_EVERY_MS = 5 * 60 * 1000;
 
     const SPOT_STORIES = 5;
@@ -1405,7 +1428,9 @@
       range: null,
       statsCounted: false,
       sharedSelection: {},
-      filters: { view: "all", runId: "", priority: "", access: "", barrier: "", category: "", mention: "", period: "", repeat: "", search: "" },
+      sourceHealthQuery: "",
+      sourceHealthExact: false,
+      filters: { view: "all", runId: "", priority: "", access: "", barrier: "", category: "", mention: "", source: "", tier: "", period: "", repeat: "", search: "" },
       sort: "top",
       layout: "cards"
     };
@@ -1443,6 +1468,8 @@
       barrierFilter: byId("barrierFilter"),
       categoryFilter: byId("categoryFilter"),
       mentionFilter: byId("mentionFilter"),
+      radarSourceFilter: byId("radarSourceFilter"),
+      radarTierFilter: byId("radarTierFilter"),
       radarPeriod: byId("radarPeriod"),
       repeatFilter: byId("repeatFilter"),
       searchFilter: byId("searchFilter"),
@@ -1838,19 +1865,60 @@
       return !choice || (choice === "any" ? mentions.length > 0 : mentions.some(item => item.id === choice));
     }
 
+    const RADAR_TIERS = ["Tier 1", "Tier 2", "Tier 3"];
+
     function selectRadarRows(items, latestRunId) {
       const counts = new Map(MENTION_GROUPS.map(group => [group.id, 0]));
+      const sourceCounts = new Map();
+      const tierCounts = new Map(RADAR_TIERS.map(tier => [tier, 0]));
       const matches = [];
-      let total = 0, any = 0;
+      let total = 0, any = 0, sourceTotal = 0, tierTotal = 0;
+      const { source, tier, mention } = state.filters;
       for (const item of items) {
-        if (!matchesFilters(item, latestRunId, true)) continue;
-        total++;
+        if (!matchesRadarBase(item, latestRunId)) continue;
         const mentions = sourceMentions(item);
-        if (mentions.length) any++;
-        mentions.forEach(mention => counts.set(mention.id, counts.get(mention.id) + 1));
-        if (hasMention(mentions, state.filters.mention)) matches.push(item);
+        const sourceOK = !source || item.sourceName === source;
+        const tierOK = !tier || item.sourceTier === tier;
+        const mentionOK = hasMention(mentions, mention);
+        if (sourceOK && tierOK) {
+          total++;
+          if (mentions.length) any++;
+          mentions.forEach(entry => counts.set(entry.id, counts.get(entry.id) + 1));
+        }
+        if (tierOK && mentionOK) {
+          sourceTotal++;
+          if (item.sourceName) sourceCounts.set(item.sourceName, (sourceCounts.get(item.sourceName) || 0) + 1);
+        }
+        if (sourceOK && mentionOK) {
+          tierTotal++;
+          if (tierCounts.has(item.sourceTier)) tierCounts.set(item.sourceTier, tierCounts.get(item.sourceTier) + 1);
+        }
+        if (sourceOK && tierOK && mentionOK) matches.push(item);
       }
-      return { matches, counts, total, any };
+      return { matches, counts, total, any, sourceCounts, sourceTotal, tierCounts, tierTotal };
+    }
+
+    function radarSourceChoices(items, selection) {
+      const names = [...new Set(items.map(item => item.sourceName).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+      const current = state.filters.source;
+      const choices = [[`All publishers (${selection.sourceTotal})`, ""]];
+      for (const name of names) choices.push([`${name} (${selection.sourceCounts.get(name) || 0})`, name]);
+      if (current && !names.includes(current)) choices.push([`${current} (not in this edition)`, current]);
+      return choices;
+    }
+
+    function renderRadarOptions(select, choices, current) {
+      const unchanged = select.options.length === choices.length && choices.every(([label, value], i) =>
+        select.options[i].text === label && select.options[i].value === value);
+      if (!unchanged) select.replaceChildren(...choices.map(([label, value]) => new Option(label, value)));
+      select.value = current || "";
+    }
+
+    function renderRadarSourceOptions(selection) {
+      renderRadarOptions(els.radarSourceFilter, radarSourceChoices(state.findings, selection), state.filters.source);
+      const choices = [[`All tiers (${selection.tierTotal})`, ""],
+        ...RADAR_TIERS.map(tier => [`${tier} (${selection.tierCounts.get(tier)})`, tier])];
+      renderRadarOptions(els.radarTierFilter, choices, state.filters.tier);
     }
 
     function renderMentionOptions(selection) {
@@ -1860,11 +1928,7 @@
         [`Any listed mention (${selection.any})`, "any"],
         ...MENTION_GROUPS.map(group => [`${group.label} (${selection.counts.get(group.id)})`, group.id])
       ];
-      const current = state.filters.mention || "";
-      const unchanged = select.options.length === choices.length && choices.every(([label, value], i) =>
-        select.options[i].text === label && select.options[i].value === value);
-      if (!unchanged) select.replaceChildren(...choices.map(([label, value]) => new Option(label, value)));
-      select.value = current;
+      renderRadarOptions(select, choices, state.filters.mention);
     }
 
     function mentionDetails(item) {
@@ -1890,8 +1954,8 @@
       return `<p class="mention-note"><b>Source mentions</b> · ${mentions.map(match => safeText(match.term)).join(" · ")}</p>`;
     }
 
-    function matchesFilters(item, latestRunId, ignoreMention = false) {
-      const { view, runId, priority, access, barrier, category, mention, period, repeat } = state.filters;
+    function matchesRadarBase(item, latestRunId) {
+      const { view, runId, priority, access, barrier, category, period, repeat } = state.filters;
       const parts = accessParts(item).map(part => part.toLowerCase());
       if (view === "high" && item.priority !== "High") return false;
       if (view === "latest" && (!latestRunId || item.runId !== latestRunId)) return false;
@@ -1910,8 +1974,14 @@
         const alsoBoth = ["laptop", "phone"].includes(wanted) && parts.includes("both");
         if (!parts.includes(wanted) && !alsoBoth) return false;
       }
-      if (!ignoreMention && mention && !hasMention(sourceMentions(item), mention)) return false;
       return matchesSearch(item);
+    }
+
+    function matchesFilters(item, latestRunId, ignoreMention = false) {
+      const { source, tier, mention } = state.filters;
+      return matchesRadarBase(item, latestRunId) &&
+        (!source || item.sourceName === source) && (!tier || item.sourceTier === tier) &&
+        (ignoreMention || !mention || hasMention(sourceMentions(item), mention));
     }
 
     // Compile once per query, not for every headline or Radar finding.
@@ -1971,8 +2041,8 @@
 
     const isSearching = () => Boolean(state.filters.search);
     const isFilteringRadar = () => {
-      const { view, runId, priority, access, barrier, category, mention, period, repeat, search } = state.filters;
-      return view !== "all" || Boolean(runId || priority || access || barrier || category || mention || period || repeat || search);
+      const { view, runId, priority, access, barrier, category, mention, source, tier, period, repeat, search } = state.filters;
+      return view !== "all" || Boolean(runId || priority || access || barrier || category || mention || source || tier || period || repeat || search);
     };
 
     const radarTop = () => [...state.findings].sort(byTop);
@@ -2930,6 +3000,15 @@
       </button>`;
     }
 
+    function radarPublisherAction(item) {
+      return item.sourceName ? `<div class="mention-actions"><button class="btn" type="button" data-radar-source="${safeText(item.sourceName)}">Find all from this publisher</button>${radarHealthAction(item)}</div>` : "";
+    }
+
+    function radarHealthAction(item) {
+      return item.sourceName && state.sources.some(row => row.name === item.sourceName)
+        ? `<button class="btn" type="button" data-source-health="${safeText(item.sourceName)}">Check source health</button>` : "";
+    }
+
     function showFinding(item) {
       const factors = {
         freshness: "Freshness", trust: "Source trust", commercial: "Commercial relevance",
@@ -2947,6 +3026,7 @@
         ${item.summary ? `<p>${safeText(displaySummary(item))}</p>` : ""}
         ${mentionDetails(item)}
         ${mentionActions(item)}
+        ${radarPublisherAction(item)}
         ${practicalGuidance(item) ? `<p class="use"><b>At home</b> · ${safeText(practicalGuidance(item))}</p>` : ""}
         ${item.notes ? `<p class="card-note">${safeText(friendlyNotes(item.notes, item))}</p>` : ""}
         <h3>Radar score <span>${item.score.toFixed(2)}</span></h3>
@@ -3016,12 +3096,24 @@
       historyNote.textContent = outside ? `${outside} finding${outside === 1 ? " is" : "s are"} outside the last 60 calendar days. Use More filters to focus on recent findings.` : "";
     }
 
+    function radarRecoveryActions(selection) {
+      const { source, tier, mention } = state.filters;
+      const choices = [
+        ["source", "publisher", source && selection.sourceTotal],
+        ["tier", "saved tier", tier && selection.tierTotal],
+        ["mention", "source mention", mention && selection.total]
+      ].filter(([, , count]) => count > 0);
+      return choices.map(([key, label, count]) =>
+        ` <button class="btn" type="button" data-recover-facet="${key}">Clear ${label} (${count})</button>`).join("");
+    }
+
     function renderFeed() {
       const filtering = isFilteringRadar();
       const latestRunId = getLatestFindingRunId();
       const sorter = state.sort === "newest" ? byNewest : byTop;
       const selection = selectRadarRows(state.findings, latestRunId);
       renderMentionOptions(selection);
+      renderRadarSourceOptions(selection);
       const matches = selection.matches.sort(sorter);
       const shortlistButton = byId("copyRadarShortlist");
       shortlistButton.disabled = !matches.length;
@@ -3047,7 +3139,7 @@
       }
       if (!items.length) {
         els.findingsGrid.innerHTML = filtering
-          ? `<div class="empty"><b>Nothing on the radar matches</b>Try fewer filters or a different search.${state.filters.mention ? ` <button class="btn" type="button" data-clear-mention>Clear source mention only</button>` : ""}</div>`
+          ? `<div class="empty"><b>Nothing on the radar matches</b>Try fewer filters or a different search.${radarRecoveryActions(selection) || (state.filters.mention ? ` <button class="btn" type="button" data-clear-mention>Clear source mention only</button>` : "")}</div>`
           : `<div class="empty"><b>That's everything</b>All findings are in the top stories above.</div>`;
         return;
       }
@@ -3059,7 +3151,7 @@
     }
 
     function activeRadarFacets() {
-      const { priority, access, barrier, category, mention, period, repeat, runId } = state.filters;
+      const { priority, access, barrier, category, mention, source, tier, period, repeat, runId } = state.filters;
       const mentionLabel = MENTION_GROUPS.find(group => group.id === mention)?.label;
       return [
         ["priority", priority && `Priority: ${priority}`],
@@ -3067,6 +3159,8 @@
         ["barrier", barrier && `Level: ${barrier}`],
         ["category", category && `Category: ${category}`],
         ["mention", mention && (mention === "any" ? "Any source mention" : `Mentions: ${mentionLabel || mention}`)],
+        ["source", source && `Publisher: ${source}`],
+        ["tier", tier && `Saved tier: ${tier}`],
         ["period", period && `Last ${period} days`],
         ["repeat", repeat && "Repeat coverage"],
         ["runId", runId && `Scan: ${runId}`]
@@ -3090,7 +3184,8 @@
 
     function clearRadarFacet(key) {
       const controls = { priority: els.priorityFilter, access: els.deviceFilter, barrier: els.barrierFilter,
-        category: els.categoryFilter, mention: els.mentionFilter, period: els.radarPeriod,
+        category: els.categoryFilter, mention: els.mentionFilter, source: els.radarSourceFilter,
+        tier: els.radarTierFilter, period: els.radarPeriod,
         repeat: els.repeatFilter, runId: els.runFilter };
       if (!Object.hasOwn(controls, key) || !state.filters[key]) return false;
       state.filters[key] = "";
@@ -3222,12 +3317,40 @@
       return result;
     }
 
+    function selectSourceHealth(rows, query, onlyIssues, exact = false) {
+      const terms = String(query || "").toLowerCase().trim().split(/\s+/).filter(Boolean);
+      return rows.filter(source => {
+        if (onlyIssues && sourceInfo(source).tone === "good") return false;
+        if (exact && query) return source.name === query;
+        const name = String(source.name || "").toLowerCase();
+        return terms.every(term => name.includes(term));
+      }).sort((a, b) => TONE_ORDER[sourceInfo(a).tone] - TONE_ORDER[sourceInfo(b).tone] ||
+        String(a.name).localeCompare(String(b.name)));
+    }
+
+    function setSourceHealthQuery(query = "", exact = false) {
+      state.sourceHealthQuery = query;
+      state.sourceHealthExact = exact;
+      byId("sourceHealthSearch").value = query;
+      byId("clearSourceHealthSearch").hidden = !query;
+    }
+
+    function openSourceHealth(name) {
+      if (!name || !state.sources.some(source => source.name === name)) return;
+      const dialog = byId("findingDialog");
+      if (dialog.open) dialog.close();
+      setSourceHealthQuery(name, true);
+      byId("allSources").click();
+      go("sources");
+      requestAnimationFrame(() => byId("sourcesTitle").focus({ preventScroll: true }));
+    }
+
     function sourceTime(value) {
       const label = clockLabel(value);
       return label ? `<time datetime="${safeText(value)}" title="${safeText(value)}">${safeText(label)}</time>` : "";
     }
 
-    function sourceCard(source, count) {
+    function sourceCard(source, count, radarCount = 0) {
       const info = sourceInfo(source);
       const checked = sourceTime(source.last_checked) || "Never";
       const lastSuccess = sourceTime(source.last_success);
@@ -3240,6 +3363,7 @@
           ${info.tone !== "good" ? `<p class="source-history">${lastSuccess ? `Last successful check: ${lastSuccess}` : "No successful check recorded"}${failures ? ` · ${failures} consecutive failure${failures === 1 ? "" : "s"}` : ""}</p>` : ""}
           ${count ? `<button class="text-link" type="button" data-source="${safeText(source.name)}">${count} on the wire (latest view) ${ICON_OUT}</button>`
             : `<button class="text-link" type="button" data-retained-source="${safeText(source.name)}">Search retained Wire ${ICON_OUT}</button>`}
+          ${radarCount ? `<p><button class="text-link" type="button" data-radar-source="${safeText(source.name)}">${radarCount} on Radar (all retained) ${ICON_OUT}</button></p>` : ""}
         </li>`;
     }
 
@@ -3252,17 +3376,18 @@
       }
       const { read, unchanged, attention } = sourceHealthCounts(state.sources);
       els.sourcesSummary.textContent = `Latest recorded checks: ${read} read, ${unchanged} unchanged, ${attention} need attention (${state.sources.length} configured).`;
-      // Problems come first, so a failure is never below a long list of healthy sources.
-      const ordered = [...state.sources].sort((a, b) =>
-        TONE_ORDER[sourceInfo(a).tone] - TONE_ORDER[sourceInfo(b).tone] || String(a.name).localeCompare(String(b.name)));
       const issues = byId("sourceIssues");
       issues.textContent = `Needs attention (${attention})`;
       const onlyIssues = issues.getAttribute("aria-pressed") === "true";
-      const list = onlyIssues ? ordered.filter(source => sourceInfo(source).tone !== "good") : ordered;
-      byId("sourceResults").textContent = onlyIssues ? `Showing ${list.length} of ${ordered.length} sources` : "";
+      const query = state.sourceHealthQuery;
+      const list = selectSourceHealth(state.sources, query, onlyIssues, state.sourceHealthExact);
+      const filtered = onlyIssues || Boolean(query.trim());
+      byId("sourceResults").textContent = filtered ? `Showing ${list.length} of ${state.sources.length} sources${state.sourceHealthExact ? " (exact publisher)" : ""}` : "";
       const counts = new Map();
       state.headlines.forEach(item => counts.set(item.sourceName, (counts.get(item.sourceName) || 0) + 1));
-      els.sourceGrid.innerHTML = list.map(source => sourceCard(source, counts.get(source.name))).join("") || "<li>All sources have a successful latest check.</li>";
+      const radarCounts = new Map();
+      state.findings.forEach(item => radarCounts.set(item.sourceName, (radarCounts.get(item.sourceName) || 0) + 1));
+      els.sourceGrid.innerHTML = list.map(source => sourceCard(source, counts.get(source.name), radarCounts.get(source.name))).join("") || (query.trim() ? "<li>No source matches the selected name and health filter. Try another name or clear it.</li>" : "<li>All sources have a successful latest check.</li>");
     }
 
     function renderHome() {
@@ -3318,7 +3443,7 @@
 
     function showNotice(message) {
       els.notice.hidden = !message;
-      els.noticeText.textContent = message || "";
+      if (els.noticeText.textContent !== (message || "")) els.noticeText.textContent = message || "";
     }
 
     function describeLastScan() {
@@ -3334,22 +3459,42 @@
       if (headlines) parts.push(`${headlines} new headline${headlines === 1 ? "" : "s"}`);
       if (found) parts.push(`${found} new on the radar`);
       else if (updated) parts.push(`${updated} updated on the radar`);
-      return `Updated <strong>${safeText(when)}</strong>, ${safeText(parts.join(", ") || "nothing new")}`;
+      return `Last recorded scan: <strong>${safeText(when)}</strong>, ${safeText(parts.join(", ") || "nothing new")}`;
     }
 
-    // A cloud schedule can stop without anyone noticing, so the page itself says when it's old.
-    function staleNotice() {
-      const generated = parseMoment(state.summaries[0]?.finishedAt) || parseMoment(state.meta.generatedAt);
+    function utcMinute(value) {
+      return value.toISOString().slice(0, 16).replace("T", " ") + " UTC";
+    }
+
+    function snapshotStatus() {
+      const generated = parseMoment(state.meta.generatedAt);
+      return generated ? `Snapshot generated ${utcMinute(generated)} (not the time each source was checked).` : "Snapshot generation time unknown";
+    }
+
+    // A refresh of the published file is distinct from a recorded scan. Give the
+    // scheduled slot time to run and Pages time to publish; never infer job status.
+    function staleNotice(now = Date.now()) {
+      const recorded = parseMoment(state.summaries[0]?.finishedAt);
+      const generated = parseMoment(state.meta.generatedAt);
+      const reference = recorded || generated;
+      if (reference) {
+        const hours = (now - reference.getTime()) / HOUR_MS;
+        if (hours > STALE_AFTER_HOURS) {
+          const age = hours < 48 ? `${Math.round(hours)} hours` : `${Math.round(hours / 24)} days`;
+          return `${recorded ? "Last recorded scan was" : "Snapshot was generated"} ${age} ago. The schedule normally runs every ${SCAN_EVERY_HOURS} hours; scans or publication may be delayed.`;
+        }
+      }
       if (!generated) return "";
-      const hours = (Date.now() - generated.getTime()) / 3600000;
-      if (hours <= STALE_AFTER_HOURS) return "";
-      const age = hours < 48 ? `${Math.round(hours)} hours` : `${Math.round(hours / 24)} days`;
-      return `This page was last updated ${age} ago, but scans normally run every ${SCAN_EVERY_HOURS} hours. The schedule may be delayed or paused.`;
+      const expected = nextScanAt(generated.getTime());
+      if (now < expected.getTime() + PUBLICATION_GRACE_HOURS * HOUR_MS) return "";
+      return `No newer published snapshot after the ${utcMinute(expected)} scheduled slot. GitHub scheduling or Pages publication may be delayed; job status is unknown.`;
     }
 
     function showStatus() {
       els.editionDate.textContent = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
       els.scanStatus.innerHTML = describeLastScan();
+      els.scanStatus.title = snapshotStatus();
+      byId("sourceSnapshot").textContent = snapshotStatus();
       showNotice(staleNotice());
       const repository = /^[\w.-]+\/[\w.-]+$/.test(state.meta.repository || "") ? state.meta.repository : "";
       els.runScanLink.hidden = !repository;
@@ -3357,7 +3502,7 @@
     }
 
     // The next time the schedule is due to start a scan. GitHub often starts late, so the page
-    // says "due", never that a scan is running.
+    // describes scheduled slots, never that a scan is running.
     function nextScanAt(now) {
       const due = new Date(now);
       due.setUTCMinutes(SCAN_MINUTE_UTC, 0, 0);
@@ -3372,7 +3517,7 @@
       els.clock.textContent = new Date(now).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" });
       const left = Math.max(0, Math.round((nextScanAt(now).getTime() - now) / 1000));
       const pad = value => String(value).padStart(2, "0");
-      els.nextScan.innerHTML = `Next scan due in <span class="mono">${Math.floor(left / 3600)}:${pad(Math.floor(left / 60) % 60)}:${pad(left % 60)}</span>`;
+      els.nextScan.innerHTML = `Next scheduled slot in <span class="mono">${Math.floor(left / 3600)}:${pad(Math.floor(left / 60) % 60)}:${pad(left % 60)}</span>`;
     }
 
     // Scans happen on GitHub, so an open page has to look for new data. Comparing the time the
@@ -3443,6 +3588,7 @@
       access: ["Phone", "Laptop", "Both", "Runs locally"],
       barrier: ["No-code", "Low-code", "Code"],
       mention: ["any", ...MENTION_GROUPS.map(group => group.id)],
+      tier: RADAR_TIERS,
       period: ["7", "30", "60"],
       repeat: ["repeat"],
       sort: ["top", "newest"],
@@ -3502,7 +3648,7 @@
           if (!enums[key].includes(value)) return invalid;
         } else if (key === "search") {
           if (!validShareText(value, SHARE_MAX_SEARCH)) return invalid;
-        } else if ((radar && key === "category") || (!radar && key === "source")) {
+        } else if ((radar && key === "category") || key === "source") {
           if (!validShareText(value, 160)) return invalid;
         } else if (radar && key === "runId") {
           if (!/^FF-\d{4}-\d{2}-\d{2}-\d{6}(?:-\d{1,5})?$/.test(value)) return invalid;
@@ -3590,7 +3736,7 @@
     }
 
     function assignRadarFilters(values = {}, shared = false) {
-      state.filters = { view: "all", runId: "", priority: "", access: "", barrier: "", category: "", mention: "", period: "", repeat: "", search: "" };
+      state.filters = { view: "all", runId: "", priority: "", access: "", barrier: "", category: "", mention: "", source: "", tier: "", period: "", repeat: "", search: "" };
       for (const key of Object.keys(state.filters)) {
         if (Object.hasOwn(values, key)) state.filters[key] = values[key];
       }
@@ -3606,6 +3752,8 @@
       els.deviceFilter.value = state.filters.access;
       els.barrierFilter.value = state.filters.barrier;
       els.mentionFilter.value = state.filters.mention;
+      els.radarSourceFilter.value = state.filters.source;
+      els.radarTierFilter.value = state.filters.tier;
       els.radarPeriod.value = state.filters.period;
       els.repeatFilter.value = state.filters.repeat;
       els.searchFilter.value = state.filters.search;
@@ -3739,7 +3887,7 @@
         state.sort = values.sort || "top";
         state.layout = values.layout || "cards";
         byId("moreFilters").open = Boolean(values.priority || values.access || values.barrier ||
-          values.category || values.mention || values.period || values.repeat || values.runId);
+          values.category || values.mention || values.source || values.tier || values.period || values.repeat || values.runId);
       } else {
         resetWire();
         if (values.scope !== "all" && (state.wireFull || wireController)) useLatestWire();
@@ -3776,6 +3924,17 @@
       requestAnimationFrame(() => els.feedTitle.focus({ preventScroll: true }));
     }
 
+    function openRadarPublisher(name) {
+      if (!name || !state.findings.some(item => item.sourceName === name)) return;
+      const dialog = byId("findingDialog");
+      if (dialog.open) dialog.close();
+      assignRadarFilters({ source: name });
+      byId("moreFilters").open = true;
+      renderFilteredViews();
+      go("findings");
+      requestAnimationFrame(() => els.feedTitle.focus({ preventScroll: true }));
+    }
+
     function bindEvents() {
       byId("closeFinding").addEventListener("click", () => byId("findingDialog").close());
       byId("copyRadarShortlist").addEventListener("click", copyRadarShortlist);
@@ -3800,6 +3959,14 @@
             const remaining = strip.querySelectorAll("button");
             (remaining[Math.min(previous, remaining.length - 1)] || byId("moreFilters").querySelector("summary")).focus({ preventScroll: true });
           }
+        } else if (target.dataset.recoverFacet) {
+          if (clearRadarFacet(target.dataset.recoverFacet)) {
+            els.feedTitle.focus({ preventScroll: true });
+          }
+        } else if (target.dataset.sourceHealth) {
+          openSourceHealth(target.dataset.sourceHealth);
+        } else if (target.dataset.radarSource) {
+          openRadarPublisher(target.dataset.radarSource);
         } else if (target.dataset.mentionJump) {
           openMention(target.dataset.mentionJump);
         } else if (target.hasAttribute("data-clear-mention")) {
@@ -3825,7 +3992,10 @@
           openWire({ days: 1 });
         } else if (target.dataset.go) {
           if (target.dataset.go === "radar") clearFilters();
-          if (target.dataset.go === "sources") byId("allSources").click();
+          if (target.dataset.go === "sources") {
+            setSourceHealthQuery();
+            byId("allSources").click();
+          }
           go(target.dataset.go);
         } else if (target.dataset.desk) {
           const desk = target.dataset.desk;
@@ -3840,7 +4010,7 @@
           renderFilteredViews(false);
         }
       });
-      [[els.runFilter, "runId"], [els.priorityFilter, "priority"], [els.deviceFilter, "access"], [els.barrierFilter, "barrier"], [els.categoryFilter, "category"], [els.mentionFilter, "mention"], [els.radarPeriod, "period"], [els.repeatFilter, "repeat"]].forEach(([element, key]) => {
+      [[els.runFilter, "runId"], [els.priorityFilter, "priority"], [els.deviceFilter, "access"], [els.barrierFilter, "barrier"], [els.categoryFilter, "category"], [els.mentionFilter, "mention"], [els.radarSourceFilter, "source"], [els.radarTierFilter, "tier"], [els.radarPeriod, "period"], [els.repeatFilter, "repeat"]].forEach(([element, key]) => {
         element.addEventListener("change", () => {
           state.filters[key] = element.value;
           if (key === "category" || key === "runId") delete state.sharedSelection[key];
@@ -3854,6 +4024,17 @@
         renderFilteredViews();
         // Results are on the wire and the radar. From anywhere else, a search opens the wire.
         if (state.filters.search && !["wire", "radar"].includes(state.page)) go("wire");
+      });
+      byId("sourceHealthSearch").addEventListener("input", event => {
+        state.sourceHealthQuery = event.currentTarget.value;
+        state.sourceHealthExact = false;
+        byId("clearSourceHealthSearch").hidden = !state.sourceHealthQuery;
+        renderSources();
+      });
+      byId("clearSourceHealthSearch").addEventListener("click", () => {
+        setSourceHealthQuery();
+        renderSources();
+        byId("sourceHealthSearch").focus();
       });
       const healthButtons = [byId("allSources"), byId("sourceIssues")];
       healthButtons.forEach(button => button.addEventListener("click", () => {
