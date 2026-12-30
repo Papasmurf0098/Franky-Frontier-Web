@@ -121,6 +121,14 @@
       "core_use_case": "Run an agent with local or configured hosted models and tools",
       "accessibility": "Laptop | Code | Runs locally",
       "why_foundational": "Agent runtime can run on your machine and connect to a configured local or hosted model. Connected tools/providers can require network access, accounts or paid services; inspect tool permissions, model requirements and settings. No blanket offline or hardware-fit guarantee.\nOfficial source: https://github.com/NousResearch/hermes-agent"
+    },
+    {
+      "tool_id": "pocketpal",
+      "tool_name": "PocketPal AI",
+      "category": "Local models",
+      "core_use_case": "Chat with compatible downloaded language models on your phone",
+      "accessibility": "Phone | No-code | Runs locally",
+      "why_foundational": "On-device model chat on supported iOS/Android phones after model download. Check device memory, model license and supported format; optional store upgrades, online voice/search or remote-server features may involve payment or network use. No guarantee every model fits your phone.\nOfficial source: https://github.com/a-ghorbani/pocketpal-ai"
     }
   ]
 }

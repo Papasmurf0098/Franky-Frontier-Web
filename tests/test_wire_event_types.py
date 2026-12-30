@@ -17,6 +17,7 @@ class WireEventTypes(unittest.TestCase):
         self.check(f"""
             for (const name of {json.dumps(names)}) assert.equal(wireEventType({{sourceName:name}}),"release");
             assert.equal(wireEventType({{sourceName:"Hermes Agent Stable Releases"}}),"release");
+            assert.equal(wireEventType({{sourceName:"PocketPal AI Releases"}}),"release");
             assert.equal(wireEventType({{sourceName:"Hugging Face: Trending GGUF"}}),"catalog");
             assert.equal(wireEventType({{sourceName:"OpenRouter: Free models"}}),"catalog");
             assert.equal(wireEventType({{sourceName:"Hugging Face: Daily papers"}}),"paper");
