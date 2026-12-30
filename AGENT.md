@@ -131,7 +131,7 @@ The owner's brief (November 14, 2026): sleek, not blocky. Glass where it helps, 
 - **Turquoise is the only accent.** Amber is for warnings and coral for failures. Desks are told apart by name, not color. Don't bring back per-desk colors without asking.
 - **A tape, board or tile shows a fixed time, not "3h ago".** They aren't redrawn between scans, so a relative time would go out of date.
 - **Glass has to stay readable.** New colors must pass the contrast test against the worst-case backdrop, and glass keeps its solid fallbacks. If the background gets brighter, raise `BRIGHTEST_BACKDROP` in the test first.
-- **The background image is drawn in the page.** It's an inline SVG and CSS gradients. No outside fonts, images or scripts, and the page's Content-Security-Policy would block them anyway.
+- **The background image is drawn in the page.** CSS gradients light the page. The spotlight landscape is drawn once on a canvas by `drawFrontier`. No outside fonts, images or scripts, and the page's Content-Security-Policy would block them anyway.
 - **All paths are relative.** Pages serves the site from `/<repo>/`, so a path starting with `/` misses it.
 - **Pages are sections switched by the address after `#`.** There's still one HTML file and no build step. An unknown hash, like the skip link's `#main`, leaves the current page showing.
 - **The home page may repeat itself.** A headline can be on a tape, a board and a tile at once, because the home page is for glancing. The Wire page lists each headline once.
@@ -145,7 +145,7 @@ The owner's brief (November 14, 2026): sleek, not blocky. Glass where it helps, 
 python3 -m unittest discover -s tests -t .
 ```
 
-Tests never touch the internet. To exercise the real pipeline, run a scan into a throwaway folder and read the results, because the bugs that mattered most only appeared on real sites:
+Tests never touch the internet. If Node is available, the suite also runs the dashboard JavaScript against offline fixtures. No packages are needed. To exercise the real pipeline, run a scan into a throwaway folder and read the results, because the bugs that mattered most only appeared on real sites:
 
 ```bash
 python3 -m franky run --state-dir /tmp/franky-state --out /tmp/franky-site --force
@@ -155,7 +155,9 @@ python3 -m franky run --state-dir /tmp/franky-state --out /tmp/franky-site --for
 
 ## Current state
 
-Last updated November 14, 2026 (UTC).
+**Dashboard overhaul, December 29, 2026 (UTC).** Home has an interactive chart, a desk breakdown and a five-story spotlight with manual selection. The Wire combines search with period, desk and source filters. Radar details use the saved score breakdown, and cards load in batches. Source health reflects enabled configuration entries, including unchecked feeds. The full history remains in the store. The scanner, scoring rules, schema and workflow are unchanged.
+
+The notes below describe earlier releases.
 
 **November 14, 2026: redesigned, and two blocked sources removed. Committed on a laptop, not pushed or run on GitHub yet.** The page is now four pages in one file (Home, Wire, Radar, Sources). The home page has eight tapes and boards, a rotating spotlight, desk tiles that turn, count-up numbers, an hourly chart, a clock and a countdown to the next scan. The look is obsidian and turquoise with no solid borders. Nothing changed in the scanner or in `data.json`.
 
@@ -237,3 +239,6 @@ Add a line when you make a decision a future agent might otherwise undo.
 - **2026-11-14: Pages are hash routes in the one HTML file.** Separate HTML files would need shared code copied into each, or a build step, which rule 3 rules out.
 - **2026-11-14: Rotation runs on CSS animation events.** A JavaScript timer would need its own pause, hover, focus and hidden-tab handling, and would drift from the progress line people see.
 - **2026-11-14: The source tape shows counts, not changes.** `data.json` carries at most 150 headlines per desk, so "up 3 on yesterday" could be wrong for a busy desk. A plain count can't be.
+
+- **2026-12-29** The activity chart and Wire share the same time intervals. The hourly chart requires exact publication times. Daily bins use local calendar boundaries to handle daylight saving changes. Both charts describe the published Wire, which is capped per desk.
+- **2026-12-29** Filter source health at site build time using the configured URLs. Retired feeds used to appear as permanent failures on the Sources page. Removing a source must leave its state and history intact.

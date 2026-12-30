@@ -60,7 +60,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     store.backfill_headlines(sources, iso(now_utc() - timedelta(days=WIRE_KEEP_DAYS)))
     result = run_scan(store, sources, trigger=os.environ.get("GITHUB_EVENT_NAME", "manual"), force=args.force)
     state.save(store)
-    build_site(store, SITE_SOURCE, Path(args.out), repository=os.environ.get("GITHUB_REPOSITORY", ""))
+    build_site(store, SITE_SOURCE, Path(args.out), repository=os.environ.get("GITHUB_REPOSITORY", ""), sources=sources)
     _print_result(result)
     return 0
 
@@ -71,8 +71,9 @@ def cmd_build(args: argparse.Namespace) -> int:
     state.restore(state_dir)
     store = Store(state_dir)
     store.seed_tools(load_tools(TOOLS_PATH), now_utc().date().isoformat())
-    store.backfill_headlines(load_sources(SOURCES_PATH), iso(now_utc() - timedelta(days=WIRE_KEEP_DAYS)))
-    build_site(store, SITE_SOURCE, Path(args.out), repository=os.environ.get("GITHUB_REPOSITORY", ""))
+    sources = load_sources(SOURCES_PATH)
+    store.backfill_headlines(sources, iso(now_utc() - timedelta(days=WIRE_KEEP_DAYS)))
+    build_site(store, SITE_SOURCE, Path(args.out), repository=os.environ.get("GITHUB_REPOSITORY", ""), sources=sources)
     print("Built %s" % args.out)
     return 0
 

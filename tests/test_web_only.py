@@ -137,6 +137,22 @@ class SiteBuild(Base):
         self.assertTrue({"finding_id", "date", "run_id", "headline", "summary", "at_home_use", "source_name", "source_tier", "source_url", "device_access_technical_barrier", "priority", "score", "status", "notes"} <= set(data["findings"][0]))
         self.assertTrue({"run_id", "run_date", "finished_at", "summary", "top_takeaway", "num_findings", "num_updated", "num_watchlist_items", "num_headlines", "status", "link_to_report"} <= set(data["summaries"][0]))
 
+    def test_health_tracks_enabled_sources_without_erasing_history(self):
+        out, store = self.build(sources=[
+            dict(self.source, enabled=False),
+            dict(self.source, name="New feed", url=self.site.base + "/new"),
+        ])
+        health = json.loads((out / "data.json").read_text(encoding="utf-8"))["sources"]
+        self.assertEqual([s["name"] for s in health], ["New feed"])
+        self.assertFalse(health[0]["last_checked"])
+        self.assertEqual(store.dashboard_data()["sources"][0]["url"], self.source["url"])
+
+    def test_health_preserves_failed_checks_and_uses_current_names(self):
+        self.site.routes["/feed"] = (404, "", {})
+        out, _ = self.build(sources=[dict(self.source, name="Renamed")])
+        health = json.loads((out / "data.json").read_text(encoding="utf-8"))["sources"]
+        self.assertEqual([(s["name"], s["status"]) for s in health], [("Renamed", "error")])
+
     def test_publishes_no_caching_details_or_database(self):
         out, _ = self.build()
         data = json.loads((out / "data.json").read_text(encoding="utf-8"))
