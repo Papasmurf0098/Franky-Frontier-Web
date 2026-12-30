@@ -495,15 +495,39 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
     return result
 
 
+# Explicit version markers and bare semver triplets are strong disagreement
+# evidence. A generic decimal price, elapsed time or IP address is not a version.
+PREFIXED_RELEASE_VERSION = re.compile(
+    r"(?<![a-z0-9_.])(?:v|version\s+)(\d+(?:\.\d+)+(?:[-+][a-z0-9]+(?:[.-][a-z0-9]+)*)?)(?![a-z0-9_]|\.\d)", re.I
+)
+SEMVER_TRIPLET = re.compile(
+    r"(?<![a-z0-9_.])(\d+\.\d+\.\d+(?:[-+][a-z0-9]+(?:[.-][a-z0-9]+)*)?)(?![a-z0-9_]|\.\d)", re.I
+)
+
+
+def release_versions(title: str) -> set:
+    return {match.lower() for pattern in (PREFIXED_RELEASE_VERSION, SEMVER_TRIPLET)
+            for match in pattern.findall(title)}
+
+
 def _cluster(assessed: List[Dict]) -> Tuple[List[Dict], List[Dict]]:
-    """Merge the same story from different sources. Strongest source's copy wins."""
+    """Group exact URLs, or compatible similar titles from distinct publishers.
+
+    A different URL from the same configured source is a distinct record.
+    Conflicting explicit version labels are evidence against fuzzy merging.
+    """
     ordered = sorted(assessed, key=lambda entry: entry["assessment"]["score"], reverse=True)
+    versions = {id(entry): release_versions(entry["item"]["title"]) for entry in ordered}
     kept: List[Dict] = []
     merged: List[Dict] = []
     for entry in ordered:
         for existing in kept:
             same_page = existing["item"]["url"] == entry["item"]["url"]
-            if same_page or similarity(existing["item"]["title"], entry["item"]["title"]) >= CLUSTER_THRESHOLD:
+            different_source = existing["source"]["url"] != entry["source"]["url"]
+            left, right = versions[id(existing)], versions[id(entry)]
+            versions_compatible = not left or not right or bool(left & right)
+            if same_page or (different_source and versions_compatible
+                             and similarity(existing["item"]["title"], entry["item"]["title"]) >= CLUSTER_THRESHOLD):
                 if entry["source"]["name"] != existing["source"]["name"]:
                     existing["also"].append(entry["source"]["name"])
                 merged.append(entry)
