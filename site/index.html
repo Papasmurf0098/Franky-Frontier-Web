@@ -730,6 +730,9 @@
     .memo-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 12px; font-size: 0.82rem; }
     .memo-facts dt { color: var(--text-faint); }
     .memo-facts dd { margin: 0; color: var(--text-soft); text-align: right; }
+    .memo-latest-scan { display: grid; gap: 6px; overflow-wrap: anywhere; padding-bottom: 8px; }
+    .memo-latest-scan h4, .memo-earlier-label { font: 600 .9rem/1.3 var(--sans); color: var(--text); }
+    .memo-earlier-label { padding-top: 6px; box-shadow: 0 -1px 0 var(--line-soft); }
     .text-link { display: inline-flex; align-items: center; gap: 5px; font-size: 0.86rem; font-weight: 500; color: var(--turquoise-400); text-decoration: underline; text-decoration-color: rgba(53, 226, 208, 0.35); text-underline-offset: 4px; transition: text-decoration-color 160ms var(--ease); }
     .text-link:hover { text-decoration-color: currentColor; }
     .hn-discussion-link { min-height: 32px; width: fit-content; max-width: 100%; }
@@ -4921,13 +4924,16 @@
       return count===null?unknown:`${count} ${count===1?singular:plural}`;
     }
 
-    function memoTakeaway(run) {
-      const saved=String(run.topTakeaway||"").trim();
-      if (saved!=="Nothing new since the last scan.") return saved||"No takeaway recorded.";
+    function memoRecordedOutput(run) {
       const added=scanCount(run.findingsCount), updated=scanCount(run.updatedCount);
       const radar=added===0 && updated===0 ? "No new or updated Radar findings recorded." :
         `${memoCountPhrase(run.findingsCount,"new Radar finding","new Radar findings","Radar new count not recorded")}; ${memoCountPhrase(run.updatedCount,"updated Radar finding","updated Radar findings","Radar updated count not recorded")}.`;
       return `${radar} ${memoCountPhrase(run.headlinesCount,"new Wire headline","new Wire headlines","Wire count not recorded")}; ${memoCountPhrase(run.watchCount,"new Watchlist item","new Watchlist items","Watchlist count not recorded")}.`;
+    }
+
+    function memoTakeaway(run) {
+      const saved=String(run.topTakeaway||"").trim();
+      return saved==="Nothing new since the last scan."?memoRecordedOutput(run):saved||"No takeaway recorded.";
     }
 
     function memoCoverageNote(run,attempt) {
@@ -4960,13 +4966,29 @@
         ${reportUrl?`<a class="text-link" href="${safeText(reportUrl)}" target="_blank" rel="noopener noreferrer">Open full report ${ICON_OUT}</a>`:""}`;
     }
 
+    function memoLatestContext(selectedRunId) {
+      const attempt=latestSavedAttempt(), latestId=scanRunId(attempt?.runId || state.meta.latestRunId || state.summaries[0]?.runId);
+      if (!latestId || (selectedRunId && compareRunIds(latestId,selectedRunId)<=0)) return "";
+      const summary=state.summaries.find(row=>row.runId===latestId);
+      if (!summary && !attempt) return "";
+      const output=summary||{runId:latestId,findingsCount:attempt.newRadar,updatedCount:attempt.updatedRadar,headlinesCount:attempt.newWire,watchCount:attempt.watch,status:attempt.status};
+      const coverage=memoCoverageNote(output,attempt);
+      return `<section class="memo-latest-scan"><h4>Latest saved scan</h4>
+        <p class="memo-text">${safeText(latestId)} · ${safeText(SCAN_STATUS_LABELS[attempt?.status||output.status]||"Status not recorded")}</p>
+        <p class="memo-text"><b>${safeText(memoRecordedOutput(output))}</b></p>
+        ${coverage?`<p class="memo-text">${safeText(coverage)}</p>`:""}
+        ${scanCount(attempt?.retainedWire)>0?`<p class="memo-text">${latestSavedWireMarkup(false)}</p>`:""}
+        </section>${selectedRunId?'<h4 class="memo-earlier-label">Earlier Radar / Watchlist memo</h4>':""}`;
+    }
+
     function renderMemo(latestRunId) {
       const run = state.summaries.find(item => item.runId === latestRunId);
+      const context=memoLatestContext(run?.runId||"");
       if (!run) {
-        els.memo.innerHTML = `<p class="memo-text">No scans yet. The memo appears after the first scan.</p>`;
+        els.memo.innerHTML = context || `<p class="memo-text">No saved memo available in this edition.</p>`;
         return;
       }
-      els.memo.innerHTML=memoMarkup(run,(state.scanHistory||[]).find(row=>row.runId===run.runId));
+      els.memo.innerHTML=context+memoMarkup(run,(state.scanHistory||[]).find(row=>row.runId===run.runId));
     }
 
     function matchingWatchFinding(item) {

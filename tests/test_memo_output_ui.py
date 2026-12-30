@@ -39,3 +39,25 @@ class MemoOutputUI(unittest.TestCase):
           assert.doesNotMatch(memoMarkup({...run,link:"reports/../../other"},attempt),/href=/);
           assert.doesNotMatch(memoMarkup({...run,link:"reports/FF-2026-12-29-064508.md"},attempt),/href=/);
         """)
+
+    def test_newest_saved_scan_does_not_hide_earlier_useful_memo(self):
+        self.check(r"""
+          const latest="FF-2026-12-30-064508",older="FF-2026-12-29-234850";
+          state.meta.latestRunId=latest;
+          state.summaries=[
+            {runId:latest,findingsCount:0,updatedCount:0,headlinesCount:7,watchCount:0,status:"completed",topTakeaway:"Nothing new since the last scan."},
+            {runId:older,findingsCount:3,updatedCount:0,headlinesCount:33,watchCount:1,status:"completed",topTakeaway:"A useful earlier lead"}];
+          state.scanHistory=[{runId:latest,status:"completed",newWire:7,newRadar:0,updatedRadar:0,watch:0,retainedWire:7,coverage:{read:16,paused:1,not_due:47}}];
+          const context=memoLatestContext(older);
+          assert.match(context,/Latest saved scan/);
+          assert.match(context,/7 new Wire headlines/);
+          assert.match(context,/1 failure cooldown/);
+          assert.match(context,/Earlier Radar \/ Watchlist memo/);
+          assert.match(context,/data-history-wire/);
+          assert.equal(memoLatestContext(latest),"");
+          state.summaries=[state.summaries[1]];
+          assert.match(memoLatestContext(older),/7 new Wire headlines/);
+          assert.doesNotMatch(memoLatestContext(""),/Earlier Radar/);
+          state.scanHistory=null;state.meta.latestRunId="";
+          assert.equal(memoLatestContext(older),"");
+        """)
