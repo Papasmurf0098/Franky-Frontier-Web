@@ -212,6 +212,30 @@ def _wire_promotion(store: Store, source: Dict, url: str, seen: Optional[Dict]) 
                 and not store.has_radar_record(url))
 
 
+def _stale_date_recovery(
+    store: Store, source: Dict, url: str, seen: Optional[Dict], mark: str,
+    published: str, today: Optional[date],
+) -> bool:
+    """Reconsider a discarded URL only on its owner's explicit corrected date.
+
+    The content fingerprint intentionally excludes dates and attention counts.
+    A fresh, known source event can correct the original stale decision; an
+    unknown/modification-only/far-future date or other publisher cannot.
+    """
+    if (not seen or seen["outcome"] != "stale" or seen["source_url"] != source["url"]
+            or seen["fingerprint"] != mark or today is None or not published):
+        return False
+    try:
+        dated = date.fromisoformat(published)
+    except (TypeError, ValueError):
+        return False
+    if not today - timedelta(days=scoring.MAX_FRESHNESS_DAYS) <= dated <= today + timedelta(days=1):
+        return False
+    # Do not revise an existing visible record just because a subsequent
+    # observation marked its seen ledger stale.
+    return not store.has_visible_record(url)
+
+
 def _collect_api(source: Dict, text: str, store: Store, today: Optional[date] = None) -> Dict:
     try:
         data = json.loads(text)
@@ -257,7 +281,8 @@ def _collect_api(source: Dict, text: str, store: Store, today: Optional[date] = 
         mark = fingerprint(entry["title"], entry["summary"])
         seen = store.seen_item(url)
         promote_wire = _wire_promotion(store, source, url, seen)
-        if seen and not promote_wire and (seen["fingerprint"] == mark or seen["source_url"] != source["url"]):
+        recover_stale = _stale_date_recovery(store, source, url, seen, mark, entry["published"], today)
+        if seen and not promote_wire and not recover_stale and (seen["fingerprint"] == mark or seen["source_url"] != source["url"]):
             # Another source already owns the Radar decision; a repost cannot replace it.
             continue
         items.append(
@@ -269,7 +294,7 @@ def _collect_api(source: Dict, text: str, store: Store, today: Optional[date] = 
                 "published": entry["published"],
                 "published_at": entry.get("published_at", ""),
                 "published_source": "api" if entry["published"] else "unknown",
-                "status": "updated" if seen and not promote_wire else "new",
+                "status": "updated" if seen and not promote_wire and not recover_stale else "new",
                 "fingerprint": mark,
                 "promote_wire": promote_wire,
                 "signal": entry["signal"],
@@ -280,7 +305,8 @@ def _collect_api(source: Dict, text: str, store: Store, today: Optional[date] = 
             "invalid_links": invalid_links, "old_dated_api": old_dated}
 
 
-def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: Store, fetcher: Fetcher) -> Dict:
+def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: Store, fetcher: Fetcher,
+                  today: Optional[date] = None) -> Dict:
     # A generous read first, because excluded titles shouldn't use up the item limit.
     entries = _without_excluded_titles(parse_feed(text, final_url, max_items=FEED_READ_LIMIT), source)
     readable = len(entries)
@@ -291,6 +317,9 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
     unique_urls = set()
     invalid_links = 0
     skipped_off_domain = 0
+    eligible = 0
+    old_dated = 0
+    cutoff = (today - timedelta(days=scoring.MAX_FRESHNESS_DAYS)).isoformat() if today is not None else ""
     limit = int(source.get("max_items", 8))
     for entry in _on_topic(entries, source):
         try:
@@ -304,8 +333,18 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
         if not host_in_domain(_host(url), domain):
             skipped_off_domain += 1
             continue
-        candidates.append((entry, url))
-        if len(candidates) >= limit:
+        # An explicit old publication date cannot be replaced by an article
+        # fetch; record it as stale without using a fresh/unknown candidate slot.
+        # Modification-only and undated entries may still yield a real date on
+        # a permitted article page, so they remain eligible here.
+        published = entry.get("published") or ""
+        known_old = bool(cutoff and published and published < cutoff)
+        candidates.append((entry, url, known_old))
+        if known_old:
+            old_dated += 1
+            continue
+        eligible += 1
+        if eligible >= limit:
             break
     # Wire-only sources supply headlines, so their article pages are never read.
     read_articles = source.get("read_articles", not source.get("wire_only"))
@@ -314,11 +353,12 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
     failures_in_a_row = 0
     deferred = 0
     first_error = ""
-    for entry, url in candidates:
+    for entry, url, known_old in candidates:
         mark = fingerprint(entry["title"], entry["summary"])
         seen = store.seen_item(url)
         promote_wire = _wire_promotion(store, source, url, seen)
-        if seen and not promote_wire and (seen["fingerprint"] == mark or seen["source_url"] != source["url"]):
+        recover_stale = _stale_date_recovery(store, source, url, seen, mark, entry["published"], today)
+        if seen and not promote_wire and not recover_stale and (seen["fingerprint"] == mark or seen["source_url"] != source["url"]):
             continue
         item = {
             # A prefix gives bare titles meaning: a release feed's "v0.9" becomes "Ollama v0.9".
@@ -329,12 +369,12 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
             "published": entry["published"],
             "published_at": entry.get("published_at", ""),
             "published_source": "feed:entry" if entry["published"] else "unknown",
-            "status": "updated" if seen and not promote_wire else "new",
+            "status": "updated" if seen and not promote_wire and not recover_stale else "new",
             "fingerprint": mark,
             "promote_wire": promote_wire,
         }
         # Some feeds carry only a title. Read the article only when the feed isn't enough.
-        if len(entry["summary"]) < SHORT_SUMMARY_CHARS and read_articles:
+        if not known_old and len(entry["summary"]) < SHORT_SUMMARY_CHARS and read_articles:
             if failures_in_a_row >= ARTICLE_FAILURE_LIMIT:
                 if not entry["summary"]:
                     deferred += 1
@@ -359,6 +399,7 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
                         continue
         items.append(item)
     return {
+        "old_dated_feed": old_dated,
         "items": items,
         # A feed whose entries are all off topic was still read fine, so that isn't "empty".
         "seen": len(candidates) or readable,
@@ -471,7 +512,8 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
             # No results is a normal answer here, unlike a feed or page with nothing readable.
             collected = _collect_api(source, fetched.text, store, today=today or now.astimezone().date())
         elif source["kind"] == "feed" or looks_like_feed(fetched.text):
-            collected = _collect_feed(source, fetched.text, fetched.final_url, domain, store, fetcher)
+            collected = _collect_feed(source, fetched.text, fetched.final_url, domain, store, fetcher,
+                                      today=today or now.astimezone().date())
             if not collected["seen"]:
                 result.update(status="empty", detail="The feed had no readable entries. The feed format may have changed.")
                 return result
@@ -495,6 +537,8 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
             notes.append("%d article pages failed (%s)" % (collected["article_errors"], collected["first_error"]))
         if collected.get("old_dated_api"):
             notes.append("%d old-dated API candidates did not use eligible slots" % collected["old_dated_api"])
+        if collected.get("old_dated_feed"):
+            notes.append("%d explicitly old feed candidates did not use eligible slots or article requests" % collected["old_dated_feed"])
         if collected.get("invalid_links"):
             notes.append("%d invalid web links ignored" % collected["invalid_links"])
         if collected["off_domain"]:
