@@ -495,6 +495,9 @@
     .wire-views a { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 15px; border-radius: 9px; color: var(--text-soft); font-size: .9rem; font-weight: 500; }
     .wire-views a:hover { background: var(--line); }
     .wire-views a[aria-current] { background: #123638; color: var(--turquoise-400); }
+    .wire-scope { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-block: 0 14px; }
+    .wire-scope .btn { min-height: 44px; max-width: 100%; white-space: normal; }
+    .wire-scope .section-note { margin: 0; flex: 1 1 230px; }
     .wire-options.field { grid-template-columns: minmax(140px, 190px) minmax(130px, 180px) minmax(145px, 300px) auto auto; justify-content: start; align-items: center; gap: 10px; }
     .wire-options.field select { min-width: 0; font-size: .9rem; border-radius: 10px; }
     .wire-options .btn { min-height: 42px; border-radius: 10px; }
@@ -980,7 +983,7 @@
             </button>
           </div>
           <div class="ticker-viewport"><div class="ticker-track"></div></div>
-          <a class="view-wire" href="#wire">View full wire<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
+          <a class="view-wire" href="#wire">Browse wire<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a>
         </section>
       </section>
 
@@ -1021,7 +1024,7 @@
         <div class="section-head">
           <h2 id="tilesTitle">The desks</h2>
           <div class="section-tools">
-            <a class="text-link" href="#wire">Open the full wire</a>
+            <a class="text-link" href="#wire">Browse the wire</a>
             <button class="icon-btn motion-toggle" id="tilesToggle" type="button" aria-label="Pause desk headlines" title="Pause desk headlines">
               <svg class="icon-pause" width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3" y="2" width="3.5" height="12" rx="1"/><rect x="9.5" y="2" width="3.5" height="12" rx="1"/></svg>
               <svg class="icon-play" width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.6c0-.8.9-1.3 1.6-.8l8 5.4c.6.4.6 1.2 0 1.6l-8 5.4c-.7.5-1.6 0-1.6-.8z"/></svg>
@@ -1099,6 +1102,10 @@
               <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 4h1m-1 6h1m-1 6h1M8 4h9m-9 6h9m-9 6h9"/></svg>Timeline
             </a>
           </nav>
+        </div>
+        <div class="wire-scope">
+          <button class="btn" id="wireScope" type="button" disabled aria-describedby="wireScopeNote">Load all retained headlines</button>
+          <p class="section-note" id="wireScopeNote" role="status">Latest view: up to 150 per desk. Load the retained 30-day Wire to search further back.</p>
         </div>
         <div class="wire-options field">
           <select id="wirePeriod" aria-label="Headline period">
@@ -1343,6 +1350,8 @@
     const state = {
       page: "home",
       headlines: [],
+      wireAll: null,
+      wireFull: false,
       findings: [],
       summaries: [],
       watchlist: [],
@@ -1641,9 +1650,45 @@
         sources: payload.sources,
         meta: {
           generatedAt: pick(payload, "generated_at"),
-          repository: pick(payload, "repository")
+          repository: pick(payload, "repository"),
+          latestRunId: pick(payload, "latest_run_id")
         }
       };
+    }
+
+    const WIRE_SUPPLEMENT_VERSION = 1;
+
+    function mergeWireSupplement(payload, base, meta) {
+      if (!payload || payload.schema_version !== WIRE_SUPPLEMENT_VERSION ||
+          payload.generated_at !== meta.generatedAt ||
+          payload.latest_run_id !== meta.latestRunId ||
+          payload.repository !== meta.repository ||
+          payload.base_count !== base.length ||
+          !Array.isArray(payload.headlines) ||
+          payload.total_count !== base.length + payload.headlines.length) {
+        throw new Error("Full Wire snapshot is incomplete or from a different scan");
+      }
+      const seen = new Set(base.map(row => row.url));
+      for (const row of payload.headlines) {
+        if (!row || typeof row !== "object" || Array.isArray(row) ||
+            typeof row.url !== "string" || !safeUrl(row.url) || seen.has(row.url) ||
+            typeof row.headline !== "string" || !row.headline ||
+            ["date", "published_at", "captured_at", "desk", "summary", "source_name", "company", "signal"]
+              .some(key => row[key] != null && typeof row[key] !== "string")) {
+          throw new Error("Invalid or duplicate headline in full Wire snapshot");
+        }
+        seen.add(row.url);
+      }
+      const older = normalizeHeadlines(payload.headlines);
+      return base.concat(older).sort((a, b) => b.when - a.when ||
+        (parseMoment(b.capturedAt)?.getTime() || 0) - (parseMoment(a.capturedAt)?.getTime() || 0) ||
+        (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
+    }
+
+    async function loadWireSupplement(base, meta, signal) {
+      const response = await fetch(`wire-more.json?t=${Date.now()}`, { cache: "no-store", signal });
+      if (!response.ok) throw new Error(`Full Wire returned ${response.status}`);
+      return mergeWireSupplement(await response.json(), base, meta);
     }
 
     /* ---------- Sorting and filtering ---------- */
@@ -2241,8 +2286,8 @@
       const peak = Math.max(1, ...counts);
       const omitted = items.length - total;
       const note = days === 1
-        ? `${total} headlines by publication time${omitted ? ` · ${omitted} without a precise time excluded` : ""}`
-        : `${total} headlines on the wire · By local day, using first seen when undated`;
+        ? `${total} latest-view headlines by publication time${omitted ? ` · ${omitted} without a precise time excluded` : ""}`
+        : `${total} headlines in latest Wire · By local day, using first seen when undated`;
       els.activityNote.textContent = note;
       els.activity.replaceChildren(...ranges.map((range, index) => {
         const value = counts[index];
@@ -2432,12 +2477,75 @@
     }
 
 
+    let wireController = null;
+    const wireHeadlines = () => state.wireFull && state.wireAll ? state.wireAll : state.headlines;
+    const latestWireNote = "Latest view: up to 150 per desk. Load the retained 30-day Wire to search further back.";
+
+    function showWireScope(message = "") {
+      byId("wireScope").disabled = !state.meta.generatedAt;
+      byId("wireScope").textContent = wireController ? "Cancel loading" :
+        state.wireFull ? "Use latest headlines" : "Load all retained headlines";
+      byId("wireScopeNote").textContent = message || (state.wireFull ?
+        `All ${wireHeadlines().length.toLocaleString()} retained headlines (up to 30 days). Home counts still use the latest view.` :
+        latestWireNote);
+    }
+
+    function useLatestWire(message = "") {
+      if (wireController) wireController.abort();
+      wireController = null;
+      state.wireFull = false;
+      showWireScope(message);
+      resetWireCount();
+      renderWireOptions();
+      renderDesks();
+    }
+
+    async function expandWire() {
+      if (!state.meta.generatedAt || wireController || state.wireFull) return;
+      if (state.wireAll !== null) {
+        state.wireFull = true;
+        showWireScope();
+        renderWireOptions();
+        resetWireCount();
+        renderDesks();
+        return;
+      }
+      const controller = new AbortController();
+      wireController = controller;
+      const base = state.headlines;
+      const meta = state.meta;
+      const timeout = setTimeout(() => controller.abort(), 25000);
+      showWireScope("Loading older retained headlines. Latest results remain available.");
+      try {
+        const all = await loadWireSupplement(base, meta, controller.signal);
+        // A cancellation or a new scan may have superseded this response.
+        if (wireController !== controller || state.meta !== meta) return;
+        if (controller.signal.aborted) throw new Error("Timed out");
+        state.wireAll = all;
+        state.wireFull = true;
+        wireController = null;
+        showWireScope();
+        renderWireOptions();
+        resetWireCount();
+        renderDesks();
+      } catch {
+        if (wireController !== controller) return;
+        wireController = null;
+        showWireScope("Couldn't load the matching full Wire. Latest headlines are still available; try again.");
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
     function renderWireOptions() {
       const select = byId("wireSource");
-      const names = [...new Set(state.headlines.map(item => item.sourceName).filter(Boolean))];
+      const names = [...new Set(wireHeadlines().map(item => item.sourceName).filter(Boolean))];
       const current = select.value;
       select.replaceChildren(new Option("All sources", ""), ...names.sort((a, b) => a.localeCompare(b)).map(name => new Option(name, name)));
-      if (names.includes(current)) select.value = current;
+      if (current) {
+        if (!names.includes(current)) select.add(new Option(`${current} (not in this view)`, current));
+        select.value = current;
+      }
       const desks = byId("wireDesk");
       if (desks.options.length === 1) DESK_IDS.forEach(id => desks.add(new Option(id, id)));
     }
@@ -2454,6 +2562,8 @@
 
     function openWire({ days, desk, source, range, anchor } = {}) {
       resetWire();
+      // Home charts and source counts describe the fast latest view, not the full archive.
+      if (days || desk || source || range || state.page === "home") useLatestWire();
       els.searchFilter.value = state.filters.search = "";
       if (range) {
         const option = new Option(range.label, "slot");
@@ -2490,13 +2600,13 @@
       const deskId = byId("wireDesk").value;
       const onlyScored = byId("wireScored").getAttribute("aria-pressed") === "true";
       const filtered = Boolean(searching || range || source || deskId || onlyScored);
-      const matches = state.headlines.filter(item =>
+      const matches = wireHeadlines().filter(item =>
         (!source || item.sourceName === source) && (!deskId || item.desk === deskId)
         && (!range || inRange(item, range)) && matchesSearch(item));
       const scored = matches.filter(item => state.findingsByUrl.has(item.url));
       byId("wireScoredCount").textContent = scored.length;
       const pool = onlyScored ? scored : matches;
-      const total = state.headlines.length;
+      const total = wireHeadlines().length;
       const sources = new Set(pool.map(item => item.sourceName)).size;
       const desks = DESKS.filter(desk => !filtered || pool.some(item => item.desk === desk.id));
       renderDeskLinks(desks, pool);
@@ -2524,7 +2634,7 @@
         return;
       }
       if (!pool.length) {
-        els.deskGrid.innerHTML = `<div class="empty"><b>No matching headlines</b>Try a wider date range, a different source or a shorter search.</div>`;
+        els.deskGrid.innerHTML = `<div class="empty"><b>No matching headlines</b>Try a wider date range, a different source or a shorter search.${state.wireFull ? "" : " Or load all retained headlines above."}</div>`;
         return;
       }
       if (state.timeline) return renderTimeline(pool);
@@ -2865,7 +2975,7 @@
           <p class="source-state">${safeText(info.label)}, checked ${checked}</p>
           ${source.detail ? `<p class="source-state">${safeText(source.detail)}</p>` : ""}
           ${info.tone !== "good" ? `<p class="source-history">${lastSuccess ? `Last successful check: ${lastSuccess}` : "No successful check recorded"}${failures ? ` · ${failures} consecutive failure${failures === 1 ? "" : "s"}` : ""}</p>` : ""}
-          ${count ? `<button class="text-link" type="button" data-source="${safeText(source.name)}">${count} on the wire ${ICON_OUT}</button>` : ""}
+          ${count ? `<button class="text-link" type="button" data-source="${safeText(source.name)}">${count} on the wire (latest view) ${ICON_OUT}</button>` : ""}
         </li>`;
     }
 
@@ -2921,6 +3031,11 @@
 
     function applyData(data) {
       state.asOf = Date.now();
+      const reloadFull = state.wireFull || Boolean(wireController);
+      if (wireController) wireController.abort();
+      wireController = null;
+      state.wireAll = null;
+      state.wireFull = false;
       state.headlines = data.headlines;
       renderWireOptions();
       state.findings = data.findings;
@@ -2931,7 +3046,9 @@
       state.tools = data.tools;
       state.sources = data.sources;
       state.meta = data.meta;
+      showWireScope();
       renderAll();
+      if (reloadFull) void expandWire();
     }
 
     /* ---------- Updates ---------- */
@@ -3196,6 +3313,10 @@
       document.querySelector(".wire-options").addEventListener("change", () => {
         resetWireCount();
         renderDesks();
+      });
+      byId("wireScope").addEventListener("click", () => {
+        if (wireController || state.wireFull) useLatestWire();
+        else void expandWire();
       });
       byId("resetWire").addEventListener("click", () => {
         openWire({ anchor: state.timeline ? "timeline" : "wire" });

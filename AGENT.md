@@ -59,7 +59,7 @@ GitHub Actions, every 3 hours (.github/workflows/scan.yml)
   │                   headlines table (the wire: everything fresh, scored or not)
   │     store.py ─► SQLite, which only exists during the run
   │     state.py ─► saves it back to franky.sql as text
-  │     site.py ─► dist/ (site/index.html, data.json, reports/)
+  │     site.py ─► dist/ (site/index.html, data.json, wire-more.json, reports/)
   │
   ├─ ci/state.sh save ─► pushes scan-state
   │
@@ -233,7 +233,7 @@ The notes below are from the first release and still hold, except that there are
 - The wire isn't scored or checked. It carries whatever the publisher's feed says, including opinion, gossip and corporate news.
 - Wire summaries come from the feed and are cut to 220 characters. Release feeds give raw release notes.
 - One source can crowd a desk for a day. Hugging Face papers all carry the same timestamp, so they arrive as a block.
-- Headlines older than 30 days leave the wire, and `data.json` carries at most 150 per desk.
+- Headlines older than 30 days leave the wire. `data.json` carries at most 150 per desk; **Load all retained headlines** requests the omitted rows from `wire-more.json` only when needed. Home, tapes, charts and source counts intentionally stay on the capped latest view.
 - `scan-state` grows with every scan that changes something. It's small text, but it never shrinks. The wire made it grow faster: the first scan's `franky.sql` was about 400 KB, and each scan now adds its new headlines to the branch's history.
 
 ## Decision log
@@ -274,3 +274,5 @@ Add a line when you make a decision a future agent might otherwise undo.
 - **2026-12-29** The activity chart and Wire share the same time intervals. The hourly chart requires exact publication times. Daily bins use local calendar boundaries to handle daylight saving changes. Both charts describe the published Wire, which is capped per desk.
 - **2026-12-29** Filter source health at site build time using the configured URLs. Retired feeds used to appear as permanent failures on the Sources page. Removing a source must leave its state and history intact.
 - **2026-12-30** The Wire links to a score only when the headline URL matches a finding's source URL exactly. Similar titles or coverage by another publisher do not transfer a score. Unmatched stories remain available by default.
+
+- **2026-12-30:** The Wire's optional `wire-more.json` (schema version 1) contains only rows omitted from `data.json`, from the same store snapshot. Generation time, latest run ID, repository, row counts and URL uniqueness guard against mixing editions or accepting incomplete results. The first data request and schema v2 remain unchanged. A visitor can cancel, retry or switch back; filtering is identical in Desks/Timeline and no information is saved to the device. A new edition invalidates the old supplement; refresh the full view only if the visitor had opted into it. Keep Home chart drill-downs in the latest scope to preserve their counts.

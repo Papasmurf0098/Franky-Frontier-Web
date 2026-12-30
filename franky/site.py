@@ -9,11 +9,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from .store import Store
+from .store import Store, split_wire
 from .timeutil import iso, now_utc
 
 # Everything here is public, and Pages sites have a size limit, so old memos aren't kept forever.
 MAX_REPORTS = 60
+WIRE_SUPPLEMENT_VERSION = 1
 REPOSITORY = re.compile(r"^[\w.-]+/[\w.-]+$")
 
 
@@ -40,7 +41,9 @@ def build_site(
         shutil.copyfile(str(report), str(reports_out / report.name))
         published.add("reports/%s" % report.name)
 
-    data = store.dashboard_data()
+    # One store snapshot drives both files; no second read of the headlines.
+    data = store.dashboard_data(include_all_headlines=True)
+    data["headlines"], older = split_wire(data["headlines"])
     if sources is not None:
         # History retains retired feeds. Only report health for the current scan configuration.
         states = {row["url"]: row for row in data["sources"]}
@@ -58,4 +61,15 @@ def build_site(
     data["generated_at"] = iso(now or now_utc())
     data["repository"] = repository if REPOSITORY.match(repository or "") else ""
     (out_dir / "data.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    # Only the rows omitted from data.json are transferred on demand.
+    supplement = {
+        "schema_version": WIRE_SUPPLEMENT_VERSION,
+        "generated_at": data["generated_at"],
+        "latest_run_id": data["latest_run_id"],
+        "repository": data["repository"],
+        "base_count": len(data["headlines"]),
+        "total_count": len(data["headlines"]) + len(older),
+        "headlines": older,
+    }
+    (out_dir / "wire-more.json").write_text(json.dumps(supplement, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     return out_dir

@@ -6,7 +6,7 @@ import json
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Dict, Iterator, List, Optional
+from typing import Dict, Iterator, List, Optional, Tuple
 
 from . import DATA_SCHEMA_VERSION
 
@@ -127,6 +127,16 @@ CREATE INDEX IF NOT EXISTS idx_findings_run ON findings(run_id);
 # data.json carries at most this many headlines per desk, newest first, so one busy desk
 # can't crowd out the others and the page stays quick to load.
 HEADLINES_PER_DESK = 150
+
+
+def split_wire(wire: List[Dict]) -> Tuple[List[Dict], List[Dict]]:
+    """Split a newest-first snapshot without changing row order or identity."""
+    per_desk: Dict[str, int] = {}
+    latest, older = [], []
+    for row in wire:
+        per_desk[row["desk"]] = per_desk.get(row["desk"], 0) + 1
+        (latest if per_desk[row["desk"]] <= HEADLINES_PER_DESK else older).append(row)
+    return latest, older
 
 
 class Store:
@@ -258,7 +268,7 @@ class Store:
                 added += cursor.rowcount
         return added
 
-    def dashboard_data(self) -> Dict:
+    def dashboard_data(self, *, include_all_headlines: bool = False) -> Dict:
         """The body of data.json. site/index.html depends on these exact keys. See AGENT.md."""
         with self.reader() as conn:
             findings = [dict(r) for r in conn.execute("SELECT * FROM findings ORDER BY date DESC, score DESC")]
@@ -289,12 +299,7 @@ class Store:
                 )
             ]
 
-        per_desk: Dict[str, int] = {}
-        headlines = []
-        for row in wire:
-            per_desk[row["desk"]] = per_desk.get(row["desk"], 0) + 1
-            if per_desk[row["desk"]] <= HEADLINES_PER_DESK:
-                headlines.append(row)
+        headlines = wire if include_all_headlines else split_wire(wire)[0]
 
         for row in findings:
             row["score_breakdown"] = json.loads(row["score_breakdown"] or "{}")
