@@ -240,6 +240,24 @@ class Workflow(unittest.TestCase):
         self.assertIn("timeout-minutes:", WORKFLOW)
         self.assertNotIn("pull_request", WORKFLOW)
 
+    def test_pull_request_checks_are_isolated_from_publish_and_history(self):
+        path = REPO / ".github" / "workflows" / "validate.yml"
+        self.assertTrue(path.is_file(), "PRs need validation before review")
+        text = path.read_text(encoding="utf-8")
+        self.assertRegex(text, r"(?m)^  pull_request:$")
+        self.assertIn('branches: [main]', text)
+        self.assertRegex(text, r"(?m)^permissions:\n  contents: read$")
+        self.assertIn("persist-credentials: false", text)
+        self.assertIn("timeout-minutes:", text)
+        self.assertRegex(text, r"(?m)^        run: python3 -m franky doctor$")
+        self.assertRegex(text, r"(?m)^        run: python3 -m unittest discover -s tests -t \.$")
+        self.assertIn("node --version", text)
+        for action in re.findall(r"uses: (\S+)", text):
+            self.assertRegex(action, r"@[0-9a-f]{40}$")
+        for banned in ("pull_request_target:", "contents: write", "pages: write", "ci/state.sh",
+                       "ci/publish.sh", "franky run", "secrets.", "git push"):
+            self.assertNotIn(banned, text)
+
     def test_user_input_reaches_the_shell_through_an_env_var(self):
         # ${{ }} inside a run: block pastes text into the script, which is an injection risk.
         for block in re.findall(r"run: \|\n((?:\s{12}.*\n)+)", WORKFLOW):
