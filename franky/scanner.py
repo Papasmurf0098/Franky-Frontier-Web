@@ -764,10 +764,7 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
             for result in results:
                 result.update(status="offline", detail="Couldn't reach it. The scan itself looks offline, so the next one will try again.")
 
-        ledger = []
-        if any(result["items"] and not result["source"].get("wire_only") for result in results):
-            with store.reader() as conn:
-                ledger = conn.execute("SELECT source_url, headline FROM findings").fetchall()
+        ledger = None  # Load history only when a fresh Radar candidate needs scoring.
 
         assessed: List[Dict] = []
         stale: List[Dict] = []
@@ -779,18 +776,21 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
             only_wire = source.get("wire_only")
             for item in result["items"]:
                 _tidy_item(item, local_day)
+                # Every candidate shares the exact age gate. Nothing stale or
+                # Wire-only needs relevance calculations or history comparisons.
+                _, too_old = freshness_evidence(item, local_day)
+                if too_old:
+                    stale.append({"item": item, "source": source, "assessment": {"stale": True}, "also": []})
+                    continue
                 if only_wire:
-                    # Wire-only headlines need the same age gate, not a useless
-                    # relevance score or comparisons against all prior findings.
-                    _, too_old = freshness_evidence(item, local_day)
-                    assessment = {"stale": too_old}
+                    assessment = {"stale": False}
                 else:
+                    if ledger is None:
+                        with store.reader() as conn:
+                            ledger = conn.execute("SELECT source_url, headline FROM findings").fetchall()
                     prior = [row["headline"] for row in ledger if row["source_url"] != item["url"]]
                     assessment = assess(item, source, prior, local_day)
                 entry = {"item": item, "source": source, "assessment": assessment, "also": []}
-                if assessment["stale"]:
-                    stale.append(entry)
-                    continue
                 # Everything fresh is news, including what the radar sets aside below.
                 wire.append(entry)
                 if only_wire:
