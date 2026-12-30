@@ -512,7 +512,7 @@
     .wire-refine-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,170px),1fr)); gap: 8px; align-items: center; margin-block: 4px; }
     .wire-refine-grid > * { min-width: 0; max-width: 100%; }
     #wireRefinementChips { margin-block: 4px 10px; }
-    #wireRefinementChips .facet-chip { min-height: 44px; }
+    #wireRefinementChips .facet-chip, #watchActiveChips .facet-chip { min-height: 44px; }
     .wire-options .btn { min-height: 42px; border-radius: 10px; }
     .wire-options .btn[aria-pressed="true"] { box-shadow: inset 0 0 0 1px #257871; color: var(--turquoise-400); background: #113033; }
     #resetWire { background: transparent; box-shadow: none; padding: 0 6px; color: var(--turquoise-400); }
@@ -1569,12 +1569,13 @@
                   </div>
                   <div class="field">
                     <label for="watchSort">Order</label>
-                    <select id="watchSort"><option value="">Watch type first</option><option value="newest">Newest added</option><option value="oldest-review">Oldest recorded review first</option></select>
-                    <p class="filter-hint">Newest added uses saved dates, then known first-added scan order within a day.</p>
+                    <select id="watchSort"><option value="">Watch type first</option><option value="newest">Newest added</option><option value="oldest-review">Oldest recorded review first</option><option value="priority-review">Saved priority, oldest review first</option></select>
+                    <p class="filter-hint">Newest added uses saved dates, then known first-added scan order within a day. Priority order uses High, Medium, Low, then unrecorded; missing review dates follow known dates within each priority.</p>
                   </div>
                   <button class="btn" id="clearWatchFilters" type="button" hidden>Clear watch filters</button>
                 </div>
               </details>
+              <div class="active-facets" id="watchActiveChips" role="group" aria-label="Active Watchlist refinements" hidden></div>
               <div class="watch-archive">
                 <button class="btn" id="watchArchive" type="button" disabled aria-describedby="watchArchiveNote">Check retained Wire context</button>
                 <p class="section-note" id="watchArchiveNote" role="status"></p>
@@ -1593,6 +1594,7 @@
                 <button class="btn" id="clearWatchRun" type="button">Clear watch scan</button>
               </div>
               <p class="section-note" id="watchStatus" role="status"></p>
+              <div class="source-lookup" id="watchRecovery" hidden></div>
               <ul class="rail-list" id="watchGrid"></ul>
               <button class="btn show-more" id="watchMore" type="button" hidden></button>
             </section>
@@ -5485,6 +5487,8 @@
       } catch { return ""; }
     }
 
+    const WATCH_SORT_LABELS=Object.freeze({"":"Watch type first",newest:"Newest added","oldest-review":"Oldest recorded review first","priority-review":"Saved priority, oldest scanner review first"});
+    const WATCH_RECOVERY_FIELDS=Object.freeze([["query","search"],["category","watch type"],["priority","saved priority"],["radar","Radar context"],["wire","Wire context"],["review","scanner review age"],["runId","first-added scan"],["sinceRun","first-added cutoff"]]);
     const WATCH_REVIEW_GROUPS = [["recent","0–7 days"],["month","8–30 days"],["older","Over 30 days"],["unknown","Date unavailable"]];
 
     function watchReviewAge(item, asOf = state.asOf) {
@@ -5572,10 +5576,50 @@
           return compareRunIds(scanRunId(b.runId),scanRunId(a.runId));
         });
       } else matches.sort((a, b) =>
-        (sort === "oldest-review" ? (ages.get(b) ?? -1) - (ages.get(a) ?? -1) : 0) ||
+        (sort === "priority-review" ? (PRIORITY_RANK[watchPriorityGroup(a)]??3)-(PRIORITY_RANK[watchPriorityGroup(b)]??3) : 0) ||
+        (["oldest-review","priority-review"].includes(sort) ? (ages.get(b) ?? -1) - (ages.get(a) ?? -1) : 0) ||
         ((WATCH_RANK[a.category] ?? 9) - (WATCH_RANK[b.category] ?? 9)) ||
         String(b.dateAdded || "").localeCompare(String(a.dateAdded || "")));
       return { matches, categoryCounts, categoryTotal, priorityCounts, linkedCount, unlinkedCount, reviewCounts, wireCounts };
+    }
+
+    function watchRecoveryChoices(rows,filters) {
+      if (!rows.length || selectWatchRows(rows,filters).matches.length) return [];
+      return WATCH_RECOVERY_FIELDS.filter(([key])=>filters[key]).map(([key,label])=>({
+        key,label,count:selectWatchRows(rows,{...filters,[key]:""}).matches.length
+      })).filter(row=>row.count>0).sort((a,b)=>b.count-a.count).slice(0,3);
+    }
+
+    function watchActiveMarkup(filters) {
+      const entries=[
+        ["query",filters.query?"Search applied":""],
+        ["category",filters.category?`Watch type: ${filters.category}`:""],
+        ["priority",filters.priority?`Saved priority: ${filters.priority==="unknown"?"Not recorded":filters.priority}`:""],
+        ["radar",filters.radar?filters.radar==="linked"?"Exact Radar match":"No exact Radar match":""],
+        ["wire",filters.wire?({linked:"Matching Wire",unlinked:"No retained Wire match",unknown:"Wire context unknown"})[filters.wire]:""],
+        ["review",WATCH_REVIEW_GROUPS.find(([key])=>key===filters.review)?.[1]],
+        ["sort",filters.sort&&Object.hasOwn(WATCH_SORT_LABELS,filters.sort)?WATCH_SORT_LABELS[filters.sort]:""]
+      ];
+      return entries.filter(([,label])=>label).map(([key,label])=>
+        `<button class="facet-chip" type="button" data-watch-recover="${key}" aria-label="Remove ${safeText(label)}"><span>${safeText(label)}</span><span aria-hidden="true">×</span></button>`).join("");
+    }
+
+    function renderWatchActiveChips(filters) {
+      const box=byId("watchActiveChips"),markup=watchActiveMarkup(filters);
+      box.hidden=!markup;
+      if(box.innerHTML===markup)return;
+      const focused=box.contains(document.activeElement)?document.activeElement.dataset.watchRecover:"";
+      box.innerHTML=markup;
+      if(focused) ([...box.querySelectorAll("button")].find(b=>b.dataset.watchRecover===focused)||byId("watchRefine").querySelector("summary")).focus({preventScroll:true});
+    }
+
+    function watchRecoveryMarkup(rows,filters,matchCount) {
+      if (matchCount || !rows.length || !WATCH_RECOVERY_FIELDS.some(([key])=>filters[key])) return "";
+      const choices=watchRecoveryChoices(rows,filters);
+      const hint=choices.length?"Try clearing one filter; other selections and Wire scope stay unchanged.":"No single filter removal restores matches. Adjust your filters or clear all; Wire scope stays unchanged.";
+      return `<p class="section-note">${hint}</p>`+
+        choices.map(({key,label,count})=>`<button type="button" class="btn" data-watch-recover="${key}">Clear ${label} (${count})</button>`).join("")+
+        '<button class="btn" type="button" data-watch-recover="all">Clear all watch filters</button>';
     }
 
     function watchDate(label, value) {
@@ -5653,6 +5697,9 @@
     }
 
     function watchCard(item) {
+      const priority=watchPriorityGroup(item),age=watchReviewAge(item);
+      const priorityLabel=priority==="unknown"?"Priority not recorded":`Saved ${priority} priority`;
+      const ageLabel=age===null?"date unavailable":age===0?"today":age===1?"1 day ago":`${age} days ago`;
       const frontier = /frontier/i.test(item.category || "");
       return `
         <li class="watch-item">
@@ -5660,6 +5707,7 @@
             <summary>
               <span class="chip is-category ${frontier ? "is-frontier" : ""}">${safeText(item.category || "Watch")}</span>
               <span class="watch-title">${safeText(item.item)}</span>
+              <span class="watch-meta">${safeText(priorityLabel)} · Scanner review: ${safeText(ageLabel)}</span>
             </summary>
             ${watchBody(item, true, true)}
           </details>
@@ -5684,6 +5732,11 @@
       byId("watchRunNote").textContent=cutoff?watchRunNote(filters.runId,filters.sinceRun):"";
       byId("clearWatchRun").textContent=filters.sinceRun?"Clear first-added cutoff":"Clear first-added scan";
       byId("watchQuickReview").textContent=`Older high-priority leads (${watchReviewShortcutCount(state.watchlist)})`;
+      updateWatchChecklistContext();
+      renderWatchActiveChips(filters);
+      const recovery=byId("watchRecovery"),recoveryMarkup=watchRecoveryMarkup(state.watchlist,filters,items.length);
+      recovery.hidden=!recoveryMarkup;
+      if (recovery.innerHTML!==recoveryMarkup) recovery.innerHTML=recoveryMarkup;
       const copyButton=byId("copyWatchChecklist");
       copyButton.disabled=!items.length;
       copyButton.textContent=items.length?`Copy follow-up checklist (${Math.min(10,items.length)})`:"Copy follow-up checklist";
@@ -7259,7 +7312,7 @@
     };
     const SHARE_WATCH_ENUMS={priority:["High","Medium","Low","unknown"],radar:["linked","unlinked"],
       wire:["linked","unlinked","unknown"],review:["recent","month","older","unknown"],
-      sort:["newest","oldest-review"],scope:["all","latest"],expanded:["1"]};
+      sort:["newest","oldest-review","priority-review"],scope:["all","latest"],expanded:["1"]};
     const SHARE_WIRE_ENUMS = {
       period: ["1", "7", "30", "slot"], desk: DESK_IDS, eventType: Object.keys(WIRE_EVENT_LABELS), task:["any",...TASK_GROUPS.map(group=>group.id)],
       scope: ["all"], scored: ["1"], watched: ["1"], observed: ["1"], observationOrder: ["latest","capture"], summaries: ["0"], precise: ["1"]
@@ -7378,6 +7431,7 @@
     }
 
     function showPage(page, anchor) {
+      if(state.page==="radar" && page!=="radar") clearWatchChecklistFeedback();
       state.page = page;
       if (page === "sources" && hasData) renderSources();
       if (anchor === "scanHistory") byId("scanHistory").open = true;
@@ -7719,7 +7773,7 @@
       const reviewLabel=WATCH_REVIEW_GROUPS.find(([key])=>key===filters.review)?.[1];
       if (reviewLabel) labels.push(`Scanner review: ${reviewLabel}`);
       if (filters.query) labels.push("Search applied (query omitted)");
-      const order=filters.sort==="newest"?"Newest added":filters.sort==="oldest-review"?"Oldest recorded review first":"Watch type first";
+      const order=Object.hasOwn(WATCH_SORT_LABELS,filters.sort)?WATCH_SORT_LABELS[filters.sort]:WATCH_SORT_LABELS[""];
       const lines=["Franky Frontier — Watchlist follow-up checklist",
         `Snapshot: ${shortlistLine(state.meta.generatedAt)||"Unknown"}`,
         `First ${items.length} of ${matches.length} matching saved watch items · ${order}`,
@@ -7744,17 +7798,41 @@
       return {count:items.length,total:matches.length,text:lines.join("\n")};
     }
 
+    let watchChecklistSignature="",watchChecklistToken=0;
+    function clearWatchChecklistFeedback() {
+      watchChecklistToken++;
+      const status=byId("watchChecklistStatus"),field=byId("watchChecklistText");
+      if(status){status.hidden=true;status.textContent="";}
+      if(field){field.hidden=true;field.value="";}
+    }
+
+    function updateWatchChecklistContext() {
+      const snapshot=buildWatchChecklist();
+      const signature=JSON.stringify([state.watchFilters,state.watchScope,watchUsesFullWire(),snapshot.text]);
+      if(signature!==watchChecklistSignature) {
+        watchChecklistSignature=signature;
+        clearWatchChecklistFeedback();
+      }
+      return snapshot;
+    }
+
     async function copyWatchChecklist() {
-      const {count,total,text}=buildWatchChecklist(), status=byId("watchChecklistStatus"), field=byId("watchChecklistText");
+      const {count,total,text}=updateWatchChecklistContext(), status=byId("watchChecklistStatus"), field=byId("watchChecklistText");
+      const token=++watchChecklistToken, page=state.page;
+      const stillCurrent=()=>token===watchChecklistToken && state.page===page;
       status.hidden=false;field.hidden=true;field.value="";
       if (!count) { status.textContent="No matching watch items to copy."; return; }
+      status.textContent="Copying Watchlist checklist…";
       try {
         if (!navigator.clipboard || typeof navigator.clipboard.writeText!=="function") throw new Error("Clipboard unavailable");
         await navigator.clipboard.writeText(text);
+        if(!stillCurrent())return;
         status.textContent=`Copied ${count} of ${total} matching watch items.`;
       } catch {
+        if(!stillCurrent())return;
         status.textContent=`Select and copy the checklist of ${count} of ${total} matching watch items manually.`;
-        field.value=text;field.hidden=false;field.focus();field.select();
+        field.value=text;field.hidden=false;
+        if(document.activeElement===byId("copyWatchChecklist")){field.focus();field.select();}
       }
     }
 
@@ -8339,6 +8417,17 @@
           state.watchExpanded = false;
           renderWatchlist();
         });
+      });
+      for(const id of ["watchRecovery","watchActiveChips"])byId(id).addEventListener("click",event=>{
+        const target=event.target.closest("[data-watch-recover]");
+        if(!target)return;
+        const key=target.dataset.watchRecover;
+        if(key==="all")assignWatchFilters();
+        else if((key==="sort"||WATCH_RECOVERY_FIELDS.some(([field])=>field===key))&&state.watchFilters[key])assignWatchFilters({...state.watchFilters,[key]:""});
+        else return;
+        renderWatchlist();
+        const next=id==="watchActiveChips"?(byId(id).querySelector("button")||byId("watchRefine").querySelector("summary")):byId("watchTitle");
+        next.focus({preventScroll:true});
       });
       byId("watchQuickReview").addEventListener("click",()=>applyWatchReviewShortcut());
       byId("copyWatchChecklist").addEventListener("click",()=>void copyWatchChecklist());
