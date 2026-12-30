@@ -4387,7 +4387,8 @@
 
     function sourceEligibility(source, now) {
       const info = source.eligibility;
-      const unknown = { kind: "unknown", at: null, reason: "unknown" };
+      const unknown = { kind: "unknown", at: null, reason: "unknown",
+        ...(["authority","source"].includes(info?.timing_issue) && info.reason === "unknown" ? { issue: info.timing_issue } : {}) };
       if (!info || !Number.isSafeInteger(info.cadence_hours) || info.cadence_hours < 1 ||
           !["first_check", "cadence", "retry", "cooldown", "server_wait"].includes(info.reason) ||
           !Number.isFinite(now)) return unknown;
@@ -4461,7 +4462,12 @@
 
     function sourceEligibilityMarkup(source, now) {
       const value = sourceEligibility(source, now);
-      if (value.kind === "unknown") return '<p class="source-history">Eligibility timing unavailable in this snapshot.</p>';
+      if (value.kind === "unknown") {
+        const message = value.issue === "authority" ? "Invalid saved server timing for this authority; no eligibility estimate."
+          : value.issue === "source" ? "Invalid saved source timing; no eligibility estimate."
+          : "Eligibility timing unavailable in this snapshot.";
+        return `<p class="source-history">${safeText(message)}</p>`;
+      }
       const cadence = `Usual cadence: ${source.eligibility.cadence_hours}h`;
       const message = value.kind === "eligible" ? (value.at === null ? "Eligible for first check" : "Eligible based on saved checks")
         : value.kind === "paused" ? (value.reason === "server_wait" ? "Server wait" : "Failure cooldown")
@@ -4509,7 +4515,8 @@
       const { read, unchanged, attention } = sourceHealthCounts(state.sources);
       els.sourcesSummary.textContent = `Latest recorded checks: ${read} read, ${unchanged} unchanged, ${attention} need attention (${state.sources.length} configured).`;
       const total = sourceEligibilityCounts(state.sources, now);
-      summary.textContent = `From saved checks, not actual scan activity: ${total.eligible} eligible, ${total.waiting} waiting, ${total.paused} paused / server wait, ${total.unknown} timing unavailable.`;
+      const invalidTiming = state.sources.filter(source => sourceEligibility(source, now).issue).length;
+      summary.textContent = `From saved checks, not actual scan activity: ${total.eligible} eligible, ${total.waiting} waiting, ${total.paused} paused / server wait, ${total.unknown} timing unavailable${invalidTiming ? ` (${invalidTiming} invalid saved timing)` : ""}. `;
       const atSlot = sourceEligibilityCounts(state.sources, nextSlot);
       next.innerHTML = total.unknown === state.sources.length ? "" :
         `At the next scheduled slot (${sourceEligibilityTime(nextSlot)}), ${atSlot.eligible} would be eligible if nothing changes. GitHub may start late.`;

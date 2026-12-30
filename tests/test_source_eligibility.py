@@ -138,3 +138,55 @@ class SourceEligibilityUI(unittest.TestCase):
           assert.match(markup,/EST/);
           assert.match(sourceEligibilityTime(eligibilityMoment(before)),/EDT/);
         """)
+
+    def test_invalid_timing_distinguished_from_legacy_unknown_without_guessing(self):
+        self.check("""
+          const now=Date.parse("2026-11-03T12:00:00Z");
+          const first={status:"ok",name:"Blocked",eligibility:{cadence_hours:2,reason:"unknown",timing_issue:"authority",
+            eligible_at:"",pause_until:"",server_wait_until:""}};
+          const own={...first,name:"Own",eligibility:{...first.eligibility,timing_issue:"source"}};
+          const legacy={name:"Legacy",status:"ok"};
+          const good={name:"Good",status:"ok",eligibility:{cadence_hours:2,reason:"first_check",
+            eligible_at:"",pause_until:"",server_wait_until:""}};
+          assert.match(sourceEligibilityMarkup(first,now),/Invalid saved server timing/);
+          assert.match(sourceEligibilityMarkup(own,now),/Invalid saved source timing/);
+          assert.doesNotMatch(sourceEligibilityMarkup(legacy,now),/Invalid saved/);
+          assert.deepEqual(sourceEligibilityCounts([first,own,legacy,good],now),{eligible:1,waiting:0,paused:0,unknown:3});
+          assert.equal(sourceHealthCounts([first,own,legacy,good]).read,4);
+        """)
+
+
+class InvalidEligibilityEvidence(unittest.TestCase):
+    def test_same_authority_unknown_dominates_valid_wait_and_own_timing(self):
+        from franky.eligibility import authority_waits, eligibility
+        now=FIXED_NOW
+        rows=[{"url":"https://a.test/retired","retry_not_before":"2026-11-04T12:00:00"},
+              {"url":"https://a.test/valid","retry_not_before":iso(now+timedelta(hours=4))},
+              {"url":"https://b.test/valid","retry_not_before":iso(now+timedelta(hours=3))},
+              {"url":"https://[broken","retry_not_before":"bad"}]
+        for seq in (rows,list(reversed(rows))):
+            waits=authority_waits(seq)
+            a=eligibility({"url":"https://a.test/current"}, {}, waits)
+            self.assertEqual(a["reason"],"unknown");self.assertEqual(a["timing_issue"],"authority")
+            b=eligibility({"url":"https://b.test/current"}, {}, waits)
+            self.assertEqual(b["reason"],"server_wait")
+            self.assertEqual(eligibility({"url":"https://a.test:444/feed"}, {}, waits)["reason"],"first_check")
+            self.assertEqual(eligibility({"url":"https://c.test/feed"},{"last_checked":"bad"},waits)["timing_issue"],"source")
+            self.assertEqual(eligibility({"url":"https://c.test/feed"},{"last_checked":"9999-12-31T23:59:59Z"},waits)["timing_issue"],"source")
+
+    def test_export_uses_invalid_retired_wait_without_exposing_raw_saved_value(self):
+        store=temp_store(self)
+        with store.transaction() as conn:
+            if "retry_not_before" not in [row["name"] for row in conn.execute("PRAGMA table_info(source_state)")]:
+                conn.execute("ALTER TABLE source_state ADD COLUMN retry_not_before TEXT")
+            conn.execute("INSERT INTO source_state(url,name,status,retry_not_before) VALUES('https://a.test/retired','Retired','error','bad-private-string')")
+            conn.execute("INSERT INTO source_state(url,name,status,last_checked) VALUES('https://a.test/current','A','ok',?)",(iso(FIXED_NOW),))
+        config=[{"url":"https://a.test/current","name":"A","cadence_hours":2},{"url":"https://b.test/current","name":"B","cadence_hours":2}]
+        with TemporaryDirectory() as tmp:
+            out=build_site(store,Path(__file__).resolve().parents[1]/"site",Path(tmp)/"dist",sources=config,now=FIXED_NOW)
+            value=(out/"data.json").read_text()
+            rows=json.loads(value)["sources"]
+        self.assertNotIn("bad-private-string",value)
+        self.assertEqual(rows[0]["status"],"ok")
+        self.assertEqual(rows[0]["eligibility"]["timing_issue"],"authority")
+        self.assertEqual(rows[1]["eligibility"]["reason"],"first_check")
