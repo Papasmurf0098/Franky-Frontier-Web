@@ -706,6 +706,10 @@
     .memo-facts dd { margin: 0; color: var(--text-soft); text-align: right; }
     .text-link { display: inline-flex; align-items: center; gap: 5px; font-size: 0.86rem; font-weight: 500; color: var(--turquoise-400); text-decoration: underline; text-decoration-color: rgba(53, 226, 208, 0.35); text-underline-offset: 4px; transition: text-decoration-color 160ms var(--ease); }
     .text-link:hover { text-decoration-color: currentColor; }
+    .hn-discussion-link { min-height: 32px; width: fit-content; max-width: 100%; }
+    .wire-meta .hn-discussion-link { font-size: inherit; }
+    .wire-meta .hn-discussion-link::before { content: none; }
+    @media (max-width: 760px) { .hn-discussion-link { min-height: 44px; } }
 
     .rail-list > li { padding: 11px 0; box-shadow: inset 0 1px 0 var(--line-soft); }
     .rail-list > li:first-child { box-shadow: none; padding-top: 0; }
@@ -1645,6 +1649,36 @@
 
     /* ---------- Loading ---------- */
 
+    const HN_SOURCES = new Set(["Hacker News: AI", "Hacker News: Show HN", "Hacker News: LLMs", "Hacker News: Claude, GPT and Gemini"]);
+
+    function hnMetadata(source, value) {
+      const text = String(value || "");
+      const match = HN_SOURCES.has(source) && text.match(/(?:^|\n)HN discussion ID: ([1-9][0-9]{0,19})$/);
+      return match ? { text: text.slice(0, match.index), id: match[1] } : { text, id: "" };
+    }
+
+    function hnDiscussionUrl(item) {
+      if (!HN_SOURCES.has(item.sourceName || item.sourceLead) ||
+          typeof item.hnDiscussionId !== "string" || !/^[1-9][0-9]{0,19}$/.test(item.hnDiscussionId)) return "";
+      const main = safeUrl(item.sourceUrl || item.url);
+      if (main) {
+        const parsed = new URL(main);
+        if (parsed.hostname === "news.ycombinator.com" && parsed.pathname === "/item" &&
+            parsed.searchParams.get("id") === item.hnDiscussionId) return "";
+      }
+      return `https://news.ycombinator.com/item?id=${item.hnDiscussionId}`;
+    }
+
+    function hnDiscussionAction(item) {
+      const url = hnDiscussionUrl(item);
+      return url ? `<a class="text-link hn-discussion-link" href="${safeText(url)}" target="_blank" rel="noopener noreferrer">HN discussion ${ICON_OUT}</a>` : "";
+    }
+
+    function hnAttentionText(value, item) {
+      if (typeof value !== "string" || !HN_SOURCES.has(item?.sourceName || item?.sourceLead)) return value;
+      return value.replace(/([0-9,]+ points? and [0-9,]+ comments? on Hacker News)(?=\.|$)/, "$1 (at capture)");
+    }
+
     function normalizeHeadlines(rows) {
       return rows.map(item => {
         const publishedAt = pick(item, "published_at");
@@ -1654,18 +1688,21 @@
         // else its day, else when a scan first saw it. Legacy field names stay stable.
         const moment = parseMoment(publishedAt) || parseDay(date) || parseMoment(capturedAt);
         const desk = pick(item, "desk");
+        const sourceName = pick(item, "source_name");
+        const evidence = hnMetadata(sourceName, pick(item, "signal"));
         return {
           id: pick(item, "url"),
           url: pick(item, "url"),
           headline: pick(item, "headline"),
           summary: pick(item, "summary"),
-          sourceName: pick(item, "source_name"),
+          sourceName,
           company: pick(item, "company"),
           desk: DESK_IDS.includes(desk) ? desk : FALLBACK_DESK,
           date,
           publishedAt,
           capturedAt,
-          signal: pick(item, "signal"),
+          signal: evidence.text,
+          hnDiscussionId: evidence.id,
           when: moment ? moment.getTime() : 0,
           // Set only when the source gave an exact event time. Charts by the hour use this.
           precise: parseMoment(publishedAt)?.getTime() ?? 0
@@ -1674,26 +1711,31 @@
     }
 
     function normalizeFindings(rows) {
-      return rows.map(item => ({
-        id: pick(item, "finding_id"),
-        date: pick(item, "date"),
-        runId: pick(item, "run_id"),
-        headline: pick(item, "headline"),
-        category: pick(item, "category"),
-        company: pick(item, "tool_or_company"),
-        summary: pick(item, "summary"),
-        atHomeUse: pick(item, "at_home_use"),
-        sourceName: pick(item, "source_name"),
-        sourceTier: pick(item, "source_tier"),
-        sourceUrl: pick(item, "source_url"),
-        access: pick(item, "device_access_technical_barrier"),
-        priority: pick(item, "priority"),
-        score: Number(pick(item, "score")) || 0,
-        breakdown: item.score_breakdown || {},
-        repeat: pick(item, "repeat_relevance_marker"),
-        status: pick(item, "status"),
-        notes: pick(item, "notes")
-      }));
+      return rows.map(item => {
+        const sourceName = pick(item, "source_name");
+        const evidence = hnMetadata(sourceName, pick(item, "notes"));
+        return {
+          id: pick(item, "finding_id"),
+          date: pick(item, "date"),
+          runId: pick(item, "run_id"),
+          headline: pick(item, "headline"),
+          category: pick(item, "category"),
+          company: pick(item, "tool_or_company"),
+          summary: pick(item, "summary"),
+          atHomeUse: pick(item, "at_home_use"),
+          sourceName,
+          sourceTier: pick(item, "source_tier"),
+          sourceUrl: pick(item, "source_url"),
+          access: pick(item, "device_access_technical_barrier"),
+          priority: pick(item, "priority"),
+          score: Number(pick(item, "score")) || 0,
+          breakdown: item.score_breakdown || {},
+          repeat: pick(item, "repeat_relevance_marker"),
+          status: pick(item, "status"),
+          notes: evidence.text,
+          hnDiscussionId: evidence.id
+        };
+      });
     }
 
     function normalizeSummaries(rows) {
@@ -1723,6 +1765,7 @@
         why: pick(item, "why_watched"),
         needs: pick(item, "what_needs_confirmation"),
         sourceLead: pick(item, "source_lead"),
+        hnDiscussionId: hnMetadata(pick(item, "source_lead"), pick(item, "notes")).id,
         sourceUrl: pick(item, "source_url"),
         priority: pick(item, "priority"),
         status: pick(item, "status"),
@@ -2639,7 +2682,7 @@
         <div class="spot-slide" inert>
         <p class="kicker"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.7 9.5A10 10 0 1 1 14.5 2.3M17.9 11A6 6 0 1 1 13 6.1M12 12 21 3M13 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0"/></svg>Radar spotlight ${scoreButton(item, true)}</p>
         <h2>${storyTitle(item)}</h2>
-        ${item.summary ? `<p class="spot-summary">${safeText(displaySummary(item))}</p>` : ""}
+        ${item.summary ? `<p class="spot-summary">${safeText(hnAttentionText(displaySummary(item), item))}</p>` : ""}
         ${metaLine(item)}
         </div>`).join("");
       showSpot(0);
@@ -2981,12 +3024,13 @@
             <span class="timeline-time">${safeText(label)}</span>
             <div>
               <h4>${wireTitle(item)}</h4>
-              ${item.summary ? `<p class="timeline-summary">${safeText(displaySummary(item))}</p>` : ""}
-              ${item.signal ? `<p class="card-note">${safeText(displayCostText(item.signal, item))}</p>` : ""}
+              ${item.summary ? `<p class="timeline-summary">${safeText(hnAttentionText(displaySummary(item), item))}</p>` : ""}
+              ${item.signal ? `<p class="card-note">${safeText(hnAttentionText(displayCostText(item.signal, item), item))}</p>` : ""}
             </div>
             <div class="timeline-source">
               <span class="wire-source">${safeText(item.sourceName || item.company)}</span>
               <span class="desk-tag">${safeText(item.desk)}</span>
+              ${hnDiscussionAction(item)}
               ${wireScore(item)}
             </div>
           </li>`);
@@ -3150,8 +3194,8 @@
       return `
         <li class="desk-item ${first ? "is-first" : ""}">
           <h4>${wireTitle(item)}</h4>
-          ${first && item.summary ? `<p class="desk-summary">${safeText(displaySummary(item))}</p>` : ""}
-          <p class="wire-meta"><span class="wire-source">${safeText(item.sourceName)}</span>${whenTag(item)}${item.signal ? `<span>${safeText(displayCostText(item.signal, item))}</span>` : ""}${wireScore(item)}</p>
+          ${first && item.summary ? `<p class="desk-summary">${safeText(hnAttentionText(displaySummary(item), item))}</p>` : ""}
+          <p class="wire-meta"><span class="wire-source">${safeText(item.sourceName)}</span>${whenTag(item)}${item.signal ? `<span>${safeText(hnAttentionText(displayCostText(item.signal, item), item))}</span>` : ""}${hnDiscussionAction(item)}${wireScore(item)}</p>
         </li>`;
     }
 
@@ -3319,7 +3363,7 @@
     }
 
     function friendlyNotes(notes, item) {
-      return String(displayCostText(notes, item) || "").replace(/^Flags: ([^.]*)/, (_all, flags) =>
+      return String(hnAttentionText(displayCostText(notes, item), item) || "").replace(/^Flags: ([^.]*)/, (_all, flags) =>
         flags.split(", ").map(flag => FLAG_LABELS[flag] || flag).join(", "));
     }
 
@@ -3356,7 +3400,7 @@
         <h2 id="findingTitle" tabindex="-1">${safeText(displayHeadline(item))}</h2>
         ${metaLine(item)}
         ${chips(item)}
-        ${item.summary ? `<p>${safeText(displaySummary(item))}</p>` : ""}
+        ${item.summary ? `<p>${safeText(hnAttentionText(displaySummary(item), item))}</p>` : ""}
         ${mentionDetails(item)}
         ${taskDetails(item)}
         ${repeatEvidenceNote(item)}
@@ -3369,7 +3413,8 @@
         <h3>Radar score <span>${item.score.toFixed(2)}</span></h3>
         ${rows ? `<dl>${rows}</dl>` : ""}
         <p class="card-note">The scanner weighs freshness, trust, commercial relevance and usefulness twice as heavily as novelty and low hype. Dates, keywords, practicality, engagement and similar prior titles can adjust the score. Priority also depends on usability and source type.</p>
-        ${url ? `<a class="read-story" href="${safeText(url)}" target="_blank" rel="noopener noreferrer">Read story ${ICON_OUT}</a>` : ""}`;
+        ${url ? `<a class="read-story" href="${safeText(url)}" target="_blank" rel="noopener noreferrer">Read story ${ICON_OUT}</a>` : ""}
+        ${hnDiscussionAction(item)}`;
       openDetailDialog("Radar details", "radar", item);
     }
 
@@ -3436,7 +3481,7 @@
         <article class="card">
           ${metaLine(item)}
           <h4>${storyTitle(item)}</h4>
-          ${item.summary ? `<p class="card-summary">${safeText(displaySummary(item))}</p>` : ""}
+          ${item.summary ? `<p class="card-summary">${safeText(hnAttentionText(displaySummary(item), item))}</p>` : ""}
           ${activeMentionNote(item)}
           ${activeTaskNote(item)}
           ${practicalGuidance(item) ? `<p class="use"><b>At home:</b> ${safeText(practicalGuidance(item))}</p>` : ""}
@@ -3719,11 +3764,12 @@
       return `
         <div class="watch-body">
           ${meta ? `<p class="watch-meta">${meta}</p>` : ""}
-          ${item.why ? `<p>${safeText(item.why)}</p>` : ""}
+          ${item.why ? `<p>${safeText(hnAttentionText(item.why, item))}</p>` : ""}
           ${item.needs ? `<p><b>Needs confirmation:</b> ${safeText(item.needs)}</p>` : ""}
           ${item.category === "Momentum" ? '<p class="watch-meta">Momentum reflects title similarity, not independent confirmation.</p>' : ""}
           ${related ? `<button class="btn" type="button" data-finding="${safeText(related.id)}" aria-haspopup="dialog">Also on Radar</button><p class="watch-meta">Same recorded source URL, not confirmation.</p>` : ""}
           ${url ? `<a class="text-link" href="${safeText(url)}" target="_blank" rel="noopener noreferrer">${lead} ${ICON_OUT}</a>` : `<p>${lead}</p>`}
+          ${hnDiscussionAction(item)}
         </div>`;
     }
 
@@ -4391,7 +4437,7 @@
       items.forEach((item, index) => {
         lines.push("", `${index + 1}. ${shortlistLine(displayHeadline(item), 230) || "Untitled finding"}`);
         lines.push(`   ${shortlistLine(item.priority) || "Unrated"} priority · ${findingDateKind(item) || "Finding date"}: ${shortlistLine(item.date) || "Date unknown"} · ${shortlistLine(item.sourceName) || "Source unknown"}`);
-        const summary = shortlistLine(displaySummary(item), 180);
+        const summary = shortlistLine(hnAttentionText(displaySummary(item), item), 180);
         if (summary) lines.push(`   Recorded summary: ${summary}`);
         const guidance = shortlistLine(practicalGuidance(item), 180);
         if (guidance) lines.push(`   At home: ${guidance}`);
@@ -4405,6 +4451,8 @@
         if (openRouterCatalog(item)) lines.push("   Catalog rates at capture only; recheck current pricing and limits; paid add-ons or fallbacks may charge.");
         const url = safeUrl(item.sourceUrl);
         if (url) lines.push(`   Source URL: ${url}`);
+        const discussion = hnDiscussionUrl(item);
+        if (discussion) lines.push(`   HN discussion: ${discussion}`);
       });
       return { count: items.length, total: matches.length, text: lines.join("\n") };
     }

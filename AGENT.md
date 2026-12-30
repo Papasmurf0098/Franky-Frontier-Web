@@ -228,7 +228,7 @@ The notes below are from the first release and still hold, except that there are
 - The Actions tab can show a cancelled **pages build and deployment** beside a successful one. It's harmless, and is the cost of the build request.
 - Upvote and star counts on a card are from when the item was first found.
 - Community results aren't vetted. Trending models include some with safety training removed. To hide them, add words like `uncensored` and `abliterated` to `exclude_keywords` on that source. That's the owner's call.
-- Hacker News cards have thin summaries, because linked pages are never read.
+- Hacker News cards have thin summaries, because linked pages are never read. For newly emitted HN records, the adapter retains the exact ASCII story ID in an optional final metadata line in Wire signal and Radar/Watchlist notes. The UI separates it from captured attention and links to the discussion without changing the external story URL, fingerprint, source cadence, or schema. Unchanged old rows are not backfilled by guessing IDs.
 - Scoring is keyword rules, so it makes visible mistakes. Tune with real results. With four more radar sources, the November 13 scan rated 31 of 65 findings High, including customer case studies from OpenAI's feed. That's worth tightening.
 - The wire isn't scored or checked. It carries whatever the publisher's feed says, including opinion, gossip and corporate news.
 - Wire summaries come from the feed and are cut to 220 characters. Release feeds give raw release notes.

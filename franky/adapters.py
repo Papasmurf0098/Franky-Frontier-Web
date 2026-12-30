@@ -61,7 +61,7 @@ def hacker_news(data: object) -> List[Dict]:
     for hit in _rows(data, "hits"):
         title = strip_tags(_text(hit.get("title")))
         story_id = _text(hit.get("objectID"))
-        if not title or not story_id.isdigit():
+        if not title or not re.fullmatch(r"[1-9][0-9]{0,19}", story_id):
             continue
         discussion = "https://news.ycombinator.com/item?id=%s" % story_id
         points, comments = _count(hit.get("points")), _count(hit.get("num_comments"))
@@ -70,6 +70,7 @@ def hacker_news(data: object) -> List[Dict]:
                 "title": title,
                 # Ask HN and some Show HN posts have no outside link, only the discussion.
                 "link": _text(hit.get("url")).strip() or discussion,
+                "discussion_id": story_id,
                 "published": parse_date(_text(hit.get("created_at"))) or "",
                 "published_at": parse_timestamp(_text(hit.get("created_at"))),
                 "summary": normalize_space(URL_IN_TEXT.sub("", strip_tags(_text(hit.get("story_text"))))),

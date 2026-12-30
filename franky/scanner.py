@@ -232,6 +232,7 @@ def _collect_api(source: Dict, text: str, store: Store) -> Dict:
                 "fingerprint": mark,
                 "signal": entry["signal"],
                 "strength": entry["strength"],
+                "discussion_id": entry.get("discussion_id", "") if source["adapter"] == "hacker_news" else "",
             }
         )
     return {"items": items, "seen": len(kept), "article_errors": 0, "first_error": "", "deferred": 0, "off_domain": 0}
@@ -469,6 +470,12 @@ def _save_entry(conn, entry: Dict, run_id: str, run_date: str, now: datetime) ->
     access = " | ".join(access_parts)
     summary = _shorten(item["description"])
     signal = item.get("signal", "")
+    # Preserve HN metadata in notes, even when the attention signal supplies the
+    # entire visible summary. Never include the technical ID in that summary.
+    discussion = (re.search(r"(?:^|\n)(HN discussion ID: [1-9][0-9]{0,19})\Z", signal)
+                  if source.get("adapter") == "hacker_news" else None)
+    if discussion:
+        signal = signal[:discussion.start()]
     if not summary and signal:
         # API results link to pages we never read, so all we can report is the attention.
         summary, signal = "%s." % signal, ""
@@ -483,6 +490,8 @@ def _save_entry(conn, entry: Dict, run_id: str, run_date: str, now: datetime) ->
     if entry["also"]:
         note_parts.append("Also reported by %s" % ", ".join(sorted(set(entry["also"]))))
     notes = ". ".join(part.rstrip(".") for part in note_parts)
+    if discussion:
+        notes = ("%s\n" % notes if notes else "") + discussion.group(1)
     shown_date = item["published"] or run_date
     created: Dict = {"finding": None, "updated": None, "watch": None}
 
@@ -664,6 +673,14 @@ def _new_run_id(conn, moment: datetime) -> str:
 
 def _tidy_item(item: Dict, today: date) -> None:
     """Fix what a source got wrong before scoring trusts it."""
+    # Only the HN adapter supplies this validated ID. Encode it in the existing
+    # Wire signal after fingerprinting; Radar takes it out before visible summary.
+    story_id = item.get("discussion_id", "")
+    if isinstance(story_id, str) and re.fullmatch(r"[1-9][0-9]{0,19}", story_id):
+        marker = "HN discussion ID: " + story_id
+        signal = item.get("signal", "")
+        if signal != marker and not signal.endswith("\n" + marker):
+            item["signal"] = ("%s\n" % signal if signal else "") + marker
     item["title"] = _shorten(item["title"], TITLE_LIMIT)
     published = item.get("published")
     # One day ahead is normal, because feeds use UTC. Further ahead is a typo or scheduling.
