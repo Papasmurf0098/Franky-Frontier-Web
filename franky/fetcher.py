@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, Optional
 from urllib.parse import quote, urlsplit, urlunsplit
 
+from .parsing import web_url_parts
 from .parsing import URL_PATH_SAFE
 
 USER_AGENT = "FrankyFrontier/0.1 (personal news scanner)"
@@ -80,14 +81,17 @@ def site_domain(url: str) -> str:
 
 def _check_url(url: str, allowed_domain: Optional[str]) -> None:
     try:
-        parts = urlsplit(url)
-        host = parts.hostname or ""
-    except ValueError as exc:
-        raise FetchError("malformed URL: %s" % url) from exc
-    if parts.scheme not in ("http", "https"):
-        raise OffDomain("refusing non-web URL: %s" % url)
-    if allowed_domain and not host_in_domain(host, allowed_domain):
-        raise OffDomain("refusing off-domain URL: %s" % url)
+        scheme = urlsplit(url).scheme
+    except ValueError:
+        raise FetchError("malformed web URL") from None
+    if scheme not in ("http", "https"):
+        raise OffDomain("refusing non-web URL")
+    try:
+        parts = web_url_parts(url)
+    except ValueError:
+        raise FetchError("refusing malformed or credentialed web URL") from None
+    if allowed_domain and not host_in_domain(parts.hostname or "", allowed_domain):
+        raise OffDomain("refusing off-domain host: %s" % (parts.hostname or "")[:253])
 
 
 def _encode_url(url: str) -> str:

@@ -53,13 +53,33 @@ def strip_tags(text: Optional[str]) -> str:
     return normalize_space(unescape(TAG.sub(" ", text or "")))
 
 
+def web_url_parts(url: str):
+    """Parse an ordinary credential-free HTTP(S) URL without echoing untrusted text."""
+    if not isinstance(url, str):
+        raise ValueError("not a web address")
+    value = url.strip()
+    if re.search(r"[\x00-\x1f\x7f]", value):
+        raise ValueError("invalid web address")
+    try:
+        parts = urlsplit(value)
+        # urlsplit alone is not validation: reading port checks its syntax/range.
+        _ = parts.port
+        if (parts.scheme.lower() not in ("http", "https") or not parts.hostname
+                or parts.username is not None or parts.password is not None
+                or re.search(r"[\s\\%]", parts.netloc)):
+            raise ValueError("invalid or credentialed web address")
+    except ValueError:
+        raise ValueError("invalid or credentialed web address") from None
+    return parts
+
+
 def canonical_url(url: str) -> str:
     """Drop query and fragment so the same article is one record however it is linked.
 
     The path is percent-encoded, because this URL is also fetched and shown as a link.
     The trailing slash stays as the site wrote it, which saves a redirect on every fetch.
     """
-    parts = urlsplit(url.strip())
+    parts = web_url_parts(url)
     path = quote(parts.path, safe=URL_PATH_SAFE) or "/"
     return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), path, "", ""))
 
@@ -71,9 +91,7 @@ def external_url(url: str) -> str:
     on the web, where it often names the page (youtube.com/watch?v=..., item?id=...).
     Only tracking parameters are removed.
     """
-    parts = urlsplit(url.strip())
-    if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
-        raise ValueError("not a web address: %s" % url)
+    parts = web_url_parts(url)
     query = "&".join(
         pair for pair in parts.query.split("&")
         if pair and not TRACKING_PARAM.match(pair.split("=", 1)[0].lower())

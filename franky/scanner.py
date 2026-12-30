@@ -21,7 +21,7 @@ from typing import Dict, List, Optional, Tuple
 
 from .adapters import ADAPTERS, AdapterError
 from .fetcher import FetchError, Fetcher, RobotsBlocked, host_in_domain, site_domain
-from .parsing import FeedError, canonical_url, external_url, key_sentences, looks_like_feed, parse_feed, parse_page
+from .parsing import FeedError, canonical_url, external_url, key_sentences, looks_like_feed, parse_feed, parse_page, web_url_parts
 from .report import render_report
 from .scoring import assess, has_any, similarity
 from .store import Store
@@ -75,10 +75,16 @@ def load_sources(path: Path) -> List[Dict]:
         for key in ("name", "company", "url", "kind", "category", "trust_tier"):
             if not source.get(key):
                 raise ConfigError("source %s is missing %s" % (name, key))
-        if not str(source["url"]).startswith(("http://", "https://")):
-            raise ConfigError("source %s needs a web address, not %s" % (name, source["url"]))
+        try:
+            web_url_parts(source["url"])
+            if source["url"] != source["url"].strip():
+                raise ValueError("source URL has surrounding whitespace")
+        except ValueError:
+            raise ConfigError("source %s needs a valid credential-free web address" % name) from None
+        if CREDENTIAL_IN_URL.search(source["url"]) or source.get("headers"):
+            raise ConfigError("source %s looks like it uses a credential. Sources must not need an account" % name)
         if source["url"] in seen:
-            raise ConfigError("duplicate source url: %s" % source["url"])
+            raise ConfigError("duplicate source URL for %s" % name)
         seen.add(source["url"])
         for key, default in (("cadence_hours", 24), ("max_items", 8)):
             value = source.get(key, default)
@@ -88,8 +94,6 @@ def load_sources(path: Path) -> List[Dict]:
             raise ConfigError("source %s has unknown kind %s" % (name, source["kind"]))
         if source["kind"] == "api" and source.get("adapter") not in ADAPTERS:
             raise ConfigError("source %s needs an adapter, one of: %s" % (name, ", ".join(sorted(ADAPTERS))))
-        if CREDENTIAL_IN_URL.search(source["url"]) or source.get("headers"):
-            raise ConfigError("source %s looks like it uses a credential. Sources must not need an account" % name)
         for key in ("require_keywords", "exclude_keywords"):
             value = source.get(key, [])
             if not isinstance(value, list) or not all(isinstance(term, str) for term in value):
@@ -218,12 +222,14 @@ def _collect_api(source: Dict, text: str, store: Store) -> Dict:
     # would let an unchanged response dribble out new rows on every replay.
     kept = []
     unique_urls = set()
+    invalid_links = 0
     limit = int(source.get("max_items", 8))
     for entry in _on_topic(entries, source):
         try:
             url = external_url(entry["link"])
         except ValueError:
-            # Not a web address, so it never becomes a link on the dashboard.
+            # Never retain or fetch a non-web, malformed or credentialed link.
+            invalid_links += 1
             continue
         if url in unique_urls:
             continue
@@ -257,7 +263,8 @@ def _collect_api(source: Dict, text: str, store: Store) -> Dict:
                 "strength": entry["strength"],
             }
         )
-    return {"items": items, "seen": len(kept), "article_errors": 0, "first_error": "", "deferred": 0, "off_domain": 0}
+    return {"items": items, "seen": len(kept), "article_errors": 0, "first_error": "", "deferred": 0, "off_domain": 0,
+            "invalid_links": invalid_links}
 
 
 def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: Store, fetcher: Fetcher) -> Dict:
@@ -265,16 +272,25 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
     entries = _without_excluded_titles(parse_feed(text, final_url, max_items=FEED_READ_LIMIT), source)
     readable = len(entries)
     # A feed can publish the same canonical link with different titles or
-    # tracking parameters. Use the first ranked entry for that URL before
-    # the cap, as for API sources; same-domain checks still run below.
+    # tracking parameters. Only valid, unique, same-domain URLs use up the
+    # source cap. A rejected link must not displace a genuine local article.
     candidates = []
     unique_urls = set()
+    invalid_links = 0
+    skipped_off_domain = 0
     limit = int(source.get("max_items", 8))
     for entry in _on_topic(entries, source):
-        url = canonical_url(entry["link"])
+        try:
+            url = canonical_url(entry["link"])
+        except ValueError:
+            invalid_links += 1
+            continue
         if url in unique_urls:
             continue
         unique_urls.add(url)
+        if not host_in_domain(_host(url), domain):
+            skipped_off_domain += 1
+            continue
         candidates.append((entry, url))
         if len(candidates) >= limit:
             break
@@ -285,11 +301,7 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
     failures_in_a_row = 0
     deferred = 0
     first_error = ""
-    skipped_off_domain = 0
     for entry, url in candidates:
-        if not host_in_domain(_host(url), domain):
-            skipped_off_domain += 1
-            continue
         mark = fingerprint(entry["title"], entry["summary"])
         seen = store.seen_item(url)
         promote_wire = _wire_promotion(store, source, url, seen)
@@ -340,6 +352,7 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
         "article_errors": article_errors,
         "first_error": first_error,
         "deferred": deferred,
+        "invalid_links": invalid_links,
         "off_domain": skipped_off_domain,
     }
 
@@ -350,8 +363,13 @@ def _collect_page(source: Dict, text: str, final_url: str, domain: str, store: S
     exclude = re.compile(source["article_path_exclude"]) if source.get("article_path_exclude") else None
     listing_url = canonical_url(final_url)
     candidates: List[str] = []
+    invalid_links = 0
     for href, _label in listing["links"]:
-        url = canonical_url(href)
+        try:
+            url = canonical_url(href)
+        except ValueError:
+            invalid_links += 1
+            continue
         path = re.sub(r"^https?://[^/]+", "", url)
         if url == listing_url or url in candidates:
             continue
@@ -413,12 +431,12 @@ def _collect_page(source: Dict, text: str, final_url: str, domain: str, store: S
         "attempted": attempted,
         "deferred": 0,
         "off_domain": 0,
+        "invalid_links": invalid_links,
     }
 
 
 def _host(url: str) -> str:
-    match = re.match(r"^https?://([^/:]+)", url)
-    return match.group(1) if match else ""
+    return web_url_parts(url).hostname or ""
 
 
 def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, force: bool, now: datetime) -> Dict:
@@ -446,7 +464,10 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
         else:
             collected = _collect_page(source, fetched.text, fetched.final_url, domain, store, fetcher, force)
             if not collected["seen"]:
-                result.update(status="empty", detail="No article links found. The page layout may have changed.")
+                detail = "No article links found. The page layout may have changed."
+                if collected.get("invalid_links"):
+                    detail += " %d invalid web links ignored." % collected["invalid_links"]
+                result.update(status="empty", detail=detail)
                 return result
             if collected["attempted"] and collected["article_errors"] >= collected["attempted"]:
                 result.update(status="error", detail="All %d article pages failed to load (%s)." % (collected["attempted"], collected["first_error"]))
@@ -458,6 +479,8 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
         notes = []
         if collected["article_errors"]:
             notes.append("%d article pages failed (%s)" % (collected["article_errors"], collected["first_error"]))
+        if collected.get("invalid_links"):
+            notes.append("%d invalid web links ignored" % collected["invalid_links"])
         if collected["off_domain"]:
             notes.append("%d off-domain links ignored" % collected["off_domain"])
         result["detail"] = "; ".join(notes)
