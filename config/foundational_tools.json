@@ -97,6 +97,14 @@
       "core_use_case": "Build configurable app and AI workflow automation",
       "accessibility": "Laptop | Low-code | Self-host option",
       "why_foundational": "Supports self-hosting or hosted access. Self-hosting requires maintenance; connected services may need accounts or send data outside the device.\nOfficial source: https://docs.n8n.io/"
+    },
+    {
+      "tool_id": "mcp-inspector",
+      "tool_name": "MCP Inspector",
+      "category": "Agent tools",
+      "core_use_case": "Inspect and test Model Context Protocol servers and tools",
+      "accessibility": "Laptop | Code | Runs locally",
+      "why_foundational": "Use the official Inspector to test your MCP server and understand its exposed tools before connecting it to an agent. Configured services can access network resources or require credentials; check permissions and server behavior.\nOfficial source: https://github.com/modelcontextprotocol/inspector"
     }
   ]
 }

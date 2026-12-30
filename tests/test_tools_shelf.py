@@ -13,7 +13,7 @@ class ToolsShelfConfig(unittest.TestCase):
         ids={t["tool_id"] for t in tools}
         old={"chatgpt","claude","gemini","zapier","hugging-face","ollama","lm-studio","whisper"}
         self.assertTrue(old <= ids)
-        self.assertTrue({"fish-speech","mlx-audio","transformers-js","n8n"} <= ids)
+        self.assertTrue({"fish-speech","mlx-audio","transformers-js","n8n","mcp-inspector"} <= ids)
         self.assertEqual(len(ids),len(tools))
         self.assertTrue(all("\nOfficial source: https://" in t["why_foundational"] for t in tools))
         store=temp_store(self)
@@ -21,7 +21,10 @@ class ToolsShelfConfig(unittest.TestCase):
         first=store.dashboard_data()["foundationalTools"]
         store.seed_tools(tools,"2026-12-31")
         self.assertEqual(store.dashboard_data()["foundationalTools"],first)
-        self.assertEqual(len(first),12)
+        self.assertEqual(len(first),13)
+        inspector=next(t for t in first if t["tool_id"]=="mcp-inspector")
+        self.assertIn("https://github.com/modelcontextprotocol/inspector",inspector["why_foundational"])
+        self.assertIn("Configured services",inspector["why_foundational"])
         self.assertTrue(all(t["date_added"]=="2026-12-30" for t in first))
 
 
@@ -77,6 +80,7 @@ class ToolsShelfUI(unittest.TestCase):
             assert.equal(JSON.stringify(state.filters),before);
             assert.equal(toolNewsPreview({id:"unknown",name:"Ollama"}),null);
             assert.equal(toolNewsPreview({id:"fish-speech"}).query,'"Fish Audio"');
+            assert.equal(toolNewsPreview({id:"mcp-inspector"}).query,'"MCP Inspector"');
             const markup=toolCard({id:"ollama",name:"Ollama",why:"Use it locally"});
             assert.match(markup,/data-tool-news="ollama"/);
             assert.match(markup,/1 latest Wire · 2 Radar/);
