@@ -1713,9 +1713,10 @@
           <button id="scanHistoryMore" class="btn" type="button" hidden>Show more saved scans</button>
         </details>
         <div class="tabs" role="group" aria-label="Source health">
-          <button class="tab" type="button" id="allSources" aria-pressed="true">All sources</button>
-          <button class="tab" type="button" id="sourceIssues" aria-pressed="false">Needs attention</button>
+          <button class="tab" type="button" id="allSources" aria-pressed="true" aria-describedby="sourceHealthCountHint">All sources</button>
+          <button class="tab" type="button" id="sourceIssues" aria-pressed="false" aria-describedby="sourceHealthCountHint">Needs attention</button>
         </div>
+        <p class="filter-hint" id="sourceHealthCountHint">Tab counts honor the other source filters. Overall recorded health is above.</p>
         <div class="source-lookup">
           <div class="field">
             <label for="sourceHealthSearch">Find a source by name</label>
@@ -1748,11 +1749,19 @@
           </div>
         </div>
         <button type="button" class="btn" id="clearSourceFilters" hidden>Clear source filters</button>
+        <div class="share-view">
+          <button type="button" class="btn" data-share-view="sources" aria-describedby="sourcesShareHint">Copy source view</button>
+          <button type="button" class="btn" id="copyExactSource" hidden>Copy exact publisher link</button>
+          <p class="section-note" id="sourcesShareHint">View links include source search, filters and order. Current saved edition and check eligibility can change. No scan is started.</p>
+          <p class="section-note" id="sourcesShareStatus" role="status" hidden></p>
+          <input id="sourcesShareLink" type="text" readonly aria-label="Source view link" hidden>
+        </div>
         <div class="source-lookup" id="sourceCoverageArchive" hidden>
           <button class="btn" id="checkSourceCoverage" type="button">Check full Wire coverage</button>
           <p class="section-note" id="sourceCoverageArchiveNote" role="status"></p>
         </div>
         <p class="section-note" id="sourceResults" role="status"></p>
+        <div class="source-lookup" id="sourceRecovery" hidden></div>
         <ul class="source-grid" id="sourceGrid"></ul>
         <a class="text-link" id="runScanLink" target="_blank" rel="noopener noreferrer" hidden>Run a scan now (repo owner only)</a>
       </section>
@@ -6363,6 +6372,23 @@
       return result;
     }
 
+    function sourceAttentionBreakdown(rows) {
+      const result={failedOrBlocked:0,pausedOrOffline:0,unconfirmed:0};
+      for(const source of rows) {
+        if(sourceInfo(source).tone==="good")continue;
+        if(["error","empty","robots_blocked"].includes(source.status))result.failedOrBlocked++;
+        else if(["circuit_open","offline"].includes(source.status))result.pausedOrOffline++;
+        else result.unconfirmed++;
+      }
+      return result;
+    }
+    function sourceAttentionSummary(rows) {
+      const {failedOrBlocked,pausedOrOffline,unconfirmed}=sourceAttentionBreakdown(rows);
+      return [failedOrBlocked?`${failedOrBlocked} failed, unreadable or robots-blocked`:"",
+        pausedOrOffline?`${pausedOrOffline} paused or offline`:"",
+        unconfirmed?`${unconfirmed} without recognized check status`:""].filter(Boolean).join(" · ");
+    }
+
     function eligibilityMoment(value) {
       if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value)) return null;
       const ms = Date.parse(value);
@@ -6455,6 +6481,59 @@
         const name = String(source.name || "").toLowerCase();
         return terms.every(term => name.includes(term));
       }).sort((a, b) => (order === "next" ? nextTime(a) - nextTime(b) : order === "history" ? historicOrder(a,b) : order === "older" ? olderOrder(a,b) : 0) || byHealth(a, b));
+    }
+
+    function sourceHealthFilters() {
+      return {query:state.sourceHealthQuery,exact:state.sourceHealthExact,issues:byId("sourceIssues").getAttribute("aria-pressed")==="true",
+        eligibility:byId("sourceEligibilityFilter").value,coverage:byId("sourceCoverageFilter").value,
+        family:byId("sourceFamilyFilter").value,order:byId("sourceOrder").value};
+    }
+
+    function selectHealthView(rows,filters,now,coverageMap) {
+      return selectSourceHealth(rows,filters.query,filters.issues,filters.exact,filters.eligibility,now,filters.order,filters.coverage,coverageMap,filters.family);
+    }
+
+    function sourceHealthFacetCounts(rows,filters,now,coverageMap) {
+      const pool=selectHealthView(rows,{...filters,issues:false,order:"health"},now,coverageMap);
+      return {all:pool.length,attention:sourceHealthCounts(pool).attention};
+    }
+
+    const SOURCE_RECOVERY_FIELDS=[["query","publisher name"],["issues","attention only"],["eligibility","eligibility"],["coverage","coverage"],["family","publisher family"]];
+    function sourceHealthWithout(filters,key) {
+      return {...filters,[key]:key==="issues"?false:"",...(key==="query"?{exact:false}:{})};
+    }
+    function sourceHealthRecoveryChoices(rows,filters,now,coverageMap) {
+      if(!rows.length||selectHealthView(rows,filters,now,coverageMap).length)return [];
+      return SOURCE_RECOVERY_FIELDS.filter(([key])=>filters[key]).map(([key,label])=>({
+        key,label,count:selectHealthView(rows,sourceHealthWithout(filters,key),now,coverageMap).length
+      })).filter(row=>row.count>0).sort((a,b)=>b.count-a.count);
+    }
+    function sourceHealthRecoveryMarkup(rows,filters,now,coverageMap) {
+      if(!rows.length||!SOURCE_RECOVERY_FIELDS.some(([key])=>filters[key])||selectHealthView(rows,filters,now,coverageMap).length)return "";
+      const choices=sourceHealthRecoveryChoices(rows,filters,now,coverageMap);
+      return `<p class="section-note">${choices.length?"Clear one filter to restore matching sources. Other source filters stay unchanged.":"No single filter removal restores matches. Adjust filters or clear all."} Scan history and Wire scope stay unchanged.</p>`+
+        choices.map(({key,label,count})=>`<button class="btn" type="button" data-source-recover="${key}">Clear ${label} (${count})</button>`).join("");
+    }
+    function renderSourceRecovery(filters,now,coverageMap) {
+      const box=byId("sourceRecovery"),markup=sourceHealthRecoveryMarkup(state.sources,filters,now,coverageMap);
+      box.hidden=!markup;
+      if(box.innerHTML===markup)return;
+      const focused=box.contains(document.activeElement)?document.activeElement.dataset.sourceRecover:"";
+      box.innerHTML=markup;
+      if(focused)([...box.querySelectorAll("button")].find(button=>button.dataset.sourceRecover===focused)||byId("sourceHealthSearch")).focus({preventScroll:true});
+    }
+
+    let sourceShareToken=0,sourceShareSignature=null;
+    function clearSourceShareFeedback() {
+      sourceShareToken++;
+      const status=byId("sourcesShareStatus"),field=byId("sourcesShareLink");
+      if(status){status.hidden=true;status.textContent="";}
+      if(field){field.hidden=true;field.value="";}
+    }
+    function updateSourceShareContext(filters) {
+      const signature=JSON.stringify([filters,state.meta.generatedAt]);
+      if(sourceShareSignature!==null&&signature!==sourceShareSignature)clearSourceShareFeedback();
+      sourceShareSignature=signature;
     }
 
     function setSourceHealthQuery(query = "", exact = false) {
@@ -6997,18 +7076,23 @@
       const summary = byId("sourceEligibilitySummary"), next = byId("sourceNextSlot");
       const filter = byId("sourceEligibilityFilter"), order = byId("sourceOrder"), coverageFilter=byId("sourceCoverageFilter"), familyFilter=byId("sourceFamilyFilter");
       const coverage=coverageFilter?.value||"", family=familyFilter?.value||"";
-      const filtered=hasSourceHealthFilters();
+      const filtered=hasSourceHealthFilters(),healthFilters=sourceHealthFilters();
       byId("clearSourceFilters").hidden=!filtered;
+      updateSourceShareContext(healthFilters);
+      byId("copyExactSource").hidden=!(healthFilters.exact&&state.sources.filter(row=>row.name===healthFilters.query).length===1);
       if (!state.sources.length) {
         els.sourcesSummary.textContent = "No sources checked yet";
         summary.textContent = "Eligibility evidence unavailable.";
         next.textContent = "";
         setSourceResults("");
+        renderSourceRecovery(healthFilters,now,new Map());
         els.sourceGrid.innerHTML = previousSourceMarkup = "";
         return;
       }
       const { read, unchanged, attention } = sourceHealthCounts(state.sources);
-      els.sourcesSummary.textContent = `Latest recorded checks: ${read} read, ${unchanged} unchanged, ${attention} need attention (${state.sources.length} configured).`;
+      const attentionDetail=sourceAttentionSummary(state.sources);
+      const overall=`Latest recorded checks: ${read} read, ${unchanged} unchanged, ${attention} need attention (${state.sources.length} configured).`+(attentionDetail?` ${attentionDetail}.`:"");
+      if(els.sourcesSummary.textContent!==overall)els.sourcesSummary.textContent=overall;
       const total = sourceEligibilityCounts(state.sources, now);
       const invalidTiming = state.sources.filter(source => sourceEligibility(source, now).issue).length;
       summary.textContent = `From saved checks, not actual scan activity: ${total.eligible} eligible, ${total.waiting} waiting, ${total.paused} paused / server wait, ${total.unknown} timing unavailable${invalidTiming ? ` (${invalidTiming} invalid saved timing)` : ""}. `;
@@ -7016,7 +7100,6 @@
       next.innerHTML = total.unknown === state.sources.length ? "" :
         `At the next scheduled slot (${sourceEligibilityTime(nextSlot)}), ${atSlot.eligible} would be eligible if nothing changes. GitHub may start late.`;
       const issues = byId("sourceIssues");
-      issues.textContent = `Needs attention (${attention})`;
       const onlyIssues = issues.getAttribute("aria-pressed") === "true";
       const query = state.sourceHealthQuery;
       const counts = new Map();
@@ -7024,6 +7107,11 @@
       const retainedCounts = state.wireAll===null ? null : new Map();
       if (retainedCounts) state.wireAll.forEach(item=>retainedCounts.set(item.sourceName,(retainedCounts.get(item.sourceName)||0)+1));
       const coverageMap=new Map(state.sources.map(source=>[source.name,sourceCoverageEvidence(source,counts.get(source.name)||0,retainedCounts?retainedCounts.get(source.name)||0:undefined)]));
+      const tabs=sourceHealthFacetCounts(state.sources,healthFilters,now,coverageMap);
+      const allLabel=`All sources (${tabs.all})`,issueLabel=`Needs attention (${tabs.attention})`;
+      if(byId("allSources").textContent!==allLabel)byId("allSources").textContent=allLabel;
+      if(issues.textContent!==issueLabel)issues.textContent=issueLabel;
+      renderSourceRecovery(healthFilters,now,coverageMap);
       const matching = selectSourceHealth(state.sources, query, onlyIssues, state.sourceHealthExact, "", now,"health",coverage,coverageMap,family);
       const prospective = sourceEligibilityCounts(matching, now);
       const labels = { "": "Any eligibility", eligible: "Eligible", waiting: "Waiting for cadence or retry",
@@ -7062,7 +7150,7 @@
       const radarCounts = new Map();
       state.findings.forEach(item => radarCounts.set(item.sourceName, (radarCounts.get(item.sourceName) || 0) + 1));
       const markup = list.map(source => sourceCard(source, counts.get(source.name), radarCounts.get(source.name), now, retainedCounts ? retainedCounts.get(source.name)||0 : undefined)).join("") ||
-        (filter.value || coverage || family || query.trim() ? "<li>No source matches these filters. Clear source filters or adjust an individual filter.</li>" : "<li>All sources have a successful latest check.</li>");
+        (filter.value || coverage || family || query.trim() ? "<li>No source matches these filters. Clear source filters or adjust an individual filter.</li>" : "<li>No configured sources match attention only.</li>");
       if (markup !== previousSourceMarkup) {
         const focused = els.sourceGrid.contains(document.activeElement) ? document.activeElement : null;
         const summaryName = focused?.closest("details[data-source-recent]")?.dataset.sourceRecent;
@@ -7450,6 +7538,8 @@
     const SHARE_WATCH_ENUMS={priority:["High","Medium","Low","unknown"],radar:["linked","unlinked"],
       wire:["linked","unlinked","unknown"],review:["recent","month","older","unknown"],
       sort:["newest","oldest-review","priority-review"],scope:["all","latest"],expanded:["1"]};
+    const SHARE_SOURCE_ENUMS={exact:["1"],issues:["1"],eligibility:["eligible","waiting","paused","unknown"],
+      coverage:Object.keys(SOURCE_COVERAGE_LABELS),order:["health","next","history","older"]};
     const SHARE_WIRE_ENUMS = {
       period: ["1", "7", "30", "slot"], desk: DESK_IDS, eventType: Object.keys(WIRE_EVENT_LABELS), task:["any",...TASK_GROUPS.map(group=>group.id)],
       scope: ["all"], scored: ["1"], watched: ["1"], observed: ["1"], observationOrder: ["latest","capture"], summaries: ["0"], precise: ["1"]
@@ -7485,9 +7575,9 @@
         hash === "scan-history" ? { page: "sources", anchor: "scanHistory" } :
         ["findings", "scan-memo", "watchlist", "tools"].includes(hash) ? { page: "radar", anchor: hash } : null;
       if (question < 0) return place;
-      if (!["radar", "wire", "timeline","watchlist","tools"].includes(hash)) return null;
-      const watch=hash==="watchlist", tools=hash==="tools";
-      const invalid = { ...place, ...(watch||tools?{sharePage:hash}:{}), invalidView: true };
+      if (!["radar", "wire", "timeline","watchlist","tools","sources"].includes(hash)) return null;
+      const watch=hash==="watchlist", tools=hash==="tools", sources=hash==="sources";
+      const invalid = { ...place, ...(watch||tools||sources?{sharePage:hash}:{}), invalidView: true };
       if (raw.length > SHARE_MAX_HASH) return invalid;
       const query = raw.slice(question + 1);
       try { decodeURIComponent(query.replace(/\+/g, " ")); }
@@ -7497,7 +7587,7 @@
       const keys = new Set();
       const values = {};
       const radar = hash === "radar";
-      const enums = tools ? {access:TOOL_ACCESS_OPTIONS.map(row=>row[1])} : watch ? SHARE_WATCH_ENUMS : radar ? SHARE_RADAR_ENUMS : SHARE_WIRE_ENUMS;
+      const enums = sources ? SHARE_SOURCE_ENUMS : tools ? {access:TOOL_ACCESS_OPTIONS.map(row=>row[1])} : watch ? SHARE_WATCH_ENUMS : radar ? SHARE_RADAR_ENUMS : SHARE_WIRE_ENUMS;
       for (const [key, value] of params) {
         if (keys.has(key)) return invalid;
         keys.add(key);
@@ -7511,6 +7601,10 @@
             if (!validToolFilter(value)) return invalid;
           } else if (key==="compare") {
             if (!validToolComparison(value)) return invalid;
+          } else return invalid;
+        } else if (sources) {
+          if (key==="query"||key==="family") {
+            if(!validShareText(value,key==="query"?SHARE_MAX_SEARCH:160)||!value.trim())return invalid;
           } else return invalid;
         } else if (watch) {
           if (key==="query") {
@@ -7537,6 +7631,7 @@
         } else return invalid;
         values[key] = value;
       }
+      if (sources) return values.exact&&!values.query?invalid:{...place,sharePage:"sources",shared:values};
       if (tools) return values.compare&&Object.keys(values).length!==1?invalid:{...place,sharePage:"tools",shared:values};
       if (watch) return values.runId&&values.sinceRun?invalid:{...place,sharePage:"watchlist",shared:values};
       if (values.runId && values.sinceRun || values.sinceGroup && !values.sinceRun) return invalid;
@@ -7570,6 +7665,7 @@
     function showPage(page, anchor) {
       if(state.page==="home" && page!=="home") clearLatestScanBriefFeedback();
       if(state.page==="radar" && page!=="radar") clearWatchChecklistFeedback();
+      if(state.page==="sources"&&page!=="sources")clearSourceShareFeedback();
       state.page = page;
       if (page === "sources" && hasData) renderSources();
       if (anchor === "scanHistory") byId("scanHistory").open = true;
@@ -7751,6 +7847,10 @@
     }
 
     function currentSharedValues(page) {
+      if (page==="sources") {
+        const filters=sourceHealthFilters();
+        return {...filters,query:filters.query.trim()?filters.query:"",exact:filters.exact&&filters.query.trim()?"1":"",issues:filters.issues?"1":""};
+      }
       if (page==="tools") return {query:state.toolQuery,filter:state.toolFilter,access:state.toolAccessFilter};
       if (page==="watchlist") return {...state.watchFilters,scope:(state.watchScope==="all" || watchUsesFullWire())?"all":"latest",expanded:state.watchExpanded?"1":""};
       if (page === "radar") return { ...state.filters, sort: state.sort, layout: state.layout };
@@ -7777,6 +7877,9 @@
     async function copySharedView(page, override = null) {
       const exactTool=page==="tools" && override?.filter?.startsWith("id:");
       const comparisonLink=page==="tools" && validToolComparison(override?.compare);
+      const sourceLink=page==="sources",exactSource=sourceLink&&override?.exact==="1";
+      const sourceToken=sourceLink?++sourceShareToken:0,origin=document.activeElement;
+      const current=()=>!sourceLink||(sourceToken===sourceShareToken&&state.page==="sources");
       const routeName = page === "wire" && state.timeline ? "timeline" : page;
       let link;
       try {
@@ -7789,15 +7892,17 @@
         setShareStatus(page, "This view cannot be linked. Try a shorter search or clear an unsupported filter.");
         return;
       }
+      if(sourceLink)setShareStatus(page,exactSource?"Copying exact publisher link…":"Copying source view link…");
       try {
         if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") throw new Error("Clipboard unavailable");
         await navigator.clipboard.writeText(link);
-        setShareStatus(page, comparisonLink?"Comparison link copied. Includes only selected tool IDs.":exactTool?"Tool link copied. Other shelf filters and search are omitted.":"View link copied. The copied link includes the selected filters and search.");
+        if(!current())return;
+        setShareStatus(page, exactSource?"Exact publisher link copied. Other source filters are omitted.":comparisonLink?"Comparison link copied. Includes only selected tool IDs.":exactTool?"Tool link copied. Other shelf filters and search are omitted.":"View link copied. The copied link includes the selected filters and search.");
       } catch {
-        setShareStatus(page, comparisonLink?"Copy the selected comparison link manually. Includes only selected tool IDs.":exactTool?"Copy the selected tool link manually. Other shelf filters and search are omitted.":"Copy the selected view link manually. It includes the selected filters and search.", link);
+        if(!current())return;
+        setShareStatus(page, exactSource?"Copy the exact publisher link manually. Other source filters are omitted.":comparisonLink?"Copy the selected comparison link manually. Includes only selected tool IDs.":exactTool?"Copy the selected tool link manually. Other shelf filters and search are omitted.":"Copy the selected view link manually. It includes the selected filters and search.", link);
         const input = byId(`${page}ShareLink`);
-        input.focus();
-        input.select();
+        if(!sourceLink||document.activeElement===origin){input.focus();input.select();}
       }
     }
 
@@ -8053,6 +8158,19 @@
 
     function applySharedView(place) {
       const values = place.shared;
+      if (place.sharePage==="sources") {
+        resetSourceHealthFilters();
+        setSourceHealthQuery(values.query||"",values.exact==="1");
+        byId("sourceIssues").setAttribute("aria-pressed",String(values.issues==="1"));
+        byId("allSources").setAttribute("aria-pressed",String(values.issues!=="1"));
+        byId("sourceEligibilityFilter").value=values.eligibility||"";
+        byId("sourceCoverageFilter").value=values.coverage||"";
+        renderCountedOptions(byId("sourceFamilyFilter"),sourceFamilyChoices(state.sources,state.sources,values.family||""),values.family||"");
+        byId("sourceOrder").value=values.order||"health";
+        renderSources();
+        setShareStatus("sources","Opened shared source view. Current saved edition and check eligibility can change; no scan started.");
+        return;
+      }
       if (place.sharePage==="tools") {
         state.toolQuery=values.query||"";
         state.toolFilter=values.filter||"";
@@ -8293,7 +8411,7 @@
           toggleCompare(target.dataset.compareKey || target.dataset.removeCompare);
           renderComparison();
           syncCompareButtons();
-        } else if (["wire","radar","watchlist","tools"].includes(target.dataset.shareView)) {
+        } else if (["wire","radar","watchlist","tools","sources"].includes(target.dataset.shareView)) {
           void copySharedView(target.dataset.shareView);
         } else if (target.hasAttribute("data-wire-pick-jump")) {
           if(state.wirePickKeys.includes(target.dataset.wirePickJump)) {
@@ -8447,6 +8565,21 @@
         state.sourceHealthExact = false;
         byId("clearSourceHealthSearch").hidden = !state.sourceHealthQuery;
         renderSources();
+      });
+      byId("copyExactSource").addEventListener("click",()=>{
+        const name=state.sourceHealthQuery;
+        if(state.sourceHealthExact&&state.sources.filter(row=>row.name===name).length===1)void copySharedView("sources",{query:name,exact:"1"});
+      });
+      byId("sourceRecovery").addEventListener("click",event=>{
+        const key=event.target.closest("[data-source-recover]")?.dataset.sourceRecover;
+        const fields={eligibility:"sourceEligibilityFilter",coverage:"sourceCoverageFilter",family:"sourceFamilyFilter"};
+        let focus;
+        if(key==="query"){setSourceHealthQuery();focus=byId("sourceHealthSearch");}
+        else if(key==="issues"){byId("sourceIssues").setAttribute("aria-pressed","false");focus=byId("allSources");focus.setAttribute("aria-pressed","true");}
+        else if(Object.hasOwn(fields,key)){focus=byId(fields[key]);focus.value="";}
+        else return;
+        renderSources();
+        focus.focus({preventScroll:true});
       });
       byId("clearSourceFilters").addEventListener("click",()=>{
         resetSourceHealthFilters();
