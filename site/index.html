@@ -1367,6 +1367,7 @@
         <div class="section-head"><h2 id="aboutTitle">How this site works</h2></div>
         <div class="about">
           <p>Scanned on a schedule by GitHub Actions and published as a static site, so headlines are a few hours old at best. Nothing runs on or is saved to your device.</p>
+          <p>API results can show when a repository or listing was created, a community post appeared, or a paper was featured; that is not necessarily the underlying article or model release date.</p>
           <p>Every headline links to its publisher, and nothing here is written or checked by an editor. Radar rankings come from keyword rules, so check the source before acting.</p>
           <p>Tier 1 is a company's own channel, Tier 2 a publication or vendor blog, and Tier 3 a community source anyone can post to.</p>
         </div>
@@ -1609,7 +1610,8 @@
         const publishedAt = pick(item, "published_at");
         const date = pick(item, "date");
         const capturedAt = pick(item, "captured_at");
-        // The best time known: when it was published, else the day, else when a scan first saw it.
+        // The recorded source event (publication, post, listing or featured time),
+        // else its day, else when a scan first saw it. Legacy field names stay stable.
         const moment = parseMoment(publishedAt) || parseDay(date) || parseMoment(capturedAt);
         const desk = pick(item, "desk");
         return {
@@ -1625,7 +1627,7 @@
           capturedAt,
           signal: pick(item, "signal"),
           when: moment ? moment.getTime() : 0,
-          // Set only when the feed gave a time of day. Charts by the hour use this.
+          // Set only when the source gave an exact event time. Charts by the hour use this.
           precise: parseMoment(publishedAt)?.getTime() ?? 0
         };
       }).sort((a, b) => b.when - a.when);
@@ -2082,16 +2084,42 @@
 
     /* ---------- Headline times ---------- */
 
+    const SOURCE_EVENT_LABELS = new Map([
+      ["OpenRouter: Free models", "Listed"],
+      ["Hugging Face: Trending GGUF", "Hub repo created"],
+      ["Hugging Face: Trending models", "Hub repo created"],
+      ["Hugging Face: Daily papers", "Featured"],
+      ["GitHub: New local AI", "Repo created"],
+      ["Hacker News: AI", "HN posted"],
+      ["Hacker News: Show HN", "HN posted"],
+      ["Hacker News: LLMs", "HN posted"],
+      ["Hacker News: Claude, GPT and Gemini", "HN posted"]
+    ]);
+
+    function sourceEventLabel(item) {
+      return SOURCE_EVENT_LABELS.get(item.sourceName) || "";
+    }
+
+    function sourceEventTime(item, label) {
+      const kind = sourceEventLabel(item);
+      return kind ? `${kind} ${label}` : label;
+    }
+
     function agoLabel(item) {
       const published = parseMoment(item.publishedAt);
       if (published) {
-        const minutes = Math.max(1, Math.round((Date.now() - published.getTime()) / 60000));
-        if (minutes < 60) return `${minutes}m ago`;
-        if (minutes < 60 * 24) return `${Math.round(minutes / 60)}h ago`;
-        if (minutes < 60 * 24 * 7) return `${Math.round(minutes / 1440)}d ago`;
-        return published.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+        const elapsed = Date.now() - published.getTime();
+        if (elapsed < 0) {
+          const kind = sourceEventLabel(item);
+          return `${kind ? kind + " · " : ""}Source time ahead (${clockLabel(item.publishedAt)})`;
+        }
+        const minutes = Math.max(1, Math.round(elapsed / 60000));
+        if (minutes < 60) return sourceEventTime(item, `${minutes}m ago`);
+        if (minutes < 60 * 24) return sourceEventTime(item, `${Math.round(minutes / 60)}h ago`);
+        if (minutes < 60 * 24 * 7) return sourceEventTime(item, `${Math.round(minutes / 1440)}d ago`);
+        return sourceEventTime(item, published.toLocaleDateString(undefined, { month: "short", day: "numeric" }));
       }
-      if (item.date) return relativeDay(item.date);
+      if (parseDay(item.date)) return sourceEventTime(item, relativeDay(item.date));
       // No publish date came with it, and this page never invents one.
       const seen = clockLabel(item.capturedAt);
       return seen ? `Seen ${seen}` : "Date unknown";
@@ -2100,15 +2128,17 @@
     // Banners keep running between refreshes, so they show a fixed time that can't go out of date.
     function fixedLabel(item) {
       const published = parseMoment(item.publishedAt);
-      if (published) return clockLabel(item.publishedAt);
-      if (item.date) return shortDay(item.date);
+      if (published) return sourceEventTime(item, clockLabel(item.publishedAt));
+      if (parseDay(item.date)) return sourceEventTime(item, shortDay(item.date));
       const seen = clockLabel(item.capturedAt);
       return seen ? `Seen ${seen}` : "Date unknown";
     }
 
     function whenTag(item) {
-      const stamp = item.publishedAt || item.date || "";
-      return `<time ${stamp ? `datetime="${safeText(stamp)}" title="${safeText(clockLabel(item.publishedAt) || stamp)}"` : ""}>${safeText(agoLabel(item))}</time>`;
+      const exact = parseMoment(item.publishedAt), day = parseDay(item.date);
+      const stamp = exact ? item.publishedAt : day ? item.date : parseMoment(item.capturedAt) ? item.capturedAt : "";
+      const title = exact || day ? sourceEventTime(item, exact ? clockLabel(stamp) : stamp) : fixedLabel(item);
+      return `<time ${stamp ? `datetime="${safeText(stamp)}" title="${safeText(title)}"` : ""}>${safeText(agoLabel(item))}</time>`;
     }
 
     /* ---------- Tapes and boards ---------- */
@@ -2510,8 +2540,8 @@
       return new Date(time).toLocaleTimeString(undefined, { hour: "numeric" });
     }
 
-    // Counts headlines into equal time buckets ending now. Only headlines whose feed gave a
-    // time of day are counted, because a bare date can't be placed in an hour.
+    // Counts headlines into equal time buckets ending now. Only exact recorded
+    // source-event times are counted, because a bare date can't be placed in an hour.
     function bucketCounts(items, buckets, bucketMs) {
       const now = state.asOf;
       const counts = new Array(buckets).fill(0);
@@ -2554,6 +2584,12 @@
       return { start: ranges[0].start, end: ranges.at(-1).end };
     }
 
+    function activityTimeNote(days, total, omitted) {
+      return days === 1
+        ? `${total} latest-view headlines by exact source-event time (publication, post, listing or featured time)${omitted ? ` · ${omitted} without a precise time excluded` : ""}`
+        : `${total} headlines in latest Wire · By local day, using source date or first seen`;
+    }
+
     function renderActivity() {
       const days = state.activityDays;
       document.querySelectorAll("[data-days]").forEach(button => {
@@ -2565,9 +2601,7 @@
       const total = counts.reduce((sum, value) => sum + value, 0);
       const peak = Math.max(1, ...counts);
       const omitted = items.length - total;
-      const note = days === 1
-        ? `${total} latest-view headlines by publication time${omitted ? ` · ${omitted} without a precise time excluded` : ""}`
-        : `${total} headlines in latest Wire · By local day, using first seen when undated`;
+      const note = activityTimeNote(days, total, omitted);
       els.activityNote.textContent = note;
       els.activity.replaceChildren(...ranges.map((range, index) => {
         const value = counts[index];
@@ -2719,7 +2753,7 @@
         weekday: "long", month: "short", day: "numeric", year: "numeric"
       }) : "Date unknown";
       const time = (published || seen)?.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-      return { date, label: seen ? `Seen ${time}` : time || (day ? "Time unknown" : "Undated") };
+      return { date, label: seen ? `Seen ${time}` : day ? sourceEventTime(item, time || "Time unknown") : "Undated" };
     }
 
     function renderTimeline(pool) {
@@ -2971,9 +3005,17 @@
 
     /* ---------- Shared story parts ---------- */
 
+    function findingDateKind(item) {
+      if (!parseDay(item.date)) return "";
+      const flags = String(item.notes || "").match(/^Flags: ([^.]*)/)?.[1]?.split(",").map(flag => flag.trim()) || [];
+      return flags.includes("publish_date_unknown") ? "Recorded" : sourceEventLabel(item);
+    }
+
     function metaLine(item) {
       const source = [item.sourceName || item.company, item.sourceTier].filter(Boolean).join(", ");
-      return `<div class="meta"><span class="meta-source">${safeText(source || "Source not set")}</span>${timeTag(item.date) ? `<span>${timeTag(item.date)}</span>` : ""}</div>`;
+      const date = timeTag(item.date);
+      const kind = findingDateKind(item);
+      return `<div class="meta"><span class="meta-source">${safeText(source || "Source not set")}</span>${date ? `<span>${kind ? safeText(kind) + " " : ""}${date}</span>` : ""}</div>`;
     }
 
     function storyTitle(item) {
@@ -3939,7 +3981,7 @@
       ];
       items.forEach((item, index) => {
         lines.push("", `${index + 1}. ${shortlistLine(displayHeadline(item), 230) || "Untitled finding"}`);
-        lines.push(`   ${shortlistLine(item.priority) || "Unrated"} priority · Finding date: ${shortlistLine(item.date) || "Date unknown"} · ${shortlistLine(item.sourceName) || "Source unknown"}`);
+        lines.push(`   ${shortlistLine(item.priority) || "Unrated"} priority · ${findingDateKind(item) || "Finding date"}: ${shortlistLine(item.date) || "Date unknown"} · ${shortlistLine(item.sourceName) || "Source unknown"}`);
         const summary = shortlistLine(displaySummary(item), 180);
         if (summary) lines.push(`   Recorded summary: ${summary}`);
         const guidance = shortlistLine(practicalGuidance(item), 180);
