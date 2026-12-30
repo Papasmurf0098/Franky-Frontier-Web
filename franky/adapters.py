@@ -130,17 +130,23 @@ def hugging_face_models(data: object) -> List[Dict]:
     """https://huggingface.co/docs/hub/api"""
     entries = []
     for model in _rows(data):
-        model_id = _hub_model_id(model.get("id") or model.get("modelId"))
+        primary, alias = model.get("id"), model.get("modelId")
+        if primary not in (None, "") and alias not in (None, "") and primary != alias:
+            continue
+        model_id = _hub_model_id(primary if primary not in (None, "") else alias)
         if not model_id or model.get("private") is True or model.get("disabled") is True:
             continue
         likes, downloads = _count(model.get("likes")), _count(model.get("downloads"))
         tags = [tag for tag in model.get("tags", []) if isinstance(tag, str)] if isinstance(model.get("tags"), list) else []
-        licence = _catalog_tag(next((tag.split(":", 1)[1] for tag in tags if tag.startswith("license:")), ""))
+        license_tags = {tag.split(":", 1)[1] for tag in tags if tag.startswith("license:")}
+        licence = _catalog_tag(next(iter(license_tags))) if len(license_tags) == 1 else ""
         # GGUF is an explicit format tag, not proof of access or device compatibility.
         # A missing tag never means open weights or a permissive license.
         format_name = "GGUF " if "gguf" in tags else ""
         summary = "Trending %smodel on Hugging Face%s." % (format_name, ", license %s" % licence if licence else "")
         signal = "%s and %s on Hugging Face" % (_plural(likes, "like"), _plural(downloads, "download"))
+        if len(license_tags) > 1:
+            signal += "; conflicting license tags"
         # These optional fields already come from the listing, so no model-card
         # fetch (or per-item authentication) is needed. Keep metadata in the
         # signal so additional context alone does not create a new finding.
@@ -156,6 +162,8 @@ def hugging_face_models(data: object) -> List[Dict]:
             signal += "; gated access (automatic approval mode)"
         elif gated is True:
             signal += "; gated access (account and request required)"
+        elif gated is False:
+            signal += "; access gate: explicitly not gated"
         entries.append(
             {
                 "title": model_id,
