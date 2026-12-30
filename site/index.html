@@ -282,7 +282,7 @@
 
     .search { position: relative; flex: 0 1 250px; min-width: 150px; display: block; }
     .search svg { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: var(--text-faint); pointer-events: none; }
-    .search input, .field select, .source-lookup input {
+    .search input, .field select, .source-lookup input, .watch-refine input {
       width: 100%; min-height: 38px; border-radius: 999px; font-size: 16px; border: 0;
       background: rgba(255, 255, 255, 0.05); box-shadow: inset 0 0 0 1px var(--line); color: var(--text);
       transition: box-shadow 160ms var(--ease), background-color 160ms var(--ease);
@@ -291,8 +291,8 @@
     .search kbd { position: absolute; top: 50%; right: 11px; transform: translateY(-50%); color: var(--text-faint); padding: 0 6px; box-shadow: var(--edge); border-radius: 5px; font: 0.78rem/20px var(--mono); }
     .search:focus-within kbd, .search input:not(:placeholder-shown) + kbd { display: none; }
     .search input::placeholder { color: var(--text-faint); opacity: 1; }
-    .search input:hover, .field select:hover, .source-lookup input:hover { background: rgba(255, 255, 255, 0.08); }
-    .search input:focus-visible, .field select:focus-visible, .source-lookup input:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--turquoise-400), 0 0 0 4px rgba(53, 226, 208, 0.14); }
+    .search input:hover, .field select:hover, .source-lookup input:hover, .watch-refine input:hover { background: rgba(255, 255, 255, 0.08); }
+    .search input:focus-visible, .field select:focus-visible, .source-lookup input:focus-visible, .watch-refine input:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--turquoise-400), 0 0 0 4px rgba(53, 226, 208, 0.14); }
 
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -737,6 +737,13 @@
 
     /* ---------- Sources page ---------- */
 
+    .watch-refine { margin: 6px 0; }
+    .watch-refine summary { min-height: 44px; display: flex; align-items: center; }
+    .watch-refine .filter-grid { grid-template-columns: minmax(0, 1fr); }
+    .watch-refine input { min-height: 44px; min-width: 0; border-radius: var(--radius-s); padding: 0 12px; font-size: 1rem; }
+    .watch-refine .btn { min-height: 44px; }
+    .watch-meta { font-size: .78rem; color: var(--text-faint); overflow-wrap: anywhere; }
+    .watch-body .btn { min-height: 44px; align-self: start; }
     .source-lookup { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
     .source-lookup .field { flex: 1 1 240px; max-width: 440px; min-width: 0; }
     .source-lookup input { width: 100%; min-height: 44px; border-radius: var(--radius-s); padding: 0 14px; font-size: 1rem; }
@@ -1298,6 +1305,30 @@
             </section>
             <section class="panel glass" id="watchlist" aria-labelledby="watchTitle">
               <h3 class="panel-title" id="watchTitle">Watchlist</h3>
+              <details class="more-filters watch-refine" id="watchRefine">
+                <summary>Filter watchlist <span id="watchActive"></span></summary>
+                <div class="filter-grid">
+                  <div class="field">
+                    <label for="watchSearch">Search saved watch items</label>
+                    <input id="watchSearch" type="search" autocomplete="off" placeholder="Name, topic or confirmation gap" />
+                  </div>
+                  <div class="field">
+                    <label for="watchCategory">Watch type</label>
+                    <select id="watchCategory"><option value="">All types</option></select>
+                  </div>
+                  <div class="field">
+                    <label for="watchRadar">Matching Radar record</label>
+                    <select id="watchRadar"><option value="">All watch items</option></select>
+                    <p class="filter-hint">An exact source URL match does not confirm the claim.</p>
+                  </div>
+                  <div class="field">
+                    <label for="watchSort">Order</label>
+                    <select id="watchSort"><option value="">Watch type first</option><option value="newest">Newest added</option></select>
+                  </div>
+                  <button class="btn" id="clearWatchFilters" type="button" hidden>Clear watch filters</button>
+                </div>
+              </details>
+              <p class="section-note" id="watchStatus" role="status"></p>
               <ul class="rail-list" id="watchGrid"></ul>
               <button class="btn show-more" id="watchMore" type="button" hidden></button>
             </section>
@@ -1418,6 +1449,7 @@
       sources: [],
       meta: {},
       watchExpanded: false,
+      watchFilters: { query: "", category: "", radar: "", sort: "" },
       deskShown: {},
       timeline: false,
       timelineShown: TIMELINE_STEP,
@@ -1793,12 +1825,12 @@
     }
 
     function isFrontier(item) {
-      const inWatch = state.watchlist.some(watch => {
-        if (!/frontier/i.test(watch.category || "")) return false;
-        const token = String(watch.item || "").toLowerCase().slice(0, 14);
-        return token && String(item.headline || "").toLowerCase().includes(token);
-      });
-      return inWatch || /frontier/i.test(item.summary || "");
+      const url = safeUrl(item.sourceUrl);
+      const inWatch = url && state.watchlist.some(watch =>
+        watch.category === "Frontier Watch" && watch.sourceUrl === item.sourceUrl);
+      // Preserve explicit source-summary mentions, but never transfer a watch
+      // label across publishers on the basis of a shared title prefix.
+      return Boolean(inWatch || /frontier/i.test(item.summary || ""));
     }
 
     const searchText = () => state.filters.search.toLowerCase();
@@ -1907,7 +1939,7 @@
       return choices;
     }
 
-    function renderRadarOptions(select, choices, current) {
+    function renderCountedOptions(select, choices, current) {
       const unchanged = select.options.length === choices.length && choices.every(([label, value], i) =>
         select.options[i].text === label && select.options[i].value === value);
       if (!unchanged) select.replaceChildren(...choices.map(([label, value]) => new Option(label, value)));
@@ -1915,10 +1947,10 @@
     }
 
     function renderRadarSourceOptions(selection) {
-      renderRadarOptions(els.radarSourceFilter, radarSourceChoices(state.findings, selection), state.filters.source);
+      renderCountedOptions(els.radarSourceFilter, radarSourceChoices(state.findings, selection), state.filters.source);
       const choices = [[`All tiers (${selection.tierTotal})`, ""],
         ...RADAR_TIERS.map(tier => [`${tier} (${selection.tierCounts.get(tier)})`, tier])];
-      renderRadarOptions(els.radarTierFilter, choices, state.filters.tier);
+      renderCountedOptions(els.radarTierFilter, choices, state.filters.tier);
     }
 
     function renderMentionOptions(selection) {
@@ -1928,7 +1960,7 @@
         [`Any listed mention (${selection.any})`, "any"],
         ...MENTION_GROUPS.map(group => [`${group.label} (${selection.counts.get(group.id)})`, group.id])
       ];
-      renderRadarOptions(select, choices, state.filters.mention);
+      renderCountedOptions(select, choices, state.filters.mention);
     }
 
     function mentionDetails(item) {
@@ -3256,37 +3288,103 @@
         ${reportUrl.startsWith("reports/") ? `<a class="text-link" href="${safeText(reportUrl)}" target="_blank" rel="noopener noreferrer">Open full report ${ICON_OUT}</a>` : ""}`;
     }
 
-    function renderWatchlist() {
-      const items = [...state.watchlist].sort((a, b) =>
-        (WATCH_RANK[a.category] ?? 9) - (WATCH_RANK[b.category] ?? 9) ||
-        String(b.dateAdded).localeCompare(String(a.dateAdded)));
-      if (!items.length) {
-        els.watchGrid.innerHTML = `<li class="memo-text">Nothing on the watchlist yet.</li>`;
-        els.watchMore.hidden = true;
-        return;
+    function matchingWatchFinding(item) {
+      return safeUrl(item.sourceUrl) ? state.findingsByUrl.get(item.sourceUrl) : undefined;
+    }
+
+    function selectWatchRows(rows, filters) {
+      const { query, category, radar, sort } = filters;
+      const terms = String(query || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const categoryCounts = new Map();
+      const matches = [];
+      let categoryTotal = 0, linkedCount = 0, unlinkedCount = 0;
+      for (const item of rows) {
+        if (terms.length) {
+          const text = [item.item, item.category, item.why, item.needs, item.sourceLead, item.status].join(" ").toLowerCase();
+          if (!terms.every(term => text.includes(term))) continue;
+        }
+        const linked = Boolean(matchingWatchFinding(item));
+        const categoryOK = !category || item.category === category;
+        const radarOK = !radar || (radar === "linked" ? linked : !linked);
+        if (radarOK) {
+          categoryTotal++;
+          if (item.category) categoryCounts.set(item.category, (categoryCounts.get(item.category) || 0) + 1);
+        }
+        if (categoryOK) {
+          if (linked) linkedCount++;
+          else unlinkedCount++;
+        }
+        if (categoryOK && radarOK) matches.push(item);
       }
+      matches.sort((a, b) =>
+        (sort === "newest" ? 0 : (WATCH_RANK[a.category] ?? 9) - (WATCH_RANK[b.category] ?? 9)) ||
+        String(b.dateAdded || "").localeCompare(String(a.dateAdded || "")));
+      return { matches, categoryCounts, categoryTotal, linkedCount, unlinkedCount };
+    }
+
+    function watchDate(label, value) {
+      return parseDay(value) ? `${label} <time datetime="${safeText(value)}">${safeText(shortDay(value))}</time>` : "";
+    }
+
+    function watchCard(item) {
+      const url = safeUrl(item.sourceUrl);
+      const lead = safeText(item.sourceLead || "Source");
+      const frontier = /frontier/i.test(item.category || "");
+      const related = matchingWatchFinding(item);
+      const added = watchDate("Added", item.dateAdded);
+      const reviewed = watchDate("Last reviewed (scanner)", item.lastReviewed);
+      const meta = [added, reviewed, safeText(item.status || "")].filter(Boolean).join(" · ");
+      return `
+        <li class="watch-item">
+          <details data-watch-id="${safeText(item.id || "")}">
+            <summary>
+              <span class="chip is-category ${frontier ? "is-frontier" : ""}">${safeText(item.category || "Watch")}</span>
+              <span class="watch-title">${safeText(item.item)}</span>
+            </summary>
+            <div class="watch-body">
+              ${meta ? `<p class="watch-meta">${meta}</p>` : ""}
+              ${item.why ? `<p>${safeText(item.why)}</p>` : ""}
+              ${item.needs ? `<p><b>Needs confirmation:</b> ${safeText(item.needs)}</p>` : ""}
+              ${related ? `<button class="btn" type="button" data-finding="${safeText(related.id)}" aria-haspopup="dialog">Also on Radar</button><p class="watch-meta">Same recorded source URL, not confirmation.</p>` : ""}
+              ${url ? `<a class="text-link" href="${safeText(url)}" target="_blank" rel="noopener noreferrer">${lead} ${ICON_OUT}</a>` : `<p>${lead}</p>`}
+            </div>
+          </details>
+        </li>`;
+    }
+
+    let previousWatchMarkup = null;
+    function renderWatchlist() {
+      const filters = state.watchFilters;
+      const selection = selectWatchRows(state.watchlist, filters);
+      const items = selection.matches;
+      const categories = [...new Set(state.watchlist.map(item => item.category).filter(Boolean))].sort((a,b) =>
+        (WATCH_RANK[a] ?? 9) - (WATCH_RANK[b] ?? 9) || a.localeCompare(b));
+      const choices = [[`All types (${selection.categoryTotal})`, ""],
+        ...categories.map(name => [`${name} (${selection.categoryCounts.get(name) || 0})`, name])];
+      if (filters.category && !categories.includes(filters.category)) choices.push([`${filters.category} (not in this edition)`, filters.category]);
+      renderCountedOptions(byId("watchCategory"), choices, filters.category);
+      renderCountedOptions(byId("watchRadar"), [
+        [`All watch items (${selection.linkedCount + selection.unlinkedCount})`, ""],
+        [`Also on Radar (${selection.linkedCount})`, "linked"],
+        [`No exact Radar match (${selection.unlinkedCount})`, "unlinked"]
+      ], filters.radar);
+      const active = Object.values(filters).filter(Boolean).length;
+      byId("watchActive").textContent = active ? `(${active})` : "";
+      byId("clearWatchFilters").hidden = !active;
       const shown = state.watchExpanded ? items : items.slice(0, WATCH_PREVIEW);
-      els.watchGrid.innerHTML = shown.map(item => {
-        const url = safeUrl(item.sourceUrl);
-        const lead = safeText(item.sourceLead || "Source");
-        const frontier = /frontier/i.test(item.category || "");
-        return `
-          <li class="watch-item">
-            <details>
-              <summary>
-                <span class="chip is-category ${frontier ? "is-frontier" : ""}">${safeText(item.category || "Watch")}</span>
-                <span class="watch-title">${safeText(item.item)}</span>
-              </summary>
-              <div class="watch-body">
-                ${item.why ? `<p>${safeText(item.why)}</p>` : ""}
-                ${item.needs ? `<p><b>Needs confirmation:</b> ${safeText(item.needs)}</p>` : ""}
-                ${url ? `<a class="text-link" href="${safeText(url)}" target="_blank" rel="noopener noreferrer">${lead} ${ICON_OUT}</a>` : `<p>${lead}</p>`}
-              </div>
-            </details>
-          </li>`;
-      }).join("");
+      const status = byId("watchStatus");
+      const message = `Showing ${shown.length} of ${items.length}${active ? " matching" : ""} watch items (${state.watchlist.length} retained).`;
+      if (status.textContent !== message) status.textContent = message;
+      const openIds = new Set([...els.watchGrid.querySelectorAll("details[open]")].map(detail => detail.dataset.watchId).filter(Boolean));
+      const markup = shown.length ? shown.map(watchCard).join("") :
+        `<li class="memo-text">${state.watchlist.length ? "No watch items match. Try fewer watch filters." : "Nothing on the watchlist yet."}</li>`;
+      if (previousWatchMarkup !== markup) {
+        els.watchGrid.innerHTML = markup;
+        previousWatchMarkup = markup;
+        els.watchGrid.querySelectorAll("details").forEach(detail => { if (openIds.has(detail.dataset.watchId)) detail.open = true; });
+      }
       els.watchMore.hidden = items.length <= WATCH_PREVIEW;
-      els.watchMore.textContent = state.watchExpanded ? "Show fewer" : `Show all ${items.length}`;
+      els.watchMore.textContent = state.watchExpanded ? "Show fewer" : `Show all ${items.length} matching`;
     }
 
     function renderTools() {
@@ -4086,9 +4184,28 @@
         clearFilters();
         if (els.clearFilters.hidden) byId("moreFilters").querySelector("summary").focus();
       });
+      [["watchSearch", "query"], ["watchCategory", "category"], ["watchRadar", "radar"], ["watchSort", "sort"]].forEach(([id, key]) => {
+        const field = byId(id);
+        field.addEventListener(key === "query" ? "input" : "change", () => {
+          state.watchFilters[key] = key === "query" ? field.value.trim() : field.value;
+          state.watchExpanded = false;
+          renderWatchlist();
+        });
+      });
+      byId("clearWatchFilters").addEventListener("click", () => {
+        state.watchFilters = { query: "", category: "", radar: "", sort: "" };
+        ["watchSearch", "watchCategory", "watchRadar", "watchSort"].forEach(id => { byId(id).value = ""; });
+        state.watchExpanded = false;
+        renderWatchlist();
+        byId("watchSearch").focus();
+      });
       els.watchMore.addEventListener("click", () => {
         state.watchExpanded = !state.watchExpanded;
         renderWatchlist();
+        // Continue reading at the first newly shown item; after collapse,
+        // return focus to the expansion control.
+        const next = state.watchExpanded && els.watchGrid.querySelectorAll("summary")[WATCH_PREVIEW];
+        (next || els.watchMore).focus({ preventScroll: !next });
       });
       window.addEventListener("hashchange", route);
     }
