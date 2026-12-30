@@ -5362,6 +5362,7 @@
       const rows=tools.filter(tool => matchesToolAccess(tool, access) && matchesToolQuery(tool,query) &&
         (!filter || (filter === "mode:local" && localCapableTool(tool)) ||
           (filter === "mode:releases" && configuredToolReleaseSource(tool)) ||
+          (filter === "mode:connections" && toolConnectionRows(tool).length > 0) ||
           (filter.startsWith("category:") && tool.category === filter.slice(9))));
       const terms=toolWords(query);
       return terms.length?rows.sort((a,b)=>toolQueryRank(a,terms)-toolQueryRank(b,terms)):rows;
@@ -5380,6 +5381,7 @@
         [`All tools (${pool.length})`, ""],
         [`Local-capable (${pool.filter(localCapableTool).length})`, "mode:local"],
         [`Configured release channel (${pool.filter(configuredToolReleaseSource).length})`, "mode:releases"],
+        [`Documented local connections (${pool.filter(tool=>toolConnectionRows(tool).length>0).length})`, "mode:connections"],
         ...categories.map(category => [`${category} (${pool.filter(tool => tool.category === category).length})`, `category:${category}`])
       ];
       if (current.startsWith("category:") && !categories.includes(current.slice(9)))
@@ -5391,7 +5393,7 @@
       ["chatgpt","ChatGPT"], ["claude","Claude"], ["gemini","Gemini"], ["zapier","Zapier"],
       ["hugging-face","Hugging Face"], ["ollama","Ollama"], ["lm-studio","LM Studio"], ["whisper","Whisper"],
       ["fish-speech","Fish Audio"], ["mlx-audio","MLX Audio"], ["transformers-js","Transformers.js"], ["n8n","n8n"],
-      ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"], ["llm-cli","LLM CLI"], ["open-interpreter-rust","Open Interpreter"], ["omlx","oMLX"], ["mlx-vlm","MLX-VLM"], ["docling","Docling"], ["qwen-code","Qwen Code"]
+      ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"], ["llm-cli","LLM CLI"], ["open-interpreter-rust","Open Interpreter"], ["omlx","oMLX"], ["mlx-vlm","MLX-VLM"], ["docling","Docling"], ["qwen-code","Qwen Code"], ["llama-cpp","llama.cpp"]
     ]);
     const TOOL_RELEASE_SOURCES = new Map([["piper","Piper Releases"],["mcp-inspector","MCP Inspector Releases"],["mlx-audio","MLX Audio Releases"],["hermes-agent","Hermes Agent Stable Releases"],["pocketpal","PocketPal AI Releases"],["anythingllm","AnythingLLM Releases"],["ollama","Ollama Releases"],["llm-cli","LLM CLI Releases"],["open-interpreter-rust","Open Interpreter Rust Releases"],["omlx","oMLX Releases"],["mlx-vlm","MLX-VLM Releases"],["docling","Docling Releases"],["qwen-code","Qwen Code Releases"]]);
 
@@ -5433,7 +5435,8 @@
       {client:"anythingllm",provider:"lm-studio",detail:"Run LM Studio's local inference server and select a compatible model in AnythingLLM.",docs:"https://docs.anythingllm.com/setup/llm-configuration/local/lmstudio"},
       {client:"anythingllm",provider:"omlx",detail:"Start an oMLX server with a compatible MLX model, then select its documented provider in AnythingLLM.",docs:"https://docs.anythingllm.com/setup/llm-configuration/local/omlx"},
       {client:"llm-cli",provider:"ollama",detail:"Use the documented llm-ollama plugin with a configured Ollama model.",docs:"https://llm.datasette.io/en/stable/plugins/directory.html"},
-      {client:"llm-cli",provider:"lm-studio",detail:"Use the documented llm-lmstudio plugin or a configured compatible endpoint.",docs:"https://llm.datasette.io/en/stable/plugins/directory.html"}
+      {client:"llm-cli",provider:"lm-studio",detail:"Use the documented llm-lmstudio plugin or a configured compatible endpoint.",docs:"https://llm.datasette.io/en/stable/plugins/directory.html"},
+      {client:"open-interpreter-rust",provider:"llama-cpp",detail:"Rust 0.0.71 standard archive excludes llama-server and GGUF weights; supply a compatible engine and model. Check release-specific requirements.",docs:"https://github.com/openinterpreter/openinterpreter/releases/tag/rust-v0.0.71"}
     ];
 
     function toolConnectionRows(tool) {
@@ -5480,11 +5483,12 @@
     }
 
     function toolCard(tool) {
-      const news = toolNewsPreview(tool), releases = toolReleasePreview(tool), connections=toolConnectionMarkup(tool);
+      const news = toolNewsPreview(tool), releases = toolReleasePreview(tool), connections=toolConnectionMarkup(tool), connectionCount=toolConnectionRows(tool).length;
       return `<li data-tool-card="${safeText(tool.id)}">
         <p class="tool-name">${tool.officialUrl ? `<a class="text-link tool-link" href="${safeText(tool.officialUrl)}" target="_blank" rel="noopener noreferrer" aria-label="${safeText(tool.name)} official documentation">${safeText(tool.name)} ${ICON_OUT}</a>` : safeText(tool.name)}</p>
         ${tool.useCase ? `<p class="tool-use">${safeText(tool.useCase)}</p>` : ""}
         ${tool.access ? `<p class="tool-access">${safeText(tool.access)}</p>` : ""}
+        ${connectionCount ? `<p class="tool-access">${connectionCount} documented local connection${connectionCount===1?"":"s"}</p>` : ""}
         ${tool.why || news || releases || connections ? `<details class="tool-detail" data-tool-id="${safeText(tool.id)}"><summary>Why this tool / news</summary>
           ${tool.why ? `<p class="tool-use">${safeText(tool.why)}</p>` : ""}
           ${connections}

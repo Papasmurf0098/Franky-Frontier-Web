@@ -51,3 +51,25 @@ class DocumentedToolConnections(unittest.TestCase):
           assert.equal(toolConnectionRows({id:"other"}).length,0);
           state.tools=[omlx];assert.equal(toolConnectionMarkup(omlx),"");
         """)
+
+    def test_llama_cpp_connection_scope_and_discovery(self):
+        self.check(r"""
+          const llama={id:"llama-cpp",name:"llama.cpp",category:"Local models",access:"Laptop | Code | Runs locally"},
+            interpreter={id:"open-interpreter-rust",name:"Open Interpreter (Rust)",category:"Agent tools",access:"Laptop | Code | Runs locally"},
+            other={id:"other",name:"Other",category:"Local models",access:"Laptop | Code | Runs locally"};
+          state.tools=[llama,interpreter,other];
+          assert.deepEqual(toolConnectionRows(llama).map(x=>x.target.id),["open-interpreter-rust"]);
+          assert.deepEqual(toolConnectionRows(interpreter).map(x=>x.target.id),["llama-cpp"]);
+          assert.match(toolConnectionMarkup(llama),/rust-v0\.0\.71/);
+          assert.match(toolConnectionMarkup(llama),/GGUF/);
+          assert.equal(TOOL_NEWS_TERMS.get("llama-cpp"),"llama.cpp");
+          assert.equal(TOOL_RELEASE_SOURCES.has("llama-cpp"),false);
+          assert.deepEqual(selectToolRows(state.tools,"mode:connections").map(x=>x.id),["llama-cpp","open-interpreter-rust"]);
+          assert.deepEqual(toolFilterChoices(state.tools,"","device:laptop","llama.cpp").find(x=>x[1]==="mode:connections"),["Documented local connections (1)","mode:connections"]);
+          assert.deepEqual(relatedToolFilters(interpreter,"mode:connections","device:laptop","llama.cpp"),{filter:"mode:connections",access:"device:laptop",query:""});
+          assert.match(toolCard(llama),/1 documented local connection/);
+          assert.doesNotMatch(toolCard(other),/documented local connection/);
+          state.tools=[llama,other];
+          assert.equal(selectToolRows(state.tools,"mode:connections").length,0);
+          assert.equal(toolConnectionMarkup(llama),"");
+        """)

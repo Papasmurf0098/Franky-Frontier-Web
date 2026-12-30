@@ -185,6 +185,14 @@
       "core_use_case": "Terminal coding agent for files, commands and development workflows",
       "accessibility": "Laptop | Code | Runs locally",
       "why_foundational": "Open-source coding client; a compatible local server and model can be configured instead of hosted inference. Ollama and LM Studio are documented local providers. Hosted providers and account options vary; review tool permissions, code execution, model support, network/telemetry settings and costs. Local client does not guarantee offline operation, privacy or hardware fit.\nOfficial source: https://github.com/QwenLM/qwen-code"
+    },
+    {
+      "tool_id": "llama-cpp",
+      "tool_name": "llama.cpp",
+      "category": "Local models",
+      "core_use_case": "Run compatible GGUF language models and serve local inference",
+      "accessibility": "Laptop | Code | Runs locally",
+      "why_foundational": "C/C++ inference engine with CLI and local server, including supported macOS/Metal builds. Compatible GGUF weights must be obtained separately; memory and context requirements vary by model and runtime. Review model licenses, server binding, network access and tool permissions (especially file read/write); no guaranteed hardware fit or offline setup.\nOfficial source: https://github.com/ggml-org/llama.cpp"
     }
   ]
 }
