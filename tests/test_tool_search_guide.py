@@ -57,3 +57,22 @@ class ToolSearchGuide(unittest.TestCase):
           state.tools=[other];assert.equal(releaseGuideForSource("MLX-VLM Releases"),null);
           state.tools=[vlm];state.sources=[];assert.equal(releaseGuideForSource("MLX-VLM Releases"),null);
         """)
+
+    def test_search_ranks_exact_name_first_and_release_facet_is_exact(self):
+        self.check("""
+          const rows=[
+            {id:"mlx-vlm",name:"MLX-VLM",category:"Local models",access:"Laptop | Code | Runs locally | Apple Silicon-focused",useCase:"Visual tools",why:"MLX audio models"},
+            {id:"fake",name:"MLX Audio notes",category:"Speech",access:"Laptop | Code",why:"Third-party"},
+            {id:"mlx-audio",name:"MLX Audio",category:"Speech",access:"Laptop | Code | Runs locally | Apple Silicon-focused",useCase:"Speech"}
+          ];
+          state.sources=[{name:"MLX-VLM Releases",status:"circuit_open"},{name:"MLX Audio Releases",status:"ok"},{name:"Fake releases"}];
+          assert.deepEqual(selectToolRows(rows,"","","mlx audio").map(x=>x.id),["mlx-audio","fake","mlx-vlm"]);
+          assert.deepEqual(selectToolRows(rows,"").map(x=>x.id),["mlx-vlm","fake","mlx-audio"]);
+          assert.deepEqual(selectToolRows(rows,"mode:releases").map(x=>x.id),["mlx-vlm","mlx-audio"]);
+          assert.deepEqual(selectToolRows(rows,"mode:releases","platform:apple-silicon","mlx audio").map(x=>x.id),["mlx-audio","mlx-vlm"]);
+          assert.deepEqual(toolFilterChoices(rows,"","","mlx audio").find(x=>x[1]==="mode:releases"),["Configured release channel (2)","mode:releases"]);
+          assert.equal(relatedToolFilters(rows[0],"mode:releases","","mlx").filter,"mode:releases");
+          assert.equal(relatedToolFilters(rows[1],"mode:releases","","mlx").filter,"");
+          state.sources=[{name:"Other MLX-VLM Releases"},{name:"MLX Audio Releases"}];
+          assert.deepEqual(selectToolRows(rows,"mode:releases").map(x=>x.id),["mlx-audio"]);
+        """)

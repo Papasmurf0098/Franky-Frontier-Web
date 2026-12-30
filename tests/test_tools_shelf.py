@@ -101,7 +101,7 @@ class ToolsShelfUI(unittest.TestCase):
             assert.deepEqual(selectToolRows(tools,"category:Speech").map(x=>x.id),["a","b"]);
             assert.equal(selectToolRows(tools,"category:Missing").length,0);
             assert.deepEqual(toolFilterChoices(tools,"category:Missing"),[
-             ["All tools (4)",""],["Local-capable (2)","mode:local"],
+             ["All tools (4)",""],["Local-capable (2)","mode:local"],["Configured release channel (0)","mode:releases"],
              ["Automation (1)","category:Automation"],["Local models (1)","category:Local models"],
              ["Speech (2)","category:Speech"],["Missing (not on this edition’s shelf)","category:Missing"]
             ]);

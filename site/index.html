@@ -1512,11 +1512,11 @@
               <div class="field tool-filter">
                 <label for="toolQuery">Search tool names or uses</label>
                 <input id="toolQuery" type="search" maxlength="120" placeholder="e.g. OCR, speech, MLX" aria-describedby="toolQueryHint" autocomplete="off"/>
-                <p class="filter-hint" id="toolQueryHint">Matches curated text, not a verified capability.</p>
+                <p class="filter-hint" id="toolQueryHint">Name matches first, then curated text; not a verified capability.</p>
                 <button class="btn" id="clearToolQuery" type="button" hidden>Clear tool search</button>
               </div>
               <div class="field tool-filter">
-                <label for="toolFilter">Tool category</label>
+                <label for="toolFilter">Tool type or tracking</label>
                 <select id="toolFilter"><option value="">All tools</option></select>
               </div>
               <div class="field tool-filter">
@@ -5137,10 +5137,21 @@
       return Boolean(terms.length && terms.every(term=>words.some(word=>word.startsWith(term))));
     }
 
+    function toolQueryRank(tool,terms) {
+      const name=toolWords(tool.name), matches=words=>terms.every(term=>words.some(word=>word.startsWith(term)));
+      if (name.join(" ")===terms.join(" ")) return 0;
+      if (matches(name)) return 1;
+      if (matches(toolWords([tool.name,tool.useCase,tool.category].filter(Boolean).join(" ")))) return 2;
+      return 3;
+    }
+
     function selectToolRows(tools, filter, access = "", query = "") {
-      return tools.filter(tool => matchesToolAccess(tool, access) && matchesToolQuery(tool,query) &&
+      const rows=tools.filter(tool => matchesToolAccess(tool, access) && matchesToolQuery(tool,query) &&
         (!filter || (filter === "mode:local" && localCapableTool(tool)) ||
+          (filter === "mode:releases" && configuredToolReleaseSource(tool)) ||
           (filter.startsWith("category:") && tool.category === filter.slice(9))));
+      const terms=toolWords(query);
+      return terms.length?rows.sort((a,b)=>toolQueryRank(a,terms)-toolQueryRank(b,terms)):rows;
     }
 
     function toolAccessChoices(tools, filter, query = "") {
@@ -5155,6 +5166,7 @@
       const choices = [
         [`All tools (${pool.length})`, ""],
         [`Local-capable (${pool.filter(localCapableTool).length})`, "mode:local"],
+        [`Configured release channel (${pool.filter(configuredToolReleaseSource).length})`, "mode:releases"],
         ...categories.map(category => [`${category} (${pool.filter(tool => tool.category === category).length})`, `category:${category}`])
       ];
       if (current.startsWith("category:") && !categories.includes(current.slice(9)))
@@ -5176,9 +5188,14 @@
       return ids.length===1 ? state.tools.find(tool=>tool.id===ids[0])||null : null;
     }
 
+    function configuredToolReleaseSource(tool) {
+      const name=TOOL_RELEASE_SOURCES.get(tool.id);
+      return name && state.sources.some(row=>row.name===name)?name:"";
+    }
+
     function toolReleasePreview(tool) {
-      const source = TOOL_RELEASE_SOURCES.get(tool.id);
-      const configured = state.sources.find(row => row.name === source);
+      const source=configuredToolReleaseSource(tool);
+      const configured=state.sources.find(row=>row.name===source);
       if (!source || !configured) return null;
       const wire = state.headlines.filter(row => row.sourceName === source).length;
       const archiveCount = state.wireAll === null ? undefined : state.wireAll.filter(row=>row.sourceName===source).length;
