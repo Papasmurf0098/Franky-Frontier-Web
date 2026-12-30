@@ -2416,7 +2416,11 @@
       { id: "tts", label: "Speech synthesis / TTS", patterns: [/\b(?:text[- ]to[- ]speech|tts|voice clon(?:e|ing)|speech synthesis)\b/i], tags: ["text-to-speech"] },
       { id: "asr", label: "Speech recognition / transcription", patterns: [/\b(?:speech[- ]to[- ]text|automatic speech recognition|speech recognition|asr|transcription|transcribe(?:s|d)?)\b/i], tags: ["automatic-speech-recognition"] },
       { id: "rag", label: "Document retrieval / RAG", patterns: [/\bRAG\b/, /\b(?:retrieval[- ]augmented generation|document retrieval|document search)\b/i], tags: [] },
-      { id: "image", label: "Image generation", patterns: [/\b(?:text[- ]to[- ]image|image generation|image synthesis)\b/i], tags: ["text-to-image"] }
+      { id: "image", label: "Image generation", patterns: [/\b(?:text[- ]to[- ]image|image generation|image synthesis)\b/i], tags: ["text-to-image"] },
+      { id: "coding", label: "Coding agents / code generation", patterns: [/\b(?:coding agents?|code generation|code completion|code assistants?|AI coding)\b/i], tags: [] },
+      { id: "vision", label: "Image understanding", patterns: [/\b(?:image[- ]to[- ]text|image[- ]text[- ]to[- ]text|vision[- ]language models?|visual question answering|image captioning)\b/i], tags: ["image-to-text","image-text-to-text","visual-question-answering"] },
+      { id: "document", label: "Document parsing / OCR / Q&A", patterns: [/\b(?:OCR|optical character recognition|document (?:parsing|conversion|extraction|question answering|layout analysis)|PDF (?:parsing|conversion|extraction))\b/i], tags: ["document-question-answering"] },
+      { id: "video", label: "Video generation", patterns: [/\b(?:text[- ]to[- ]video|image[- ]to[- ]video|image[- ]text[- ]to[- ]video|video generation|video synthesis)\b/i], tags: ["text-to-video","image-to-video","image-text-to-video"] }
     ];
 
     function catalogTaskTag(item) {

@@ -100,3 +100,33 @@ class RadarTaskLeads(unittest.TestCase):
             assert.ok(!matchesSearch(radar,"library tag"));
             assert.ok(matchesSearch({...radar,notes:"task tag: text-generation"},"text-generation"));
         """)
+
+    def test_coding_visual_document_video_groups_require_explicit_evidence(self):
+        self.check(r"""
+          const row={headline:"Coding agents with vision-language models",summary:"No OCR yet; text-to-video is a comparison"};
+          assert.deepEqual(taskEvidence(row).map(x=>x.id),["coding","vision","document","video"]);
+          assert.deepEqual(taskEvidence(row).map(x=>x.field),["Headline","Headline","Summary","Summary"]);
+          assert.deepEqual(taskEvidence({headline:"AI app, code, video, document, images",atHomeUse:"OCR and code generation"}),[]);
+          for (const [tag,id] of [["image-to-text","vision"],["image-text-to-text","vision"],["visual-question-answering","vision"],
+                                  ["document-question-answering","document"],["text-to-video","video"],["image-to-video","video"],["image-text-to-video","video"]]) {
+            const item={headline:"Synthetic catalog row",sourceName:"Hugging Face: Trending GGUF",sourceUrl:"https://huggingface.co/synthetic/model",notes:"task tag: "+tag};
+            assert.deepEqual(taskEvidence(item),[{id,term:tag,field:"Catalog task tag"}],tag);
+            assert.deepEqual(taskEvidence({...item,sourceName:"Unrelated publisher"}),[]);
+            assert.deepEqual(taskEvidence({...item,sourceUrl:"https://other.test/model"}),[]);
+          }
+          assert.deepEqual(taskEvidence({headline:"Synthetic catalog row",sourceName:"Hugging Face: Trending GGUF",sourceUrl:"https://huggingface.co/synthetic/model",notes:"task tag: text-generation"}),[]);
+          assert.deepEqual(taskEvidence({headline:"Video-text-to-text",summary:"Video classification and document retrieval"}).map(x=>x.id),["rag"]);
+          state.findings=[
+            {...row,id:"a",access:"Laptop | Code"},
+            {id:"b",headline:"Video generation",access:"Phone | No-code"},
+            {id:"c",headline:"Image captioning",access:"Laptop | Code"}
+          ];
+          Object.assign(state.filters,{task:"vision",access:"Laptop"});
+          const out=selectRadarRows(state.findings,"");
+          assert.deepEqual(out.matches.map(x=>x.id),["a","c"]);
+          assert.equal(out.taskCounts.get("video"),1);
+          assert.equal(out.taskCounts.get("coding"),1);
+          assert.equal(out.taskCounts.get("document"),1);
+          assert.deepEqual(parseViewHash(makeSharedFragment("radar",{task:"document",access:"Laptop"})).shared,{task:"document",access:"Laptop"});
+          assert.match(taskDetails(row),/not verified capability/);
+        """)
