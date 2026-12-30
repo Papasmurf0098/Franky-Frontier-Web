@@ -785,7 +785,7 @@
     .tool-connection { display: grid; justify-items: start; gap: 3px; }
     .tool-filter select, .tool-filter input { width: 100%; min-width: 0; min-height: 44px; }
     .tool-filter input { padding: 0 14px; border-radius: var(--radius-s); }
-    .tool-filter .btn, #wireToolGuide { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+    .tool-filter .btn, #wireToolGuide, #toolRecovery .btn, #wirePublisherGuides a { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
     .tool-link { min-height: 32px; }
     .scoring-evidence { margin-block: 10px; overflow-wrap: anywhere; }
     .scoring-evidence .btn { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
@@ -1290,6 +1290,7 @@
         <p class="section-note" id="wireFamilyNote" hidden>Publisher family groups recorded sources, not the subject of a story.</p>
         <button class="btn" id="wireFamilyHealth" type="button" hidden>Check this configured family’s sources</button>
         <button class="btn" id="wireToolGuide" type="button" hidden></button>
+        <div class="source-lookup" id="wirePublisherGuides" hidden></div>
         <div class="source-lookup" id="wireRunFilter" hidden>
           <p class="section-note" id="wireRunNote"></p>
           <button type="button" class="btn" id="clearWireRun">Clear scan filter</button>
@@ -1625,8 +1626,9 @@
                 <button class="btn" id="clearToolQuery" type="button" hidden>Clear tool search</button>
               </div>
               <div class="field tool-filter">
-                <label for="toolFilter">Tool type or tracking</label>
-                <select id="toolFilter"><option value="">All tools</option></select>
+                <label for="toolFilter">Tool type, workflow or tracking</label>
+                <select id="toolFilter" aria-describedby="toolWorkflowNote"><option value="">All tools</option></select>
+                <p class="filter-hint" id="toolWorkflowNote"></p>
               </div>
               <div class="field tool-filter">
                 <label for="toolAccessFilter">Access or setup</label>
@@ -1660,6 +1662,7 @@
                 </details>
               </section>
               <p class="watch-meta" id="toolStatus" role="status"></p>
+              <div class="source-lookup" id="toolRecovery" hidden></div>
               <ul class="rail-list" id="toolsGrid"></ul>
             </section>
           </aside>
@@ -4579,6 +4582,16 @@
         if (releaseTool) toolGuide.dataset.toolGuide=releaseTool.id;
         else delete toolGuide.dataset.toolGuide;
       }
+      const publisherGuides=byId("wirePublisherGuides");
+      if(publisherGuides) {
+        const markup=publisherGuideMarkup(source);
+        publisherGuides.hidden=!markup;
+        if(publisherGuides.innerHTML!==markup){
+          const focused=publisherGuides.contains(document.activeElement)?document.activeElement.dataset.sourceToolGuide:"";
+          publisherGuides.innerHTML=markup;
+          if(focused)([...publisherGuides.querySelectorAll("a")].find(a=>a.dataset.sourceToolGuide===focused)||byId("wireSource")).focus({preventScroll:true});
+        }
+      }
       const deskId = byId("wireDesk").value;
       const onlyScored = byId("wireScored").getAttribute("aria-pressed") === "true";
       const onlyWatched = byId("wireWatched").getAttribute("aria-pressed") === "true";
@@ -5854,16 +5867,46 @@
       return 3;
     }
 
+    // Hand-curated task roles, not a tested integration or an automatic recommendation.
+    const TOOL_WORKFLOWS = new Map([
+      ["workflow:narration",{label:"EPUB / document to narration",roles:[
+        ["docling","Convert source document"],["llm-cli","Run repeatable text prompts with a configured model"],
+        ["fish-speech","Speech synthesis option"],["mlx-audio","Apple Silicon speech synthesis option"],["piper","Local text-to-speech option"]]}],
+      ["workflow:transcription",{label:"Audio to text",roles:[
+        ["whisper","Speech recognition option"],["whisper-cpp","Local speech recognition option"],["mlx-audio","Apple Silicon transcription option"]]}],
+      ["workflow:documents",{label:"Local document research",roles:[
+        ["docling","Convert supported documents"],["mlx-vlm","Model-dependent image and document understanding"],
+        ["anythingllm","Document retrieval workspace"],["open-webui","Self-hosted document and chat workspace"]]}],
+      ["workflow:agents",{label:"Local coding and agents",roles:[
+        ["qwen-code","Terminal coding client"],["local-code","Permitted local workspace and agent runtime"],
+        ["hermes-agent","Configurable agent runtime"],["open-interpreter-rust","Terminal agent"],
+        ["llm-cli","Repeatable model prompts and scripting"],["mcp-inspector","Inspect and test MCP tools"]]}],
+      ["workflow:visual",{label:"Local image and video generation",roles:[
+        ["draw-things","Apple-device diffusion app"],["comfyui","Node-based generation workflows"]]}]
+    ]);
+
+    function toolWorkflowNote(filter) {
+      const group=TOOL_WORKFLOWS.get(filter);
+      return group?group.label+": separate roles and alternatives, not a tested pipeline. Check each tool, model, data permissions and setup.":
+        "Choose a workflow for curated starting points across tool categories.";
+    }
+    function workflowRole(tool,filter) {
+      return TOOL_WORKFLOWS.get(filter)?.roles.find(([id])=>id===tool.id)?.[1]||"";
+    }
+
     function selectToolRows(tools, filter, access = "", query = "") {
       const exact=filter?.startsWith("id:")?exactTool(filter.slice(3),tools):null;
+      const group=TOOL_WORKFLOWS.get(filter);
       const rows=tools.filter(tool => matchesToolAccess(tool, access) && matchesToolQuery(tool,query) &&
         (!filter || (filter === "mode:local" && localCapableTool(tool)) ||
           (filter === "mode:releases" && configuredToolReleaseSource(tool)) ||
           (filter === "mode:connections" && toolConnectionRows(tool).length > 0) ||
           (filter.startsWith("id:") && tool===exact) ||
+          (group && exactTool(tool.id,tools)===tool && workflowRole(tool,filter)) ||
           (filter.startsWith("category:") && tool.category === filter.slice(9))));
       const terms=toolWords(query);
-      return terms.length?rows.sort((a,b)=>toolQueryRank(a,terms)-toolQueryRank(b,terms)):rows;
+      const roleOrder=tool=>group?group.roles.findIndex(([id])=>id===tool.id):0;
+      return terms.length||group?rows.sort((a,b)=>(terms.length?toolQueryRank(a,terms)-toolQueryRank(b,terms):0)||roleOrder(a)-roleOrder(b)):rows;
     }
 
     function toolAccessChoices(tools, filter, query = "") {
@@ -5880,6 +5923,8 @@
         [`Local-capable (${pool.filter(localCapableTool).length})`, "mode:local"],
         [`Configured release channel (${pool.filter(configuredToolReleaseSource).length})`, "mode:releases"],
         [`Documented local connections (${pool.filter(tool=>toolConnectionRows(tool).length>0).length})`, "mode:connections"],
+        ...[...TOOL_WORKFLOWS].filter(([key])=>key===current||selectToolRows(tools,key).length).map(([key,group])=>
+          [`Workflow: ${group.label} (${selectToolRows(tools,key,access,query).length})`,key]),
         ...categories.map(category => [`${category} (${pool.filter(tool => tool.category === category).length})`, `category:${category}`])
       ];
       if (current.startsWith("category:") && !categories.includes(current.slice(9)))
@@ -5903,7 +5948,7 @@
     }
 
     function validToolFilter(value) {
-      return ["mode:local","mode:releases","mode:connections"].includes(value) ||
+      return TOOL_WORKFLOWS.has(value) || ["mode:local","mode:releases","mode:connections"].includes(value) ||
         (value.startsWith("category:") && validShareText(value.slice(9),160)) ||
         (value.startsWith("id:") && validToolId(value.slice(3)));
     }
@@ -5940,6 +5985,16 @@
 
     // Shared publisher coverage is explicitly separate from exact release channels.
     const TOOL_ANNOUNCEMENT_SOURCES=new Map([["draw-things","Draw Things Announcements"],["local-code","Draw Things Announcements"]]);
+    function announcementGuidesForSource(source) {
+      if(!source||!state.sources.some(row=>row.name===source))return [];
+      return [...TOOL_ANNOUNCEMENT_SOURCES].filter(([,name])=>name===source).map(([id])=>exactTool(id)).filter(Boolean);
+    }
+    function publisherGuideMarkup(source) {
+      const guides=announcementGuidesForSource(source);
+      if(!guides.length)return "";
+      return `<p class="section-note">Related publisher guides (not product-specific release links):</p>`+
+        guides.map(guide=>`<p><a class="text-link" data-source-tool-guide="${safeText(guide.id)}" href="${safeText(makeSharedFragment("tools",{filter:"id:"+guide.id}))}">Open ${safeText(guide.name)} tool guide</a></p>`).join("");
+    }
     function toolAnnouncementPreview(tool) {
       if(!exactTool(tool.id))return null;
       const source=TOOL_ANNOUNCEMENT_SOURCES.get(tool.id),configured=state.sources.find(row=>row.name===source);
@@ -6190,13 +6245,14 @@
       }
     }
 
-    function toolCard(tool) {
+    function toolCard(tool,filter="") {
       const news = toolNewsPreview(tool), releases = toolReleasePreview(tool), announcements=toolAnnouncementPreview(tool), connections=toolConnectionMarkup(tool), connectionCount=toolConnectionRows(tool).length;
       const shareable=Boolean(exactTool(tool.id)),ambiguous=toolIdCount(tool.id)>1;
       return `<li data-tool-card="${safeText(tool.id)}">
         <p class="tool-name">${tool.officialUrl ? `<a class="text-link tool-link" href="${safeText(tool.officialUrl)}" target="_blank" rel="noopener noreferrer" aria-label="${safeText(tool.name)} official documentation">${safeText(tool.name)} ${ICON_OUT}</a>` : safeText(tool.name)}</p>
         ${tool.useCase ? `<p class="tool-use">${safeText(tool.useCase)}</p>` : ""}
         ${tool.access ? `<p class="tool-access">${safeText(tool.access)}</p>` : ""}
+        ${workflowRole(tool,filter)?`<p class="tool-access">Workflow role: ${safeText(workflowRole(tool,filter))}</p>`:""}
         ${ambiguous?`<p class="tool-access">Ambiguous tool ID; exact guide actions unavailable in this edition.</p>`:""}
         ${connectionCount ? `<p class="tool-access">${connectionCount} documented local connection${connectionCount===1?"":"s"}</p>` : ""}
         ${toolCompareButtons(tool)}
@@ -6236,6 +6292,29 @@
     }
 
     let previousToolMarkup = null;
+    const TOOL_RECOVERY_FIELDS=[["access","access"],["query","search"],["filter","tool type or workflow"]];
+    function toolRecoveryChoices(rows,filters) {
+      if(!rows.length||selectToolRows(rows,filters.filter,filters.access,filters.query).length)return [];
+      return TOOL_RECOVERY_FIELDS.filter(([key])=>filters[key]).map(([key,label])=>{
+        const values={...filters,[key]:""};
+        return {key,label,count:selectToolRows(rows,values.filter,values.access,values.query).length};
+      }).filter(choice=>choice.count>0).sort((a,b)=>b.count-a.count);
+    }
+    function toolRecoveryMarkup(rows,filters) {
+      if(!rows.length||!TOOL_RECOVERY_FIELDS.some(([key])=>filters[key])||selectToolRows(rows,filters.filter,filters.access,filters.query).length)return "";
+      const choices=toolRecoveryChoices(rows,filters);
+      return `<p class="section-note">${choices.length?"Clear one filter to restore matches; other selections stay unchanged.":"No single filter removal restores matches. Adjust filters or clear all."} Tool comparison selections stay unchanged.</p>`+
+        choices.map(({key,label,count})=>`<button class="btn" type="button" data-tool-recover="${key}">Clear ${label} (${count})</button>`).join("");
+    }
+    function renderToolRecovery(filters) {
+      const box=byId("toolRecovery"),markup=toolRecoveryMarkup(state.tools,filters);
+      box.hidden=!markup;
+      if(box.innerHTML===markup)return;
+      const focused=box.contains(document.activeElement)?document.activeElement.dataset.toolRecover:"";
+      box.innerHTML=markup;
+      if(focused)(box.querySelector(`[data-tool-recover="${focused}"]`)||byId("toolFilter")).focus({preventScroll:true});
+    }
+
     function renderTools() {
       const query=state.toolQuery;
       const tools = selectToolRows(state.tools, state.toolFilter, state.toolAccessFilter,query);
@@ -6249,7 +6328,10 @@
       const missing=requested && !exactTool(requested);
       const message = `Showing ${tools.length} of ${state.tools.length} tools.` + (missing?(toolIdCount(requested)>1?" Exact guide ID is ambiguous in this edition; clear the filter to browse other tools.":" Exact guide not on this edition’s shelf; clear the filter to browse other tools."):"");
       if (status.textContent !== message) status.textContent = message;
-      const markup = tools.length ? tools.map(toolCard).join("") :
+      const note=byId("toolWorkflowNote"),hint=toolWorkflowNote(state.toolFilter);
+      if(note.textContent!==hint)note.textContent=hint;
+      renderToolRecovery({filter:state.toolFilter,access:state.toolAccessFilter,query});
+      const markup = tools.length ? tools.map(tool=>toolCard(tool,state.toolFilter)).join("") :
         `<li class="memo-text">${state.tools.length ? "No tools match this filter." : "No tools on the shelf yet."}</li>`;
       if (markup !== previousToolMarkup) {
         const openIds = new Set([...els.toolsGrid.querySelectorAll("details[open]")].map(detail => detail.dataset.toolId));
@@ -6572,6 +6654,7 @@
             : `<p class="source-history">${retained.toLocaleString()} retained Wire (recorded publisher name${retained?" · all in latest view":""})</p>`}
           ${radarCount ? `<p><button class="text-link" type="button" data-radar-source="${safeText(source.name)}">${radarCount} on Radar (all retained) ${ICON_OUT}</button></p>` : ""}
           ${guideLink ? `<p><a class="text-link" data-source-tool-guide="${safeText(guide.id)}" href="${safeText(guideLink)}">Open ${safeText(guide.name)} tool guide</a></p>` : ""}
+          ${publisherGuideMarkup(source.name)}
         </li>`;
     }
 
@@ -8536,6 +8619,15 @@
       byId("toolAccessFilter").addEventListener("change", event => {
         state.toolAccessFilter = event.currentTarget.value;
         renderTools();
+      });
+      byId("toolRecovery").addEventListener("click",event=>{
+        const key=event.target.closest("[data-tool-recover]")?.dataset.toolRecover;
+        const fields={filter:["toolFilter","toolFilter"],access:["toolAccessFilter","toolAccessFilter"],query:["toolQuery","toolQuery"]};
+        if(!Object.hasOwn(fields,key))return;
+        const [property,id]=fields[key];
+        state[property]="";
+        renderTools();
+        byId(id).focus({preventScroll:true});
       });
       byId("clearToolFilters").addEventListener("click", () => {
         state.toolFilter = "";
