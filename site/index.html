@@ -1178,6 +1178,7 @@
           <div>
             <h2 id="desksTitle" tabindex="-1">The wire</h2>
             <p class="section-note"><span id="wireStatus" role="status">Loading headlines...</span> <a class="text-link" id="radarHits" href="#radar" hidden></a> <span id="radarEmptyHits" hidden></span> <button class="text-link wire-radar-search" id="radarAllHits" type="button" data-open-radar-search title="Show all Radar matches and clear other Radar filters" hidden></button></p>
+            <p class="section-note" id="wireLatestAttempt" hidden></p>
             <p class="section-note" id="wireExactSearch" hidden>Exact saved URL lookup. Older headlines may need retained Wire; other filters still apply. <button class="text-link" id="wireExactWatch" type="button" data-exact-watch-search hidden></button></p>
           </div>
           <nav class="wire-views" aria-label="Wire layout">
@@ -4002,6 +4003,12 @@
         else link.removeAttribute("aria-current");
       });
       byId("resetWire").hidden = !filtered;
+      const latestAttempt = byId("wireLatestAttempt");
+      if (latestAttempt) {
+        latestAttempt.hidden = !state.meta.generatedAt;
+        const markup = latestSavedWireMarkup();
+        if (latestAttempt.innerHTML !== markup) latestAttempt.innerHTML = markup;
+      }
       els.wireStatus.textContent = filtered
         ? `${pool.length} of ${total} headlines match.${byObservation ? " Latest observation first." : ""}`
         : `${total} headlines from ${sources} sources, newest first.`;
@@ -5694,6 +5701,24 @@
       return (id ? rows.find(row => row.runId === id) : rows[0]) || null;
     }
 
+    function latestSavedWireMarkup(includeOriginal = true) {
+      const attempt = latestSavedAttempt();
+      if (!attempt) return state.scanHistory === null
+        ? "Saved scan history unavailable in this edition."
+        : "Latest saved attempt unavailable in this edition.";
+      const count = scanCount(attempt.retainedWire);
+      const recorded = scanCount(attempt.newWire);
+      const original = includeOriginal
+        ? recorded === null ? " · original output count not recorded" : ` · ${recorded} originally recorded`
+        : "";
+      const prefix = includeOriginal ? "Latest saved attempt: " : "";
+      if (count === null) return prefix + "retained Wire count unavailable" + original + ".";
+      if (count === 0) return prefix + "No retained Wire headlines" + original + ".";
+      if (!scanRunId(attempt.runId)) return prefix + "retained Wire lookup unavailable.";
+      const link = makeSharedFragment("timeline", { runId: attempt.runId, scope: "all" });
+      return prefix + `<a class="text-link" data-history-wire href="${safeText(link)}" title="Open retained headlines first captured in the latest saved attempt">${count} retained Wire headline${count === 1 ? "" : "s"}</a>` + original + ".";
+    }
+
     function describeLastScan() {
       const latest = state.summaries[0], attempt = latestSavedAttempt();
       if (!latest && !attempt) return "No scans yet";
@@ -5707,8 +5732,9 @@
       const when = clockLabel(finished) || (started ? `started ${clockLabel(started)} (finish not recorded)` :
         latest?.runDate ? `${latest.runDate} (time not recorded)` : "time not recorded");
       const coverageLink = ' <a class="text-link" href="#scan-history">Coverage</a>';
+      const wireLink = attempt ? " · " + latestSavedWireMarkup(false) : "";
       if (status === "failed" || status === "offline" || status === "interrupted")
-        return `Last recorded scan: <strong>${safeText(status)}</strong> (${safeText(when)}).${coverageLink}`;
+        return `Last recorded scan: <strong>${safeText(status)}</strong> (${safeText(when)}).${coverageLink}${wireLink}`;
       const values = attempt ? [attempt.newWire, attempt.newRadar, attempt.updatedRadar, attempt.watch]
         : [latest?.headlinesCount, latest?.findingsCount, latest?.updatedCount, latest?.watchCount].map(scanCount);
       const [headlines, found, updated, watch] = values;
@@ -5724,7 +5750,7 @@
       const partial = status === "completed_with_errors" || affected > 0;
       const issue = partial ? ` · <strong>${status === "completed_with_errors" ? "Incomplete coverage" : "Partial coverage"}</strong>${affected ? ` (${affected} source${affected === 1 ? "" : "s"} unread or deferred)` : ""}.${coverageLink}` :
         coverage?.unknown ? ` · ${coverage.unknown} outcome${coverage.unknown === 1 ? "" : "s"} unclassified.${coverageLink}` : "";
-      return `Last recorded scan: <strong>${safeText(when)}</strong>, ${safeText(parts.join(", ") || "nothing new")}${issue}`;
+      return `Last recorded scan: <strong>${safeText(when)}</strong>, ${safeText(parts.join(", ") || "nothing new")}${issue}${wireLink}`;
     }
 
     function utcMinute(value) {
