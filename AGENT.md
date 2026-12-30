@@ -162,6 +162,7 @@ The owner's brief (November 14, 2026): sleek, not blocky. Glass where it helps, 
 - **Glass has to stay readable.** New colors must pass the contrast test against the worst-case backdrop, and glass keeps its solid fallbacks. If the background gets brighter, raise `BRIGHTEST_BACKDROP` in the test first.
 - **The background image is drawn in the page.** CSS gradients light the page. The spotlight landscape is drawn once on a canvas by `drawFrontier`. No outside fonts, images or scripts, and the page's Content-Security-Policy would block them anyway.
 - **All paths are relative.** Pages serves the site from `/<repo>/`, so a path starting with `/` misses it.
+- **Source links are ordinary credential-free web URLs.** `safeUrl` rejects ambiguous authorities, userinfo, raw controls and backslashes before browser normalization, including historic snapshots.
 - **Pages are sections switched by the address after `#`.** There's still one HTML file and no build step. An unknown hash, like the skip link's `#main`, leaves the current page showing.
 - **The home page may repeat itself.** A headline can be on a tape, a board and a tile at once, because the home page is for glancing. The Wire page lists each headline once.
 - **Every number is counted from the data.** The 24-hour counts, the hourly chart and the per-source tape come from headline times. The chart only counts headlines whose feed gave a time of day, and says how many it left out.

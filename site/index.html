@@ -1321,6 +1321,11 @@
                     <p class="filter-hint" id="statusHint">Last recorded state, not a count of revisions.</p>
                   </div>
                   <div class="field">
+                    <label for="radarLicenseFilter">Recorded Hub license tag</label>
+                    <select id="radarLicenseFilter" aria-describedby="radarLicenseHint"><option value="">All findings</option></select>
+                    <p class="filter-hint" id="radarLicenseHint">Model-card metadata, not verified rights or access.</p>
+                  </div>
+                  <div class="field">
                     <label for="radarWatchFilter">Watchlist context</label>
                     <select id="radarWatchFilter" aria-describedby="radarWatchHint"><option value="">All findings</option></select>
                     <p class="filter-hint" id="radarWatchHint">Same recorded URL only; absence is not verification.</p>
@@ -1506,7 +1511,7 @@
 
     const ICON_OUT = `<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 8.5 3.5M4 3.5h4.5V8"/></svg>`;
 
-    const RADAR_DEFAULT_FILTERS = Object.freeze({ view: "all", runId: "", priority: "", status: "", access: "", barrier: "", category: "", mention: "", task: "", source: "", tier: "", period: "", repeat: "", watch: "", search: "" });
+    const RADAR_DEFAULT_FILTERS = Object.freeze({ view: "all", runId: "", priority: "", status: "", access: "", barrier: "", category: "", mention: "", task: "", source: "", tier: "", period: "", repeat: "", watch: "", license: "", search: "" });
 
     const state = {
       page: "home",
@@ -1582,6 +1587,7 @@
       radarPeriod: byId("radarPeriod"),
       repeatFilter: byId("repeatFilter"),
       radarWatchFilter: byId("radarWatchFilter"),
+      radarLicenseFilter: byId("radarLicenseFilter"),
       searchFilter: byId("searchFilter"),
       clearFilters: byId("clearFilters"),
       editionDate: byId("editionDate"),
@@ -1608,10 +1614,17 @@
     }
 
     function safeUrl(url) {
-      // Links come from third-party feeds, so anything like javascript: must never become an href.
+      // Historic snapshots are untrusted too. Mirror the scanner's ordinary,
+      // credential-free HTTP(S) authority boundary instead of relying on
+      // URL(), which silently normalizes some ambiguous addresses.
+      if (typeof url !== "string" || /[\u0000-\u001f\u007f\\]/.test(url)) return "";
+      const value = url.trim();
+      const authority = value.match(/^https?:\/\/([^/?#]+)/i)?.[1];
+      if (!authority || /[\s%@]/.test(authority)) return "";
       try {
-        const parsed = new URL(String(url || ""));
-        return ["http:", "https:"].includes(parsed.protocol) ? parsed.href : "";
+        const parsed = new URL(value);
+        return ["http:", "https:"].includes(parsed.protocol) && parsed.hostname && !parsed.username && !parsed.password
+          ? parsed.href : "";
       } catch {
         return "";
       }
@@ -2180,10 +2193,11 @@
       const sourceCounts = new Map();
       const tierCounts = new Map(RADAR_TIERS.map(tier => [tier, 0]));
       const statusCounts = new Map(RADAR_STATUSES.map(status => [status, 0]));
+      const licenseCounts = new Map();
       const matches = [];
       let total = 0, any = 0, taskTotal = 0, taskAny = 0, sourceTotal = 0, tierTotal = 0, statusTotal = 0;
-      let watchLinked = 0, watchUnlinked = 0;
-      const { source, tier, status, mention, task, watch } = state.filters;
+      let watchLinked = 0, watchUnlinked = 0, licenseTotal = 0, licenseAny = 0, licenseMissing = 0;
+      const { source, tier, status, mention, task, watch, license } = state.filters;
       for (const item of items) {
         if (!matchesRadarBase(item, latestRunId)) continue;
         const mentions = sourceMentions(item);
@@ -2195,35 +2209,45 @@
         const statusOK = !status || item.status === status;
         const linked = state.watchByUrl.has(item.sourceUrl);
         const watchOK = !watch || (watch === "linked" ? linked : !linked);
-        if (sourceOK && tierOK && statusOK && taskOK && mentionOK) {
+        const catalog = hubModelEvidence(item);
+        const licenseOK = matchesHubLicense(catalog, license);
+        if (sourceOK && tierOK && statusOK && taskOK && mentionOK && watchOK) {
+          licenseTotal++;
+          if (catalog) {
+            licenseAny++;
+            if (catalog.license) licenseCounts.set(catalog.license, (licenseCounts.get(catalog.license) || 0) + 1);
+            else licenseMissing++;
+          }
+        }
+        if (sourceOK && tierOK && statusOK && taskOK && mentionOK && licenseOK) {
           if (linked) watchLinked++;
           else watchUnlinked++;
         }
-        if (sourceOK && tierOK && statusOK && taskOK && watchOK) {
+        if (sourceOK && tierOK && statusOK && taskOK && watchOK && licenseOK) {
           total++;
           if (mentions.length) any++;
           mentions.forEach(entry => counts.set(entry.id, counts.get(entry.id) + 1));
         }
-        if (sourceOK && tierOK && statusOK && mentionOK && watchOK) {
+        if (sourceOK && tierOK && statusOK && mentionOK && watchOK && licenseOK) {
           taskTotal++;
           if (tasks.length) taskAny++;
           new Set(tasks.map(entry => entry.id)).forEach(id => taskCounts.set(id, taskCounts.get(id) + 1));
         }
-        if (tierOK && mentionOK && statusOK && taskOK && watchOK) {
+        if (tierOK && mentionOK && statusOK && taskOK && watchOK && licenseOK) {
           sourceTotal++;
           if (item.sourceName) sourceCounts.set(item.sourceName, (sourceCounts.get(item.sourceName) || 0) + 1);
         }
-        if (sourceOK && mentionOK && statusOK && taskOK && watchOK) {
+        if (sourceOK && mentionOK && statusOK && taskOK && watchOK && licenseOK) {
           tierTotal++;
           if (tierCounts.has(item.sourceTier)) tierCounts.set(item.sourceTier, tierCounts.get(item.sourceTier) + 1);
         }
-        if (sourceOK && tierOK && mentionOK && taskOK && watchOK) {
+        if (sourceOK && tierOK && mentionOK && taskOK && watchOK && licenseOK) {
           statusTotal++;
           if (statusCounts.has(item.status)) statusCounts.set(item.status, statusCounts.get(item.status) + 1);
           if (statusOK) matches.push(item);
         }
       }
-      return { matches, counts, total, any, taskCounts, taskTotal, taskAny, sourceCounts, sourceTotal, tierCounts, tierTotal, statusCounts, statusTotal, watchLinked, watchUnlinked };
+      return { matches, counts, total, any, taskCounts, taskTotal, taskAny, sourceCounts, sourceTotal, tierCounts, tierTotal, statusCounts, statusTotal, watchLinked, watchUnlinked, licenseCounts, licenseTotal, licenseAny, licenseMissing };
     }
 
     function radarSourceChoices(items, selection) {
@@ -2242,6 +2266,20 @@
       select.value = current || "";
     }
 
+    function hubLicenseChoices(items, selection) {
+      const tags = [...new Set(items.map(item => hubModelEvidence(item)?.license).filter(Boolean))].sort((a,b) => a.localeCompare(b));
+      const choices = [
+        [`All findings (${selection.licenseTotal})`, ""],
+        [`Hub catalog only (${selection.licenseAny})`, "hub"],
+        [`No recorded Hub license tag (${selection.licenseMissing})`, "missing"],
+        ...tags.map(tag => [`${tag} (${selection.licenseCounts.get(tag) || 0})`, `tag:${tag}`])
+      ];
+      const current = state.filters.license || "";
+      if (current.startsWith("tag:") && !tags.includes(current.slice(4)))
+        choices.push([`${current.slice(4)} (not in this edition)`, current]);
+      return choices;
+    }
+
     function renderRadarSourceOptions(selection) {
       renderCountedOptions(els.radarSourceFilter, radarSourceChoices(state.findings, selection), state.filters.source);
       const choices = [[`All tiers (${selection.tierTotal})`, ""],
@@ -2249,6 +2287,7 @@
       renderCountedOptions(els.radarTierFilter, choices, state.filters.tier);
       renderCountedOptions(els.statusFilter, [[`All statuses (${selection.statusTotal})`, ""],
         ...RADAR_STATUSES.map(status => [`${status} (${selection.statusCounts.get(status)})`, status])], state.filters.status);
+      renderCountedOptions(els.radarLicenseFilter, hubLicenseChoices(state.findings, selection), state.filters.license);
       renderCountedOptions(els.radarWatchFilter, [
         [`All findings (${selection.watchLinked + selection.watchUnlinked})`, ""],
         [`Also on Watchlist (${selection.watchLinked})`, "linked"],
@@ -2318,13 +2357,14 @@
     }
 
     function matchesFilters(item, latestRunId, ignoreMention = false, filters = state.filters) {
-      const { source, tier, mention, status, task, watch } = filters;
+      const { source, tier, mention, status, task, watch, license } = filters;
       const linked = state.watchByUrl.has(item.sourceUrl);
       return matchesRadarBase(item, latestRunId, filters) &&
         (!source || item.sourceName === source) && (!tier || item.sourceTier === tier) && (!status || item.status === status) &&
         (ignoreMention || !mention || hasMention(sourceMentions(item), mention)) &&
         (!task || hasMention(taskEvidence(item), task)) &&
-        (!watch || (watch === "linked" ? linked : !linked));
+        (!watch || (watch === "linked" ? linked : !linked)) &&
+        (!license || matchesHubLicense(hubModelEvidence(item), license));
     }
 
     // Compile once per query, not for every headline or Radar finding.
@@ -2350,6 +2390,57 @@
 
     const openRouterCatalog = item => fromCatalog(item, ["OpenRouter: Free models"], "openrouter.ai");
     const hubCatalog = item => fromCatalog(item, ["Hugging Face: Trending models", "Hugging Face: Trending GGUF", "Hugging Face: Trending MLX"], "huggingface.co");
+
+    function hubModelEvidence(item) {
+      if (!hubCatalog(item)) return null;
+      // Only the known adapter's complete generated summary and bounded fields.
+      // Never turn a passing mention of a license into a catalog claim.
+      const summary = String(item.summary || "").match(/^Trending (?:(GGUF|MLX catalog|open) )?model on Hugging Face(?:, license ([A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?))?\.$/);
+      const format = summary && ["GGUF", "MLX catalog"].includes(summary[1]) ? summary[1] : "";
+      const texts = [item.notes, item.signal].filter(value => typeof value === "string");
+      let library = "", gating = "";
+      for (const text of texts) {
+        if (!library) library = text.match(/(?:^|[.;]\s*)library tag:\s*([A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?)(?=\s*(?:[;.]|$))/)?.[1] || "";
+        if (!gating) gating = text.match(/(?:^|[.;]\s*)gated access \((manual approval|automatic approval mode|account and request required)\)(?=\s*(?:[;.]|$))/)?.[1] || "";
+      }
+      return { license: summary?.[2] || "", format, task: catalogTaskTag(item), library, gating };
+    }
+
+    function hubLicenseLabel(tag) {
+      return tag === "other" ? "Other (custom license; read the model card)" : tag || "Not recorded";
+    }
+
+    function matchesHubLicense(evidence, choice) {
+      if (!choice) return true;
+      if (!evidence) return false;
+      if (choice === "hub") return true;
+      if (choice === "missing") return !evidence.license;
+      return choice === `tag:${evidence.license}` && Boolean(evidence.license);
+    }
+
+    function hubModelDetail(item) {
+      const evidence = hubModelEvidence(item);
+      if (!evidence) return "";
+      const fields = [
+        ["License tag", hubLicenseLabel(evidence.license)],
+        ["Format lead", evidence.format || "Not recorded"],
+        ["Task tag", evidence.task || "Not recorded"],
+        ["Library tag", evidence.library || "Not recorded"],
+        ["Access gate", evidence.gating || "Not recorded"]
+      ];
+      return `<details class="watch-context hub-model-context">
+        <summary>Model catalog at capture</summary>
+        <dl>${fields.map(([key,value]) => `<div><dt>${safeText(key)}</dt><dd>${safeText(value)}</dd></div>`).join("")}</dl>
+        <p class="card-note">Recorded catalog metadata, not verified rights, availability, device compatibility or memory fit. A missing access gate does not prove unrestricted download. Read the model card and license.</p>
+      </details>`;
+    }
+
+    function activeLicenseNote(item) {
+      if (!state.filters.license) return "";
+      const evidence = hubModelEvidence(item);
+      if (!evidence) return "";
+      return `<p class="mention-note"><b>Recorded license tag</b> · ${safeText(hubLicenseLabel(evidence.license))}${evidence.gating ? ` · Gated: ${safeText(evidence.gating)}` : ""}. Recheck model card.</p>`;
+    }
 
     function displayHeadline(item) {
       const headline = item.headline;
@@ -2384,8 +2475,8 @@
 
     const isSearching = () => Boolean(state.filters.search);
     const isFilteringRadar = () => {
-      const { view, runId, priority, status, access, barrier, category, mention, task, source, tier, period, repeat, watch, search } = state.filters;
-      return view !== "all" || Boolean(runId || priority || status || access || barrier || category || mention || task || source || tier || period || repeat || watch || search);
+      const { view, runId, priority, status, access, barrier, category, mention, task, source, tier, period, repeat, watch, license, search } = state.filters;
+      return view !== "all" || Boolean(runId || priority || status || access || barrier || category || mention || task || source || tier || period || repeat || watch || license || search);
     };
 
     const radarTop = () => [...state.findings].sort(byTop);
@@ -3540,6 +3631,7 @@
         ${item.summary ? `<p>${safeText(hnAttentionText(displaySummary(item), item))}</p>` : ""}
         ${mentionDetails(item)}
         ${taskDetails(item)}
+        ${hubModelDetail(item)}
         ${repeatEvidenceNote(item)}
         ${mentionActions(item)}
         ${taskActions(item)}
@@ -3675,6 +3767,7 @@
           ${item.summary ? `<p class="card-summary">${safeText(hnAttentionText(displaySummary(item), item))}</p>` : ""}
           ${activeMentionNote(item)}
           ${activeTaskNote(item)}
+          ${activeLicenseNote(item)}
           ${activeWatchNote(item)}
           ${practicalGuidance(item) ? `<p class="use"><b>At home:</b> ${safeText(practicalGuidance(item))}</p>` : ""}
           ${note ? `<p class="card-note">${safeText(note)}</p>` : ""}
@@ -3726,7 +3819,7 @@
     }
 
     function radarRecoveryActions(selection, items = state.findings, latestRunId = getLatestFindingRunId(), excludedKeys = []) {
-      const { source, tier, mention, status, task, watch } = state.filters;
+      const { source, tier, mention, status, task, watch, license } = state.filters;
       const excluded = new Set(excludedKeys);
       const candidates = [
         ["source", "publisher", source && selection.sourceTotal],
@@ -3734,7 +3827,8 @@
         ["mention", "source mention", mention && selection.total],
         ["task", "task leads", task && selection.taskTotal],
         ["status", "recorded status", status && selection.statusTotal],
-        ["watch", "Watchlist context", watch && (selection.watchLinked + selection.watchUnlinked)]
+        ["watch", "Watchlist context", watch && (selection.watchLinked + selection.watchUnlinked)],
+        ["license", "Hub license tag", license && selection.licenseTotal]
       ];
       // When no results match, preview removing each other active hidden facet
       // without changing state. Keep suggestions bounded to the three best counts.
@@ -3796,7 +3890,7 @@
     }
 
     function activeRadarFacets() {
-      const { priority, status, access, barrier, category, mention, task, source, tier, period, repeat, watch, runId } = state.filters;
+      const { priority, status, access, barrier, category, mention, task, source, tier, period, repeat, watch, license, runId } = state.filters;
       const taskLabel = TASK_GROUPS.find(group => group.id === task)?.label;
       const mentionLabel = MENTION_GROUPS.find(group => group.id === mention)?.label;
       return [
@@ -3812,6 +3906,7 @@
         ["period", period && `Last ${period} days`],
         ["repeat", repeat && "Similar-title signal"],
         ["watch", watch && (watch === "linked" ? "Also on Watchlist" : "No exact Watchlist match")],
+        ["license", license && (license === "hub" ? "Hub catalog" : license === "missing" ? "No recorded Hub license tag" : `Hub license tag: ${license.slice(4)}`)],
         ["runId", runId && `Scan: ${runId}`]
       ].filter(([, label]) => Boolean(label)).map(([key, label]) => ({ key, label }));
     }
@@ -3835,7 +3930,7 @@
       const controls = { priority: els.priorityFilter, status: els.statusFilter, access: els.deviceFilter, barrier: els.barrierFilter,
         category: els.categoryFilter, mention: els.mentionFilter, task: els.taskFilter, source: els.radarSourceFilter,
         tier: els.radarTierFilter, period: els.radarPeriod,
-        repeat: els.repeatFilter, watch: els.radarWatchFilter, runId: els.runFilter };
+        repeat: els.repeatFilter, watch: els.radarWatchFilter, license: els.radarLicenseFilter, runId: els.runFilter };
       if (!Object.hasOwn(controls, key) || !state.filters[key]) return false;
       state.filters[key] = "";
       controls[key].value = "";
@@ -4468,6 +4563,8 @@
           if (!validShareText(value, SHARE_MAX_SEARCH)) return invalid;
         } else if ((radar && key === "category") || key === "source") {
           if (!validShareText(value, 160)) return invalid;
+        } else if (radar && key === "license") {
+          if (!["hub", "missing"].includes(value) && !/^tag:[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$/.test(value)) return invalid;
         } else if (radar && key === "runId") {
           if (!/^FF-\d{4}-\d{2}-\d{2}-\d{6}(?:-\d{1,5})?$/.test(value)) return invalid;
         } else if (!radar && (key === "start" || key === "end")) {
@@ -4578,6 +4675,7 @@
       els.radarPeriod.value = state.filters.period;
       els.repeatFilter.value = state.filters.repeat;
       els.radarWatchFilter.value = state.filters.watch;
+      els.radarLicenseFilter.value = state.filters.license;
       els.searchFilter.value = state.filters.search;
     }
 
@@ -4716,6 +4814,8 @@
         if (mentions.length) lines.push(`   Source mentions: ${mentions.slice(0, 3).map(match => shortlistLine(match.term)).join(", ")} (not verified support)`);
         const tasks = taskEvidence(item);
         if (tasks.length) lines.push(`   Task leads: ${tasks.slice(0, 3).map(match => shortlistLine(match.term) + " (" + match.field + ")").join(", ")} (not verified capability)`);
+        const catalog = hubModelEvidence(item);
+        if (catalog) lines.push(`   Hub catalog at capture: license tag ${shortlistLine(hubLicenseLabel(catalog.license))}; access gate ${shortlistLine(catalog.gating || "not recorded")}. Recheck model card; no verified rights or availability.`);
         if (item.sourceTier === "Tier 3") lines.push("   Community/Tier 3 lead: verify the publisher, access and claims.");
         if (openRouterCatalog(item)) lines.push("   Catalog rates at capture only; recheck current pricing and limits; paid add-ons or fallbacks may charge.");
         const url = safeUrl(item.sourceUrl);
@@ -4758,7 +4858,7 @@
         state.sort = values.sort || "top";
         state.layout = values.layout || "cards";
         byId("moreFilters").open = Boolean(values.priority || values.status || values.access || values.barrier ||
-          values.category || values.mention || values.task || values.source || values.tier || values.period || values.repeat || values.watch || values.runId);
+          values.category || values.mention || values.task || values.source || values.tier || values.period || values.repeat || values.watch || values.license || values.runId);
       } else {
         resetWire();
         if (values.scope !== "all" && (state.wireFull || wireController)) useLatestWire();
@@ -4908,7 +5008,7 @@
           renderFilteredViews(false);
         }
       });
-      [[els.runFilter, "runId"], [els.priorityFilter, "priority"], [els.statusFilter, "status"], [els.deviceFilter, "access"], [els.barrierFilter, "barrier"], [els.categoryFilter, "category"], [els.mentionFilter, "mention"], [els.taskFilter, "task"], [els.radarSourceFilter, "source"], [els.radarTierFilter, "tier"], [els.radarPeriod, "period"], [els.repeatFilter, "repeat"], [els.radarWatchFilter, "watch"]].forEach(([element, key]) => {
+      [[els.runFilter, "runId"], [els.priorityFilter, "priority"], [els.statusFilter, "status"], [els.deviceFilter, "access"], [els.barrierFilter, "barrier"], [els.categoryFilter, "category"], [els.mentionFilter, "mention"], [els.taskFilter, "task"], [els.radarSourceFilter, "source"], [els.radarTierFilter, "tier"], [els.radarPeriod, "period"], [els.repeatFilter, "repeat"], [els.radarWatchFilter, "watch"], [els.radarLicenseFilter, "license"]].forEach(([element, key]) => {
         element.addEventListener("change", () => {
           state.filters[key] = element.value;
           if (key === "category" || key === "runId") delete state.sharedSelection[key];
