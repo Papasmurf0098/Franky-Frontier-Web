@@ -83,3 +83,55 @@ class ToolComparison(unittest.TestCase):
             assert.equal(state.toolQuery,"private query");
           })().catch(e=>{console.error(e);process.exitCode=1});
         """)
+
+    def test_comparison_notes_are_bounded_current_evidence_not_search_or_inferred_fit(self):
+        self.check(r"""
+          const ollama={id:"ollama",name:"Ollama",category:"Local models",useCase:"Run models",access:"Laptop | Low-code | Runs locally",
+            why:"<script>Memory varies\u0001 and offline setup is not guaranteed",officialUrl:"https://ollama.com/"};
+          state.tools=[ollama,{id:"anythingllm",name:"AnythingLLM"}];
+          state.sources=[{name:"Ollama Releases",retained_wire_count:4}];
+          state.headlines=[];state.wireAll=null;
+          state.toolCompareIds=["ollama","missing"];state.toolQuery="private search";
+          const notes=buildToolComparisonNotes();
+          assert.equal(notes.count,2);
+          assert.match(notes.text,/curated tool comparison/i);
+          assert.match(notes.text,/not.*benchmark/i);
+          assert.match(notes.text,/Memory varies/);assert.match(notes.text,/4 retained/);
+          assert.match(notes.text,/AnythingLLM/);
+          assert.match(notes.text,/https:\/\/docs.anythingllm.com\//);
+          assert.match(notes.text,/https:\/\/ollama.com\//);
+          assert.match(notes.text,/missing: exact guide unavailable/i);
+          assert.doesNotMatch(notes.text,/private search|<script>|\u0001/);
+          state.toolCompareIds=["ollama"];
+          assert.equal(buildToolComparisonNotes().count,0);
+        """)
+
+    def test_copy_tool_comparison_notes_has_selectable_fallback(self):
+        self.check("""
+          const status={hidden:true,textContent:""},field={hidden:true,value:"",focus(){this.focused=true},select(){this.selected=true}};
+          document.getElementById=id=>id==="toolCompareNotesStatus"?status:field;
+          Object.defineProperty(globalThis,"navigator",{configurable:true,value:{clipboard:{}}});
+          state.tools=[{id:"a",name:"A"},{id:"b",name:"B"}];state.toolCompareIds=["a","b"];
+          (async()=>{
+            await copyToolComparisonNotes();
+            assert.match(status.textContent,/manually/i);
+            assert(field.selected);assert.match(field.value,/A/);assert.match(field.value,/B/);
+          })().catch(e=>{console.error(e);process.exitCode=1});
+        """)
+
+    def test_delayed_copy_failure_does_not_restore_notes_for_old_selection(self):
+        self.check("""
+          const status={textContent:""},field={hidden:true,value:"",focus(){},select(){}},output={hidden:true};
+          document.getElementById=id=>id==="toolCompareNotesStatus"?status:id==="toolCompareNotesText"?field:output;
+          let reject;
+          Object.defineProperty(globalThis,"navigator",{configurable:true,value:{clipboard:{writeText:()=>new Promise((_,r)=>reject=r)}}});
+          state.tools=[{id:"a",name:"A"},{id:"b",name:"B"},{id:"c",name:"C"}];state.toolCompareIds=["a","b"];
+          (async()=>{
+            const copy=copyToolComparisonNotes();
+            state.toolCompareIds=["a","c"];
+            reject(new Error("Clipboard unavailable"));
+            await copy;
+            assert.equal(field.value,"");
+            assert(field.hidden);
+          })().catch(e=>{console.error(e);process.exitCode=1});
+        """)

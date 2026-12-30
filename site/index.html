@@ -1585,8 +1585,13 @@
                 <div class="compare-actions">
                   <button class="btn" type="button" id="clearToolCompare">Clear selections</button>
                   <button class="btn" type="button" id="copyToolCompareLink" disabled>Copy comparison link</button>
+                  <button class="btn" type="button" id="copyToolCompareNotes" disabled>Copy comparison notes</button>
                 </div>
                 <p class="section-note" id="toolCompareStatus" role="status"></p>
+                <div class="share-view" id="toolCompareNotesOutput" hidden>
+                  <p class="section-note" id="toolCompareNotesStatus" role="status"></p>
+                  <textarea id="toolCompareNotesText" readonly aria-label="Tool comparison notes" hidden></textarea>
+                </div>
                 <details id="toolCompareDetails">
                   <summary>Comparison details</summary>
                   <div class="compare-grid" id="toolCompareGrid"></div>
@@ -5623,33 +5628,74 @@
       </div>`;
     }
 
+    function toolCompareFields(tool) {
+      const releases=toolReleasePreview(tool),connections=toolConnectionRows(tool);
+      const releaseText=releases?`${releases.source} · ${releases.wire} latest Wire · ${releases.retained===undefined?"retained count unavailable":releases.retained+" retained"} (recorded source name, not availability)`:"No mapped release channel in this edition";
+      const connected=connections.map(row=>`${row.clientName} → ${row.providerName}`).join(" · ");
+      return [["Tool type",tool.category],["Curated use",tool.useCase],["Recorded setup labels",tool.access],
+        ["Guide and caveats",tool.why],["Configured release tracking",releaseText],
+        ["Documented local connections",connected||"No curated connection recorded; not proof none exists"]];
+    }
+
+    function toolOfficialLink(tool) {
+      const official=safeUrl(tool.officialUrl),parsed=official?new URL(official):null;
+      return parsed?.protocol==="https:"&&!parsed.username&&!parsed.password?official:"";
+    }
+
     function toolCompareCard({id,tool}) {
       const remove=`<button class="btn" type="button" data-tool-compare-remove="${safeText(id)}" aria-label="Remove ${safeText(tool?.name||id)} from tool comparison">Remove selection</button>`;
       if (!tool) return `<article class="compare-card" data-tool-compare-card="${safeText(id)}"><h4>${safeText(id)}</h4><p class="section-note">Exact guide not on this edition’s shelf or identity is ambiguous.</p>${remove}</article>`;
-      const field=(label,value)=>`<dt>${safeText(label)}</dt><dd>${safeText(value||"Not recorded")}</dd>`;
-      const releases=toolReleasePreview(tool), connections=toolConnectionRows(tool);
-      const releaseText=releases?`${releases.source} · ${releases.wire} latest Wire · ${releases.retained===undefined?"retained count unavailable":releases.retained+" retained"}`:"No mapped release channel in this edition";
-      const connected=connections.map(row=>`${row.clientName} → ${row.providerName}`).join(" · ");
-      const official=safeUrl(tool.officialUrl);
-      const parsed=official?new URL(official):null;
-      const docs=parsed?.protocol==="https:"&&!parsed.username&&!parsed.password?official:"";
+      const docs=toolOfficialLink(tool);
       return `<article class="compare-card" data-tool-compare-card="${safeText(id)}">
         <h4>${safeText(tool.name)}</h4>
-        <dl>
-          ${field("Tool type",tool.category)}
-          ${field("Curated use",tool.useCase)}
-          ${field("Recorded setup labels",tool.access)}
-          ${field("Guide and caveats",tool.why)}
-          ${field("Configured release tracking",releaseText)}
-          ${field("Documented local connections",connected||"No curated connection recorded; not proof none exists")}
-        </dl>
+        <dl>${toolCompareFields(tool).map(([label,value])=>`<dt>${safeText(label)}</dt><dd>${safeText(value||"Not recorded")}</dd>`).join("")}</dl>
         ${docs?`<a class="text-link tool-link" href="${safeText(docs)}" target="_blank" rel="noopener noreferrer">Official documentation ${ICON_OUT}</a>`:""}
         <button class="btn" type="button" data-tool-compare-guide="${safeText(id)}">Open guide</button>
         ${remove}
       </article>`;
     }
 
-    let previousToolCompareMarkup=null;
+    function buildToolComparisonNotes() {
+      if (!validToolComparison(state.toolCompareIds.join(","))) return {count:0,text:""};
+      const rows=toolComparisonRows();
+      const lines=["Franky Frontier — curated tool comparison",`Snapshot: ${shortlistLine(state.meta.generatedAt,80)||"Unknown"}`,
+        "Curated guides and recorded release context are not benchmarks or verified price, availability, privacy or hardware fit."];
+      for(const [index,row] of rows.entries()) {
+        if(!row.tool) {
+          lines.push("",`${index+1}. ${row.id}: exact guide unavailable in this edition.`);
+          continue;
+        }
+        const tool=row.tool;
+        lines.push("",`${index+1}. ${shortlistLine(tool.name)||row.id} (${row.id})`);
+        for(const [label,value] of toolCompareFields(tool)) lines.push(`   ${label}: ${shortlistLine(value,label==="Guide and caveats"?600:320)||"Not recorded"}`);
+        const docs=toolOfficialLink(tool);
+        if(docs) lines.push(`   Official documentation: ${docs}`);
+        for(const connection of toolConnectionRows(tool)) lines.push(`   Setup guide: ${shortlistLine(connection.clientName)} → ${shortlistLine(connection.providerName)}: ${connection.docs}`);
+      }
+      return {count:rows.length,text:lines.join("\n")};
+    }
+
+    let toolNotesCopyToken=0;
+    async function copyToolComparisonNotes() {
+      const {count,text}=buildToolComparisonNotes();
+      if(!count) return;
+      const selection=state.toolCompareIds.join(","),token=++toolNotesCopyToken;
+      const stillCurrent=()=>token===toolNotesCopyToken&&selection===state.toolCompareIds.join(",");
+      const status=byId("toolCompareNotesStatus"),field=byId("toolCompareNotesText"),output=byId("toolCompareNotesOutput");
+      output.hidden=false;field.hidden=true;field.value="";
+      try {
+        if(!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+        await navigator.clipboard.writeText(text);
+        if(!stillCurrent()) return;
+        status.textContent=`Copied notes for ${count} selected tool IDs.`;
+      } catch {
+        if(!stillCurrent()) return;
+        status.textContent=`Select and copy the comparison notes for ${count} tool IDs manually.`;
+        field.value=text;field.hidden=false;field.focus();field.select();
+      }
+    }
+
+    let previousToolCompareMarkup=null, previousToolCompareSelection="";
     function renderToolComparison(visibleTools=[]) {
       const panel=byId("toolComparePanel");
       if (!panel) return;
@@ -5660,7 +5706,15 @@
       panel.hidden=!state.toolCompareMode;
       if (!state.toolCompareMode) return;
       byId("clearToolCompare").disabled=!rows.length;
-      byId("copyToolCompareLink").disabled=!validToolComparison(state.toolCompareIds.join(","));
+      const selection=state.toolCompareIds.join(",");
+      byId("copyToolCompareLink").disabled=byId("copyToolCompareNotes").disabled=!validToolComparison(selection);
+      if(previousToolCompareSelection!==selection) {
+        previousToolCompareSelection=selection;
+        toolNotesCopyToken++;
+        byId("toolCompareNotesOutput").hidden=true;
+        byId("toolCompareNotesStatus").textContent="";
+        const notes=byId("toolCompareNotesText");notes.hidden=true;notes.value="";
+      }
       const outside=rows.filter(row=>row.tool&&!visibleTools.some(tool=>tool.id===row.id)).length;
       const unavailable=rows.filter(row=>!row.tool).length;
       const message=`${rows.length} of 3 selected.${outside?" "+outside+" outside current filters.":""}${unavailable?" "+unavailable+" exact guides unavailable in this edition.":""}${rows.length<2?" Choose at least two to compare.":""}${state.toolCompareNotice?" "+state.toolCompareNotice:""}`;
@@ -7822,6 +7876,7 @@
         renderTools();
         if (state.toolCompareMode) byId("toolCompareTitle").focus({preventScroll:true});
       });
+      byId("copyToolCompareNotes").addEventListener("click",()=>void copyToolComparisonNotes());
       byId("copyToolCompareLink").addEventListener("click",()=>{
         const compare=state.toolCompareIds.join(",");
         if (validToolComparison(compare)) void copySharedView("tools",{compare});
