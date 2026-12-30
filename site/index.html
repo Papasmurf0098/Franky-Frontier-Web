@@ -678,7 +678,10 @@
     .quick-view-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 8px; margin: 8px 0; }
     .compare-panel { display: grid; gap: 12px; padding: 12px; border-radius: var(--radius-s); background: rgba(255,255,255,.035); }
     #wirePickDetails > summary { min-height: 44px; cursor: pointer; padding-block: 8px; color: var(--text-soft); }
-    #wirePickList .facet-chip { min-height: 44px; }
+    #wirePickList .wire-picked-row { display: flex; flex: 1 1 100%; align-items: center; gap: 8px; min-width: 0; }
+    .wire-picked-label { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+    .wire-picked-label .text-link, #wirePickList .btn { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+    #wirePickList .btn { flex: none; }
     .compare-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .compare-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); gap: 10px; }
     #toolCompareGrid { grid-template-columns: minmax(0,1fr); }
@@ -4430,6 +4433,19 @@
       return {count,available,text:lines.join("\n")};
     }
 
+    function wirePickedMarkup(rows) {
+      return rows.map(row=>{
+        const source=shortlistLine(row.identity?.source,120)||"Unknown source";
+        const title=row.item?shortlistLine(displayHeadline(row.item),160)||"Untitled headline":"Original selected link";
+        const label=row.item?title:`Unavailable selected link from ${source}`;
+        const url=safeUrl(row.identity?.url);
+        const link=url?`<a class="text-link" data-wire-pick-origin="${safeText(row.key)}" href="${safeText(url)}" target="_blank" rel="noopener noreferrer" aria-label="Open original source: ${safeText(label)}">${safeText(title)} ${ICON_OUT}</a>`:`<span>${safeText(title)}</span>`;
+        return `<div class="wire-picked-row"><div class="wire-picked-label">${link}
+          <p class="watch-meta">${safeText(source)}${row.item?"":" · Unavailable in current loaded data"}</p>
+          </div><button class="btn" type="button" data-remove-wire-pick="${safeText(row.key)}" aria-label="Remove ${safeText(label)}">Remove</button></div>`;
+      }).join("");
+    }
+
     let previousWirePickSignature="",previousWirePickMarkup="",wirePickCopyToken=0;
     function renderWirePickPanel(pool) {
       const panel=byId("wirePickPanel");
@@ -4457,15 +4473,16 @@
         field.hidden=true;field.value="";
       }
       const list=byId("wirePickList");
-      const markup=rows.map(row=>{
-        const label=row.item?shortlistLine(displayHeadline(row.item),90)||"Untitled headline":
-          `Unavailable: ${shortlistLine(row.identity?.source,60)} · ${shortlistLine(row.identity?.url,70)}`;
-        return `<button type="button" class="facet-chip" data-remove-wire-pick="${safeText(row.key)}" aria-label="Remove ${safeText(label)}"><span>${safeText(label)}</span><span aria-hidden="true">×</span></button>`;
-      }).join("");
+      const markup=wirePickedMarkup(rows);
       if(markup!==previousWirePickMarkup) {
-        const key=list.contains(document.activeElement)?document.activeElement.dataset.removeWirePick:"";
+        const active=list.contains(document.activeElement)?document.activeElement:null;
+        const attr=active&&["data-wire-pick-origin","data-remove-wire-pick"].find(name=>active.hasAttribute(name));
+        const key=attr?active.getAttribute(attr):"";
         list.innerHTML=markup;previousWirePickMarkup=markup;
-        if(key) ([...list.querySelectorAll("button")].find(button=>button.dataset.removeWirePick===key)||list.querySelector("button")||byId("wirePickTitle")).focus({preventScroll:true});
+        if(active) {
+          const replacement=attr?[...list.querySelectorAll(`[${attr}]`)].find(node=>node.getAttribute(attr)===key):null;
+          (replacement||list.querySelector("[data-remove-wire-pick]")||byId("wirePickTitle")).focus({preventScroll:true});
+        }
       }
     }
 

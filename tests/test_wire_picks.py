@@ -73,3 +73,20 @@ class WirePicks(unittest.TestCase):
           assert.match(wirePickButton(a),/data-wire-pick-jump=/);
           assert.doesNotMatch(wirePickButton(b),/data-wire-pick-jump=/);
         """)
+
+    def test_chosen_review_has_separate_safe_original_link_and_remove_action(self):
+        self.check(r"""
+          const row={url:"https://example.test/article",sourceName:"A <source>",headline:"<script>Title"};
+          const key=wirePickKey(row),identity=parseWirePickKey(key);
+          const html=wirePickedMarkup([{key,identity,item:row}]);
+          assert.match(html,/data-wire-pick-origin=/);
+          assert.match(html,/href="https:\/\/example.test\/article"/);
+          assert.match(html,/data-remove-wire-pick=/);
+          assert.match(html,/Remove/);assert.doesNotMatch(html,/<script>|<source>/);
+          const missing=wirePickedMarkup([{key,identity,item:null}]);
+          assert.match(missing,/Unavailable in current loaded data/);
+          assert.match(missing,/Original selected link/);
+          assert.doesNotMatch(missing,/Title/);
+          const bad=wirePickedMarkup([{key:"malformed",identity:{url:"javascript:alert(1)",source:"A"},item:null}]);
+          assert.doesNotMatch(bad,/href="javascript/);
+        """)
