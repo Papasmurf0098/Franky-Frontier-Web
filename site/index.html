@@ -3985,6 +3985,8 @@
         ${mentionActions(item)}
         ${taskActions(item)}
         ${radarPublisherAction(item)}
+        ${compareButton(item,true)}
+        <p class="section-note" id="detailCompareStatus" role="status"></p>
         ${watchContextMarkup(item)}
         ${practicalGuidance(item) ? `<p class="use"><b>At home</b> · ${safeText(practicalGuidance(item))}</p>` : ""}
         ${item.notes ? `<p class="card-note">${captureNotesMarkup(item, friendlyNotes(item.notes, item))}</p>` : ""}
@@ -4046,7 +4048,8 @@
     function detailRefreshStatus(detail) {
       if (!detail || detail.edition === state.meta.generatedAt) return { status: "current" };
       const rows = detail.kind === "watch" ? state.watchlist : state.findings;
-      const item = rows.find(row => row.id === detail.id && row.sourceUrl === detail.sourceUrl);
+      const item = rows.find(row => row.id === detail.id && row.sourceUrl === detail.sourceUrl &&
+        (detail.kind !== "radar" || !detail.sourceName || row.sourceName === detail.sourceName));
       return item ? { status: "available", item } : { status: "missing" };
     }
 
@@ -4058,6 +4061,7 @@
       byId("findingRefreshNote").textContent = result.status === "available"
         ? "A newer edition is available. These details remain from the edition you opened."
         : result.status === "missing" ? "This record is no longer in the new edition. You can still read the previous details here." : "";
+      syncCompareButtons();
     }
 
     function refreshActiveDetail() {
@@ -4068,11 +4072,12 @@
     }
 
     function openDetailDialog(label, kind, item, trigger = null) {
-      activeDetail = { kind, id: item.id, sourceUrl: item.sourceUrl, edition: state.meta.generatedAt };
+      activeDetail = { kind, id: item.id, sourceUrl: item.sourceUrl, sourceName: item.sourceName || "", edition: state.meta.generatedAt };
       byId("findingRefresh").hidden = true;
       byId("refreshFinding").hidden = true;
       byId("findingRefreshNote").textContent = "";
       byId("findingKicker").textContent = label;
+      syncCompareButtons();
       const dialog = byId("findingDialog");
       if (dialog.open) {
         dialog.scrollTop = 0;
@@ -4133,13 +4138,26 @@
       return true;
     }
 
-    function compareButton(item) {
+    function allowDetailCompare(key) {
+      if (!key || activeDetail?.kind!=="radar" || activeDetail.edition!==state.meta.generatedAt) return false;
+      const matches = state.findings.filter(item=>compareKey(item)===key &&
+        item.id===activeDetail.id && item.sourceUrl===activeDetail.sourceUrl && item.sourceName===activeDetail.sourceName);
+      return matches.length===1;
+    }
+
+    function toggleDetailCompare(key) {
+      if (!allowDetailCompare(key)) return false;
+      state.compareMode = true;
+      return toggleCompare(key);
+    }
+
+    function compareButton(item, detail = false) {
       const key = compareKey(item);
-      if (!state.compareMode || !key) return "";
+      if ((!state.compareMode && !detail) || !key) return "";
       const selected = state.compareKeys.includes(key);
       return `<div class="compare-choice-group">
-        <button class="btn compare-choice" type="button" data-compare-key="${safeText(key)}" aria-pressed="${selected}" aria-disabled="${!selected && state.compareKeys.length>=COMPARE_LIMIT}" aria-label="${safeText("Compare "+displayHeadline(item))}">Compare</button>
-        <button class="btn" type="button" data-compare-jump="${safeText(key)}"${selected && state.compareKeys.length>=2 ? "" : " hidden"}>View comparison</button>
+        <button class="btn compare-choice" type="button" data-compare-key="${safeText(key)}"${detail?" data-compare-detail":""} aria-pressed="${selected}" aria-disabled="${!selected && state.compareKeys.length>=COMPARE_LIMIT}" aria-label="${safeText("Compare "+displayHeadline(item))}">Compare</button>
+        <button class="btn" type="button" data-compare-jump="${safeText(key)}"${detail?" data-compare-detail-jump":""}${selected && (detail || state.compareKeys.length>=2) ? "" : " hidden"}>View comparison</button>
       </div>`;
     }
 
@@ -4201,12 +4219,21 @@
     }
 
     function syncCompareButtons() {
+      if (!document.querySelectorAll) return;
       document.querySelectorAll("[data-compare-key]").forEach(button=>{
         const selected = state.compareKeys.includes(button.dataset.compareKey);
+        const detail = button.hasAttribute("data-compare-detail");
+        const stale = detail && !allowDetailCompare(button.dataset.compareKey);
         button.setAttribute("aria-pressed",String(selected));
-        button.setAttribute("aria-disabled",String(!selected && state.compareKeys.length>=COMPARE_LIMIT));
+        button.setAttribute("aria-disabled",String(stale || (!selected && state.compareKeys.length>=COMPARE_LIMIT)));
         const jump = button.parentElement.querySelector("[data-compare-jump]");
-        if (jump) jump.hidden = !selected || state.compareKeys.length<2;
+        if (jump) jump.hidden = stale || !selected || (!detail && state.compareKeys.length<2);
+        if (detail) {
+          const status = byId("detailCompareStatus");
+          const message = stale ? "Refresh current evidence before adding this finding to comparison." :
+            `${state.compareKeys.length} of 3 selected.${state.compareNotice?" "+state.compareNotice:""}`;
+          if (status && status.textContent!==message) status.textContent = message;
+        }
       });
     }
 
@@ -5239,11 +5266,12 @@
     }
 
     function renderRadarResults() {
-      const focusedKey = document.activeElement?.getAttribute?.("data-compare-key");
+      const focused = document.activeElement;
+      const focusedKey = focused?.closest?.("#findingDialog") ? "" : focused?.getAttribute?.("data-compare-key");
       renderTopStories();
       renderFeed();
       if (focusedKey) {
-        const exact = [...document.querySelectorAll("[data-compare-key]")].find(button=>button.dataset.compareKey===focusedKey);
+        const exact = [...document.querySelectorAll("[data-compare-key]:not([data-compare-detail])")].find(button=>button.dataset.compareKey===focusedKey);
         (exact || byId("compareToggle")).focus({preventScroll:true});
       }
     }
@@ -5981,10 +6009,28 @@
         const target = event.target.closest("button");
         if (!target) return;
         if (target.hasAttribute("data-compare-jump")) {
+          const detail = target.hasAttribute("data-compare-detail-jump");
+          if (detail && !allowDetailCompare(target.dataset.compareJump)) return;
           state.compareReturnKey = target.dataset.compareJump;
           renderComparison();
-          byId("compareTitle").focus({preventScroll:true});
-          byId("compareTitle").scrollIntoView({block:"start"});
+          if (detail) {
+            byId("findingDialog").close();
+            go("findings");
+            requestAnimationFrame(() => {
+              byId("compareTitle").focus({preventScroll:true});
+              byId("compareTitle").scrollIntoView({block:"start"});
+            });
+          } else {
+            byId("compareTitle").focus({preventScroll:true});
+            byId("compareTitle").scrollIntoView({block:"start"});
+          }
+        } else if (target.hasAttribute("data-compare-detail")) {
+          if (!allowDetailCompare(target.dataset.compareKey)) return;
+          toggleDetailCompare(target.dataset.compareKey);
+          // Update the background results without stealing focus from the dialog.
+          renderTopStories();
+          renderFeed();
+          syncCompareButtons();
         } else if (target.hasAttribute("data-compare-key") || target.hasAttribute("data-remove-compare")) {
           toggleCompare(target.dataset.compareKey || target.dataset.removeCompare);
           renderComparison();
