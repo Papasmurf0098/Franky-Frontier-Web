@@ -45,3 +45,21 @@ class ScanHistoryAttentionFilter(unittest.TestCase):
           assert.doesNotMatch(sourceCard(state.sources[0],0),/data-source-attention/);
           assert.deepEqual(scanAttentionChoices(null,[],"").map(x=>x[1]),[""]);
         """)
+
+    def test_reset_scan_controls_leaves_source_health_and_other_views_unchanged(self):
+        self.check("""
+          const controls=Object.fromEntries(["scanHistoryOutput","scanHistoryStatus","scanHistoryTrigger"].map(id=>[id,{value:"active"}]));
+          document.getElementById=id=>controls[id];
+          state.scanHistorySource="A";
+          state.scanHistoryShown=100;
+          state.sourceHealthQuery="other";
+          state.toolQuery="local";
+          assert.equal(hasScanHistoryFilters(),true);
+          resetScanHistoryFilters();
+          assert.deepEqual(Object.values(controls).map(x=>x.value),["","",""]);
+          assert.equal(state.scanHistorySource,"");
+          assert.equal(state.scanHistoryShown,SCAN_HISTORY_STEP);
+          assert.equal(hasScanHistoryFilters(),false);
+          assert.equal(state.sourceHealthQuery,"other");
+          assert.equal(state.toolQuery,"local");
+        """)

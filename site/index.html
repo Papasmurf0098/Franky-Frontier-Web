@@ -815,6 +815,7 @@
     .source-eligibility-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 12px 0; }
     .source-eligibility-controls .field { flex: 1 1 190px; max-width: 440px; min-width: 0; }
     .source-eligibility-controls select { width: 100%; min-height: 44px; }
+    #clearScanHistoryFilters { min-height: 44px; }
     .scan-history { margin: 12px 0 20px; padding: 12px 0; box-shadow: inset 0 1px 0 var(--line-soft), inset 0 -1px 0 var(--line-soft); }
     .scan-history > summary { min-height: 44px; cursor: pointer; font-weight: 600; padding: 10px 0; overflow-wrap: anywhere; }
     .scan-history-list { list-style: none; padding: 0; margin: 0; }
@@ -1605,6 +1606,7 @@
             </div>
           </div>
           <p class="section-note" id="scanHistorySourceNote" hidden>Matches exact recorded names in saved attention lists, not verified URLs or all checks. Lists may omit names; absence is not proof of a successful check.</p>
+          <button class="btn" id="clearScanHistoryFilters" type="button" hidden>Clear saved-scan filters</button>
           <p class="section-note" id="scanHistoryTotals"></p>
           <p class="section-note" id="scanHistoryResults" role="status">History unavailable until loaded.</p>
           <ol id="scanHistoryGrid" class="scan-history-list"></ol>
@@ -6011,11 +6013,22 @@
       return count?`<button class="text-link" type="button" data-source-attention="${safeText(source.name)}">Browse ${count} saved attempt${count===1?"":"s"} naming this source in attention lists ${ICON_OUT}</button>`:"";
     }
 
+    const SCAN_HISTORY_FILTER_IDS=["scanHistoryOutput","scanHistoryStatus","scanHistoryTrigger"];
+
+    function hasScanHistoryFilters() {
+      return Boolean(state.scanHistorySource || SCAN_HISTORY_FILTER_IDS.some(id=>byId(id).value));
+    }
+
+    function resetScanHistoryFilters() {
+      for (const id of SCAN_HISTORY_FILTER_IDS) byId(id).value="";
+      state.scanHistorySource="";
+      state.scanHistoryShown=SCAN_HISTORY_STEP;
+    }
+
     function openSourceAttention(name) {
       if (!scanAttentionNameCounts(state.scanHistory).has(name)) return;
-      for (const id of ["scanHistoryOutput","scanHistoryStatus","scanHistoryTrigger"]) byId(id).value="";
+      resetScanHistoryFilters();
       state.scanHistorySource=name;
-      state.scanHistoryShown=SCAN_HISTORY_STEP;
       byId("scanHistory").open=true;
       renderScanHistory();
       go("scan-history");
@@ -6118,6 +6131,7 @@
       const output = byId("scanHistoryOutput"), status = byId("scanHistoryStatus"), trigger = byId("scanHistoryTrigger");
       title.textContent = history === null ? "Recent saved scans" : `Recent saved scans (${history.length})`;
       controls.hidden = !history?.length;
+      byId("clearScanHistoryFilters").hidden=!hasScanHistoryFilters();
       const source=state.scanHistorySource, withoutSource=selectScanHistory(history,output.value,status.value,trigger.value);
       const sourceSelect=byId("scanHistorySource"), sourceChoices=scanAttentionChoices(history,withoutSource,source);
       byId("scanHistorySourceField").hidden=sourceChoices.length<=1;
@@ -6145,7 +6159,7 @@
         !history.length ? "No saved scan attempts." : `Showing ${shown.length} of ${rows.length} matching saved attempts (${history.length} retained in this view).`;
       more.hidden = rows.length <= shown.length;
       if (!more.hidden) more.textContent = `Show ${Math.min(SCAN_HISTORY_STEP, rows.length - shown.length)} more saved scans`;
-      const markup = shown.map(row=>scanHistoryCard(row,source)).join("") || (history?.length ? "<li>No saved scans match these filters.</li>" : "");
+      const markup = shown.map(row=>scanHistoryCard(row,source)).join("") || (history?.length ? "<li>No saved scans match these filters. Clear saved-scan filters to see all retained attempts.</li>" : "");
       if (markup !== previousScanHistoryMarkup) {
         const active = list.contains(document.activeElement) ? document.activeElement : null;
         const focused = active?.closest("[data-saved-run]")?.dataset.savedRun || "";
@@ -7409,7 +7423,12 @@
         renderSources();
         byId("sourceHealthSearch").focus();
       });
-      for (const id of ["scanHistoryOutput", "scanHistoryStatus", "scanHistoryTrigger"]) byId(id).addEventListener("change", () => {
+      byId("clearScanHistoryFilters").addEventListener("click",()=>{
+        resetScanHistoryFilters();
+        renderScanHistory();
+        (byId("scanHistoryControls").hidden ? byId("scanHistoryTitle") : byId("scanHistoryOutput")).focus({preventScroll:true});
+      });
+      for (const id of SCAN_HISTORY_FILTER_IDS) byId(id).addEventListener("change", () => {
         state.scanHistoryShown = SCAN_HISTORY_STEP;
         renderScanHistory();
       });
