@@ -1229,7 +1229,7 @@
         </div>
         <p class="section-note" id="wireObservationNote"></p>
         <div class="wire-observation-order field" id="wireObservationOrderField" hidden>
-          <label for="wireObservationOrder">Order observed results</label>
+          <label id="wireOrderLabel" for="wireObservationOrder">Order observed results</label>
           <select id="wireObservationOrder">
             <option value="event">Newest original event first</option>
             <option value="latest">Latest observation first</option>
@@ -1504,7 +1504,7 @@
               <div class="field tool-filter">
                 <label for="toolAccessFilter">Access or setup</label>
                 <select id="toolAccessFilter" aria-describedby="toolAccessHint"><option value="">Any access</option></select>
-                <p class="filter-hint" id="toolAccessHint">Curated device and setup labels, not a compatibility test.</p>
+                <p class="filter-hint" id="toolAccessHint">Curated device, platform focus and setup labels, not a compatibility test.</p>
                 <button class="btn" id="clearToolFilters" type="button" hidden>Clear tool filters</button>
               </div>
               <p class="watch-meta" id="toolStatus" role="status"></p>
@@ -2932,7 +2932,7 @@
     const OFFICIAL_RELEASE_CHANNELS = new Set([
       "Ollama Releases","Open WebUI Releases","ComfyUI Releases","Transformers Releases",
       "Claude Code Releases","vLLM Releases","LLM CLI Releases","MLX Audio Releases",
-      "MCP Inspector Releases","Piper Releases","Hermes Agent Stable Releases","PocketPal AI Releases","AnythingLLM Releases","Open Interpreter Rust Releases"
+      "MCP Inspector Releases","Piper Releases","Hermes Agent Stable Releases","PocketPal AI Releases","AnythingLLM Releases","Open Interpreter Rust Releases","oMLX Releases"
     ]);
     const WIRE_EVENT_LABELS = {
       release: "Official release channels", catalog: "Model catalog listings",
@@ -3626,14 +3626,43 @@
       return `<span class="wire-observation" title="A later processed observation from the same configured source, not a publication date or verified revision."><time datetime="${safeText(item.laterObservedAt)}">Observed again ${safeText(label)}</time></span>`;
     }
 
-    function wireDisplayRows(rows, byObservation) {
+    function wireDisplayRows(rows, byObservation, byCapture = false) {
+      if (byCapture) {
+        const time = row=>parseMoment(row.capturedAt)?.getTime();
+        return rows.slice().sort((a,b)=>{
+          const tA=time(a),tB=time(b);
+          if ((tA===undefined)!==(tB===undefined)) return tA===undefined?1:-1;
+          return (tB??0)-(tA??0) || compareRunIds(b.runId,a.runId) || (a.url<b.url?-1:a.url>b.url?1:0);
+        });
+      }
       if (!byObservation) return rows;
       const value = item => parseMoment(item.laterObservedAt)?.getTime() || 0;
       return rows.slice().sort((a,b) => value(b) - value(a) || b.when - a.when ||
         (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
     }
 
-    function timelineStamp(item, byObservation = false) {
+    function wireOrderChoices(captureAvailable, observationAvailable) {
+      return [["Newest original event first","event"],
+        ...(captureAvailable?[["Most recently captured first","capture"]]:[]),
+        ...(observationAvailable?[["Latest observation first","latest"]]:[])];
+    }
+
+    function selectWireOrder(value, captureAvailable, observationAvailable) {
+      return wireOrderChoices(captureAvailable,observationAvailable).some(row=>row[1]===value)?value:"event";
+    }
+
+    function sourceEventContextLabel(item) {
+      return parseMoment(item.publishedAt)||parseDay(item.date) ? "Source event: "+fixedLabel(item) : "Source event date unknown";
+    }
+
+    function timelineStamp(item, byObservation = false, byCapture = false) {
+      if (byCapture) {
+        const capture=parseMoment(item.capturedAt);
+        if (!capture) return {date:"Capture time unknown",label:"Capture time not recorded"};
+        const day=capture.toLocaleDateString(undefined,{weekday:"long",month:"short",day:"numeric",year:"numeric"});
+        const time=capture.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"});
+        return {date:`First captured: ${day}`,label:`Captured ${time}`};
+      }
       const observation = byObservation && parseMoment(item.laterObservedAt);
       if (observation) {
         const day = observation.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric", year: "numeric" });
@@ -3676,16 +3705,17 @@
       (matching || byId("desksTitle")).focus({ preventScroll: true });
     }
 
-    function renderTimeline(pool, byObservation = false) {
+    function renderTimeline(pool, byObservation = false, byCapture = false) {
       const shown = pool.slice(0, state.timelineShown);
       const remaining = pool.length - shown.length;
       const groups = new Map();
       for (const item of shown) {
-        const { date, label } = timelineStamp(item, byObservation);
+        const { date, label } = timelineStamp(item, byObservation, byCapture);
+        const stamp = byCapture && parseMoment(item.capturedAt) ? item.capturedAt : byObservation && parseMoment(item.laterObservedAt) ? item.laterObservedAt : "";
         if (!groups.has(date)) groups.set(date, []);
         groups.get(date).push(`
           <li class="timeline-item">
-            ${byObservation ? `<time class="timeline-time" datetime="${safeText(item.laterObservedAt)}">${safeText(label)}</time>` : `<span class="timeline-time">${safeText(label)}</span>`}
+            ${stamp ? `<time class="timeline-time" datetime="${safeText(stamp)}">${safeText(label)}</time>` : `<span class="timeline-time">${safeText(label)}</span>`}
             <div>
               <h4>${wireTitle(item)}</h4>
               ${item.summary ? `<p class="timeline-summary">${captureSummaryMarkup(item)}</p>` : ""}
@@ -3695,7 +3725,7 @@
             <div class="timeline-source">
               <span class="wire-source">${safeText(item.sourceName || item.company)}</span>
               <span class="desk-tag">${safeText(item.desk)}</span>
-              ${byObservation ? `<span class="wire-observation">Original event: ${safeText(fixedLabel(item))}</span>` : wireObservationMarkup(item)}
+              ${byCapture ? `<span class="wire-observation">${safeText(sourceEventContextLabel(item))}</span>${wireObservationMarkup(item)}` : byObservation ? `<span class="wire-observation">Original event: ${safeText(fixedLabel(item))}</span>` : wireObservationMarkup(item)}
               ${hnDiscussionAction(item)}
               ${wireScore(item)}
             </div>
@@ -4010,10 +4040,14 @@
       const filtered = Boolean(searching || range || source || family || eventType || deskId || onlyScored || onlyWatched || onlyObserved || runId || sinceRun || recordUrl);
       const items = wireHeadlines();
       const { pool: matchedPool, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal, familyCounts, familyTotal,eventCounts,eventTotal } = selectWireRows(items, { source, family, eventType, desk: deskId, range, onlyScored, onlyWatched, onlyObserved, runId, sinceRun, recordUrl, recordSource });
-      const byObservation = onlyObserved && observationAvailable && state.wireObservationOrder === "latest";
-      const pool = wireDisplayRows(matchedPool, byObservation);
-      byId("wireObservationOrderField").hidden = !onlyObserved || !observationAvailable;
-      byId("wireObservationOrder").value = state.wireObservationOrder;
+      const captureAvailable=state.timeline && Boolean(sinceRun), observationOrderAvailable=onlyObserved && observationAvailable;
+      const byCapture=captureAvailable && state.wireObservationOrder==="capture";
+      const byObservation = observationOrderAvailable && state.wireObservationOrder === "latest";
+      const pool = wireDisplayRows(matchedPool, byObservation, byCapture);
+      byId("wireObservationOrderField").hidden = !captureAvailable && !observationOrderAvailable;
+      byId("wireOrderLabel").textContent = captureAvailable ? "Timeline order" : "Order observed results";
+      renderCountedOptions(byId("wireObservationOrder"),wireOrderChoices(captureAvailable,observationOrderAvailable),
+        byCapture?"capture":byObservation?"latest":"event");
       byId("wireScoredCount").textContent = scoredCount;
       byId("wireWatchedCount").textContent = watchedCount;
       byId("wireObservedCount").textContent = observationAvailable ? observedCount : "—";
@@ -4023,6 +4057,7 @@
         ? "Observed again means the same configured source was processed again, not a new publication or verified revision." +
           (byObservation ? " Date filters and charts still use the original source event; only display order changes." : "")
         : "Later observation evidence is unavailable in this older edition; absence is not proof none occurred.";
+      if (byCapture) observationNote.textContent += " First-capture order uses recorded timestamps only; date filters still use the source event.";
       const runFilter = byId("wireRunFilter");
       if (runFilter) {
         runFilter.hidden = !runId && !sinceRun;
@@ -4058,7 +4093,7 @@
         if (latestAttempt.innerHTML !== markup) latestAttempt.innerHTML = markup;
       }
       els.wireStatus.textContent = filtered
-        ? `${pool.length} of ${total} headlines match.${byObservation ? " Latest observation first." : ""}`
+        ? `${pool.length} of ${total} headlines match.${byCapture ? " Most recently captured first." : byObservation ? " Latest observation first." : ""}`
         : `${total} headlines from ${sources} sources, newest first.`;
       // One search covers the radar too, so say what it found there.
       const latestRunId = getLatestFindingRunId();
@@ -4073,7 +4108,7 @@
         writeWireMarkup(`<div class="empty"><b>No matching headlines</b>${sinceRun ? "No retained rows match capture after this cutoff and the other filters. Clear the cutoff or try fewer filters." : runId ? "No retained rows match this capture scan and the other filters. Clear the scan filter or try fewer filters." : "Try a wider date range, a different source, a shorter search or fewer filters."}${state.wireFull ? "" : " Or load all retained headlines above."}</div>`);
         return;
       }
-      if (state.timeline) return renderTimeline(pool, byObservation);
+      if (state.timeline) return renderTimeline(pool, byObservation, byCapture);
       writeWireMarkup(desks.map(desk => {
         const items = pool.filter(item => item.desk === desk.id);
         const limit = state.deskShown[desk.id] || DESK_PREVIEW;
@@ -5015,6 +5050,7 @@
       ["Phone-labelled","device:phone",["Phone","Both"]],
       ["Laptop-labelled","device:laptop",["Laptop","Both"]],
       ["Browser-labelled","device:browser",["Browser"]],
+      ["Apple Silicon-focused","platform:apple-silicon",["Apple Silicon-focused"]],
       ["No-code","effort:no-code",["No-code"]],
       ["Low-code","effort:low-code",["Low-code"]],
       ["Code","effort:code",["Code"]]
@@ -5056,9 +5092,9 @@
       ["chatgpt","ChatGPT"], ["claude","Claude"], ["gemini","Gemini"], ["zapier","Zapier"],
       ["hugging-face","Hugging Face"], ["ollama","Ollama"], ["lm-studio","LM Studio"], ["whisper","Whisper"],
       ["fish-speech","Fish Audio"], ["mlx-audio","MLX Audio"], ["transformers-js","Transformers.js"], ["n8n","n8n"],
-      ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"], ["llm-cli","LLM CLI"], ["open-interpreter-rust","Open Interpreter"]
+      ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"], ["llm-cli","LLM CLI"], ["open-interpreter-rust","Open Interpreter"], ["omlx","oMLX"]
     ]);
-    const TOOL_RELEASE_SOURCES = new Map([["piper","Piper Releases"],["mcp-inspector","MCP Inspector Releases"],["mlx-audio","MLX Audio Releases"],["hermes-agent","Hermes Agent Stable Releases"],["pocketpal","PocketPal AI Releases"],["anythingllm","AnythingLLM Releases"],["ollama","Ollama Releases"],["llm-cli","LLM CLI Releases"],["open-interpreter-rust","Open Interpreter Rust Releases"]]);
+    const TOOL_RELEASE_SOURCES = new Map([["piper","Piper Releases"],["mcp-inspector","MCP Inspector Releases"],["mlx-audio","MLX Audio Releases"],["hermes-agent","Hermes Agent Stable Releases"],["pocketpal","PocketPal AI Releases"],["anythingllm","AnythingLLM Releases"],["ollama","Ollama Releases"],["llm-cli","LLM CLI Releases"],["open-interpreter-rust","Open Interpreter Rust Releases"],["omlx","oMLX Releases"]]);
 
     function toolReleasePreview(tool) {
       const source = TOOL_RELEASE_SOURCES.get(tool.id);
@@ -5083,6 +5119,7 @@
     const TOOL_CONNECTIONS = [
       {client:"anythingllm",provider:"ollama",detail:"Configure a separate Ollama local model provider. Choose an embedding provider separately.",docs:"https://docs.anythingllm.com/setup/llm-configuration/local/ollama"},
       {client:"anythingllm",provider:"lm-studio",detail:"Run LM Studio's local inference server and select a compatible model in AnythingLLM.",docs:"https://docs.anythingllm.com/setup/llm-configuration/local/lmstudio"},
+      {client:"anythingllm",provider:"omlx",detail:"Start an oMLX server with a compatible MLX model, then select its documented provider in AnythingLLM.",docs:"https://docs.anythingllm.com/setup/llm-configuration/local/omlx"},
       {client:"llm-cli",provider:"ollama",detail:"Use the documented llm-ollama plugin with a configured Ollama model.",docs:"https://llm.datasette.io/en/stable/plugins/directory.html"},
       {client:"llm-cli",provider:"lm-studio",detail:"Use the documented llm-lmstudio plugin or a configured compatible endpoint.",docs:"https://llm.datasette.io/en/stable/plugins/directory.html"}
     ];
@@ -5642,7 +5679,7 @@
           ${row.retainedRadar === null ? "Retained Radar count unavailable" : `${row.retainedRadar} retained Radar`}. Retained records may differ from output at that scan.</p>
         <div class="scan-history-actions">
           ${row.retainedWire > 0 && scanRunId(row.runId) ? `<a class="btn" data-history-wire href="${safeText(makeSharedFragment("timeline",{runId:row.runId,scope:"all"}))}">Retained Wire from this scan</a>` : ""}
-          ${hasLaterSavedAttempt(row.runId) ? `<a class="btn" data-history-wire-since href="${safeText(makeSharedFragment("timeline",{sinceRun:row.runId,scope:"all"}))}">Browse newer retained Wire</a>` : ""}
+          ${hasLaterSavedAttempt(row.runId) ? `<a class="btn" data-history-wire-since href="${safeText(makeSharedFragment("timeline",{sinceRun:row.runId,scope:"all",observationOrder:"capture"}))}">Browse newer retained Wire</a>` : ""}
           ${row.retainedRadar > 0 && scanRunId(row.runId) ? `<a class="btn" data-history-radar href="${safeText(makeSharedFragment("radar",{runId:row.runId}))}">Radar last scored in this scan</a>` : ""}
           ${row.report ? `<a class="text-link" href="${safeText(row.report)}" target="_blank" rel="noopener noreferrer">Saved Radar memo ${ICON_OUT}</a>` : ""}
         </div>
@@ -6101,7 +6138,7 @@
     };
     const SHARE_WIRE_ENUMS = {
       period: ["1", "7", "30", "slot"], desk: DESK_IDS, eventType: Object.keys(WIRE_EVENT_LABELS),
-      scope: ["all"], scored: ["1"], watched: ["1"], observed: ["1"], observationOrder: ["latest"], summaries: ["0"], precise: ["1"]
+      scope: ["all"], scored: ["1"], watched: ["1"], observed: ["1"], observationOrder: ["latest","capture"], summaries: ["0"], precise: ["1"]
     };
 
     function validShareText(value, max) {
@@ -6172,7 +6209,8 @@
       if (!radar) {
         if (values.runId && values.sinceRun) return invalid;
         if (Boolean(values.recordUrl) !== Boolean(values.recordSource)) return invalid;
-        if (values.observationOrder && values.observed !== "1") return invalid;
+        if (values.observationOrder==="latest" && values.observed !== "1") return invalid;
+        if (values.observationOrder==="capture" && (hash!=="timeline" || !values.sinceRun)) return invalid;
         if (values.period === "slot") {
           if (!sharedRange(values)) return invalid;
         } else if (values.start || values.end || values.precise) return invalid;
@@ -6335,7 +6373,8 @@
         scored: byId("wireScored").getAttribute("aria-pressed") === "true" ? "1" : "",
         watched: byId("wireWatched").getAttribute("aria-pressed") === "true" ? "1" : "",
         observed: byId("wireObserved").getAttribute("aria-pressed") === "true" ? "1" : "",
-        observationOrder: byId("wireObserved").getAttribute("aria-pressed") === "true" && state.wireObservationOrder === "latest" ? "latest" : "",
+        observationOrder: state.timeline && state.wireSince && state.wireObservationOrder==="capture" ? "capture" :
+          byId("wireObserved").getAttribute("aria-pressed") === "true" && state.wireObservationOrder === "latest" ? "latest" : "",
         runId: state.wireRun || "", sinceRun: state.wireSince || "", recordUrl: state.wireRecordUrl || "", recordSource: state.wireRecordSource || "",
         scope: (state.wireFull || ((state.wireRun || state.wireSince || state.wireRecordUrl) && wireController && wireLoadDisplay)) ? "all" : "", search: state.filters.search
       };
@@ -6471,8 +6510,7 @@
         assignRadarFilters(values, true);
         state.sort = values.sort || "top";
         state.layout = values.layout || "cards";
-        byId("moreFilters").open = Boolean(values.priority || values.status || values.access || values.barrier ||
-          values.category || values.mention || values.task || values.source || values.family || values.tier || values.period || values.repeat || values.watch || values.license || values.gate || values.homeScore || values.runId);
+        byId("moreFilters").open = activeRadarFacets().length>0;
       } else {
         resetWire();
         state.wireRun = scanRunId(values.runId);
@@ -6797,6 +6835,7 @@
       byId("clearWireRun").addEventListener("click", () => {
         state.wireRun = "";
         state.wireSince = "";
+        if (state.wireObservationOrder==="capture") state.wireObservationOrder="event";
         resetWireCount();
         renderDesks();
         byId("wirePeriod").focus({ preventScroll: true });
@@ -6830,7 +6869,9 @@
         byId("wirePeriod").focus({ preventScroll: true });
       });
       byId("wireObservationOrder").addEventListener("change", event => {
-        state.wireObservationOrder = event.currentTarget.value === "latest" ? "latest" : "event";
+        state.wireObservationOrder = selectWireOrder(event.currentTarget.value,
+          state.timeline && Boolean(state.wireSince),
+          byId("wireObserved").getAttribute("aria-pressed")==="true" && state.meta.schemaVersion===DATA_SCHEMA_VERSION);
         resetWireCount();
         renderDesks();
       });
@@ -6838,7 +6879,8 @@
         byId(id).addEventListener("click", event => {
           const button = event.currentTarget;
           button.setAttribute("aria-pressed", String(button.getAttribute("aria-pressed") !== "true"));
-          if (id === "wireObserved" && button.getAttribute("aria-pressed") !== "true") state.wireObservationOrder = "event";
+          if (id === "wireObserved" && button.getAttribute("aria-pressed") !== "true" && state.wireObservationOrder==="latest")
+            state.wireObservationOrder = "event";
           resetWireCount();
           renderDesks();
         });

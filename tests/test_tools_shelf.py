@@ -13,7 +13,7 @@ class ToolsShelfConfig(unittest.TestCase):
         ids={t["tool_id"] for t in tools}
         old={"chatgpt","claude","gemini","zapier","hugging-face","ollama","lm-studio","whisper"}
         self.assertTrue(old <= ids)
-        self.assertTrue({"fish-speech","mlx-audio","transformers-js","n8n","mcp-inspector","piper","hermes-agent","pocketpal","anythingllm","llm-cli","open-interpreter-rust"} <= ids)
+        self.assertTrue({"fish-speech","mlx-audio","transformers-js","n8n","mcp-inspector","piper","hermes-agent","pocketpal","anythingllm","llm-cli","open-interpreter-rust","omlx"} <= ids)
         self.assertEqual(len(ids),len(tools))
         self.assertTrue(all("\nOfficial source: https://" in t["why_foundational"] for t in tools))
         store=temp_store(self)
@@ -21,7 +21,7 @@ class ToolsShelfConfig(unittest.TestCase):
         first=store.dashboard_data()["foundationalTools"]
         store.seed_tools(tools,"2026-12-31")
         self.assertEqual(store.dashboard_data()["foundationalTools"],first)
-        self.assertEqual(len(first),19)
+        self.assertEqual(len(first),20)
         inspector=next(t for t in first if t["tool_id"]=="mcp-inspector")
         self.assertIn("https://github.com/modelcontextprotocol/inspector",inspector["why_foundational"])
         self.assertIn("Configured services",inspector["why_foundational"])
@@ -55,6 +55,14 @@ class ToolsShelfConfig(unittest.TestCase):
         self.assertIn("llama-server",interpreter["why_foundational"])
         self.assertIn("classic Python",interpreter["why_foundational"])
         self.assertIn("permissions",interpreter["why_foundational"].lower())
+        omlx=next(t for t in first if t["tool_id"]=="omlx")
+        mlx_audio=next(t for t in first if t["tool_id"]=="mlx-audio")
+        self.assertEqual(omlx["category"],"Local models")
+        self.assertEqual(omlx["accessibility"],"Laptop | Low-code | Runs locally | Apple Silicon-focused")
+        self.assertIn("Apple Silicon-focused",mlx_audio["accessibility"])
+        self.assertIn("cache",omlx["why_foundational"].lower())
+        self.assertIn("macOS",omlx["why_foundational"])
+        self.assertIn("https://github.com/jundot/omlx",omlx["why_foundational"])
         self.assertTrue(all(t["date_added"]=="2026-12-30" for t in first))
 
 
@@ -213,4 +221,21 @@ class ToolsShelfUI(unittest.TestCase):
           assert.equal(wireEventType({sourceName:"Open Interpreter Rust Releases"}),"release");
           assert.equal(wireEventType({sourceName:"Open Interpreter Workstation Releases"}),"other");
           assert.match(toolCard({id:"llm-cli",name:"LLM CLI"}),/0 retained/);
+        """)
+
+    def test_apple_silicon_focus_and_exact_omlx_release_channel(self):
+        self.check("""
+          const tools=[{id:"omlx",category:"Local models",access:"Laptop | Low-code | Runs locally | Apple Silicon-focused"},
+            {id:"mlx-audio",category:"Speech",access:"Laptop | Code | Runs locally | Apple Silicon-focused"},
+            {id:"ollama",category:"Local models",access:"Laptop | Low-code | Runs locally"},
+            {id:"other",category:"Speech",access:"Not Apple Silicon-focused"}];
+          assert.deepEqual(selectToolRows(tools,"mode:local","platform:apple-silicon").map(x=>x.id),["omlx","mlx-audio"]);
+          assert.deepEqual(selectToolRows(tools,"category:Speech","platform:apple-silicon").map(x=>x.id),["mlx-audio"]);
+          assert.deepEqual(toolAccessChoices(tools,"category:Local models").find(x=>x[1]==="platform:apple-silicon"),["Apple Silicon-focused (1)","platform:apple-silicon"]);
+          state.sources=[{name:"oMLX Releases",retained_wire_count:5},{name:"Other oMLX Releases",retained_wire_count:10}];
+          state.headlines=[{sourceName:"oMLX Releases",headline:"oMLX 0.8.9"},{sourceName:"Other oMLX Releases",headline:"Fork"}];
+          assert.deepEqual(toolReleasePreview({id:"omlx"}),{source:"oMLX Releases",wire:1,retained:5});
+          assert.equal(toolNewsPreview({id:"omlx"}).query,'"oMLX"');
+          assert.equal(wireEventType({sourceName:"oMLX Releases"}),"release");
+          assert.equal(wireEventType({sourceName:"Other oMLX Releases"}),"other");
         """)

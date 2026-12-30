@@ -58,3 +58,48 @@ class WireSinceScan(unittest.TestCase):
           assert.match(wireSinceNote(prior,true,2),/2.*valid capture/i);
           assert.match(wireSinceNote(prior,true,0),/Full retained Wire/i);
         """)
+
+    def test_capture_chronology_uses_actual_timestamp_with_unknown_last(self):
+        self.check("""
+          const older={url:"https://x.test/a",runId:"FF-2026-12-30-064508",capturedAt:"2026-12-30T06:45:08Z",
+                       publishedAt:"2026-12-30T06:40:00Z",date:"2026-12-30",when:100,laterObservedAt:"2026-12-31T04:00:00Z"};
+          const later={url:"https://x.test/b",runId:"FF-2026-12-30-084508",capturedAt:"2026-12-30T08:45:08Z",
+                       publishedAt:"2026-12-22T10:00:00Z",date:"2026-12-22",when:50};
+          const unknown={url:"https://x.test/c",runId:"FF-2026-12-31-094508",capturedAt:"",publishedAt:"2026-12-31T04:00:00Z",when:200};
+          const rows=[older,unknown,later];
+          assert.deepEqual(wireDisplayRows(rows,false,true).map(x=>x.url),[later.url,older.url,unknown.url]);
+          assert.deepEqual(rows.map(x=>x.url),[older.url,unknown.url,later.url]);
+          assert.match(timelineStamp(later,false,true).date,/First captured:.*Dec 30/);
+          assert.match(timelineStamp(later,false,true).label,/Captured/);
+          assert.match(timelineStamp(later,false,false).date,/Dec 22/);
+          assert.deepEqual(timelineStamp(unknown,false,true),{date:"Capture time unknown",label:"Capture time not recorded"});
+          assert.match(timelineStamp(older,true,false).label,/Observed again/);
+          assert.match(sourceEventContextLabel(later),/Source event:/);
+          assert.match(sourceEventContextLabel({capturedAt:older.capturedAt}),/Source event date unknown/);
+        """)
+
+    def test_capture_order_share_requires_timeline_and_cutoff_and_history_defaults(self):
+        self.check("""
+          const id="FF-2026-12-29-234850";
+          const shared=parseViewHash(makeSharedFragment("timeline",{sinceRun:id,scope:"all",observationOrder:"capture"})).shared;
+          assert.deepEqual(shared,{sinceRun:id,scope:"all",observationOrder:"capture"});
+          for(const h of ["#wire?v=1&sinceRun="+id+"&observationOrder=capture","#timeline?v=1&observationOrder=capture",
+             "#timeline?v=1&runId="+id+"&observationOrder=capture","#timeline?v=1&sinceRun="+id+"&observationOrder=latest"])
+            assert.equal(parseViewHash(h).invalidView,true);
+          assert.ok(parseViewHash("#timeline?v=1&observed=1&observationOrder=latest").shared);
+          const row={runId:id,status:"completed",coverage:null,attention:{},retainedWire:33,retainedRadar:0};
+          state.scanHistory=[{...row,runId:"FF-2026-12-30-064508"},row];
+          assert.match(scanHistoryCard(row),/sinceRun=.*observationOrder=capture/);
+          assert.equal(wireOrderChoices(true,true).map(x=>x[1]).join(","),"event,capture,latest");
+          assert.equal(wireOrderChoices(true,false).map(x=>x[1]).join(","),"event,capture");
+          assert.equal(wireOrderChoices(false,true).map(x=>x[1]).join(","),"event,latest");
+        """)
+
+    def test_order_control_accepts_capture_only_when_cutoff_timeline_available(self):
+        self.check("""
+          assert.equal(selectWireOrder("capture",true,false),"capture");
+          assert.equal(selectWireOrder("capture",false,true),"event");
+          assert.equal(selectWireOrder("latest",true,true),"latest");
+          assert.equal(selectWireOrder("latest",true,false),"event");
+          assert.equal(selectWireOrder("invalid",true,true),"event");
+        """)

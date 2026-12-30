@@ -37,3 +37,17 @@ class DocumentedToolConnections(unittest.TestCase):
           assert.deepEqual(relatedToolFilters(lm,"mode:local","effort:no-code"),{filter:"mode:local",access:"effort:no-code"});
           assert.deepEqual(relatedToolFilters(lm,"category:Document AI","device:laptop"),{filter:"",access:"device:laptop"});
         """)
+
+    def test_omlx_documented_provider_link_requires_both_tools(self):
+        self.check("""
+          const anything={id:"anythingllm",name:"AnythingLLM"},omlx={id:"omlx",name:"oMLX"};
+          state.tools=[anything,omlx,{id:"other",name:"oMLX"}];
+          assert.deepEqual(toolConnectionRows(anything).map(x=>x.target.id),["omlx"]);
+          assert.deepEqual(toolConnectionRows(omlx).map(x=>x.target.id),["anythingllm"]);
+          const html=toolConnectionMarkup(omlx);
+          assert.match(html,/data-tool-related="anythingllm"/);
+          assert.match(html,/https:\/\/docs.anythingllm.com\/setup\/llm-configuration\/local\/omlx/);
+          assert.match(html,/MLX model/);
+          assert.equal(toolConnectionRows({id:"other"}).length,0);
+          state.tools=[omlx];assert.equal(toolConnectionMarkup(omlx),"");
+        """)

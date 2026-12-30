@@ -79,7 +79,7 @@
       "tool_name": "MLX Audio",
       "category": "Speech",
       "core_use_case": "Speech synthesis and transcription on Apple silicon",
-      "accessibility": "Laptop | Code | Runs locally",
+      "accessibility": "Laptop | Code | Runs locally | Apple Silicon-focused",
       "why_foundational": "Provides MLX audio pipelines for supported Mac hardware; check model-specific memory, licensing and setup.\nOfficial source: https://github.com/Neywa-Labs/mlx-audio"
     },
     {
@@ -153,6 +153,14 @@
       "core_use_case": "Run a terminal agent with configured models and inspect tool and execution permissions",
       "accessibility": "Laptop | Code | Runs locally",
       "why_foundational": "Current Rust project is distinct from classic Python and the separate workstation application. Release 0.0.71 omits bundled llama-server and weights; local GGUF requires a compatible llama-server supplied separately. Hosted providers may require accounts, API usage or fees. Review platform setup, sandbox, tool permissions and model memory.\nOfficial source: https://github.com/openinterpreter/openinterpreter"
+    },
+    {
+      "tool_id": "omlx",
+      "tool_name": "oMLX",
+      "category": "Local models",
+      "core_use_case": "Serve compatible MLX models with Apple Silicon batching and RAM/SSD cache options",
+      "accessibility": "Laptop | Low-code | Runs locally | Apple Silicon-focused",
+      "why_foundational": "Apple Silicon inference server with a macOS menu-bar interface and compatible local model endpoints. Check release-specific macOS and model support, RAM/SSD cache size, disk usage and server access settings; model downloads, external engines or integrations may need network access. No speed or 64GB hardware-fit guarantee.\nOfficial source: https://github.com/jundot/omlx"
     }
   ]
 }
