@@ -1200,6 +1200,7 @@
             <option value="30">Last 30 days</option>
           </select>
           <select id="wireDesk" aria-label="Filter by desk"><option value="">All desks</option></select>
+          <select id="wireFamily" aria-label="Filter by recorded publisher family, not story subject" title="Recorded publisher family (not story subject)"><option value="">All publisher families</option></select>
           <select id="wireSource" aria-label="Filter by source, with matching headline counts"><option value="">All sources</option></select>
           <button type="button" class="btn" id="wireScored" aria-pressed="false">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M21.7 9.5A10 10 0 1 1 14.5 2.3M17.9 11A6 6 0 1 1 13 6.1M12 12 21 3M13 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0"/></svg>
@@ -1209,6 +1210,7 @@
           <button type="button" class="btn" id="wireObserved" aria-pressed="false" aria-describedby="wireObservationNote">Observed again <span id="wireObservedCount"></span></button>
           <button class="btn" id="resetWire" type="button" hidden>Clear filters</button>
         </div>
+        <p class="section-note" id="wireFamilyNote" hidden>Publisher family groups recorded sources, not the subject of a story.</p>
         <div class="source-lookup" id="wireRunFilter" hidden>
           <p class="section-note" id="wireRunNote"></p>
           <button type="button" class="btn" id="clearWireRun">Clear scan filter</button>
@@ -1342,6 +1344,11 @@
                     <label for="radarSourceFilter">Publisher / source</label>
                     <select id="radarSourceFilter" aria-describedby="radarSourceHint"><option value="">All publishers</option></select>
                     <p class="filter-hint" id="radarSourceHint">Counts match the other selected filters.</p>
+                  </div>
+                  <div class="field">
+                    <label for="radarFamilyFilter">Recorded publisher family</label>
+                    <select id="radarFamilyFilter" aria-describedby="radarFamilyHint"><option value="">All publisher families</option></select>
+                    <p class="filter-hint" id="radarFamilyHint">Configured source grouping, not the subject of the story.</p>
                   </div>
                   <div class="field">
                     <label for="radarTierFilter">Saved source tier</label>
@@ -1633,7 +1640,7 @@
 
     const ICON_OUT = `<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 8.5 3.5M4 3.5h4.5V8"/></svg>`;
 
-    const RADAR_DEFAULT_FILTERS = Object.freeze({ view: "all", runId: "", priority: "", status: "", access: "", barrier: "", category: "", mention: "", task: "", source: "", tier: "", period: "", repeat: "", watch: "", license: "", gate: "", homeScore: "", search: "" });
+    const RADAR_DEFAULT_FILTERS = Object.freeze({ view: "all", runId: "", priority: "", status: "", access: "", barrier: "", category: "", mention: "", task: "", source: "", family: "", tier: "", period: "", repeat: "", watch: "", license: "", gate: "", homeScore: "", search: "" });
 
     const state = {
       page: "home",
@@ -1714,6 +1721,7 @@
       mentionFilter: byId("mentionFilter"),
       taskFilter: byId("taskFilter"),
       radarSourceFilter: byId("radarSourceFilter"),
+      radarFamilyFilter: byId("radarFamilyFilter"),
       radarTierFilter: byId("radarTierFilter"),
       radarPeriod: byId("radarPeriod"),
       repeatFilter: byId("repeatFilter"),
@@ -2172,6 +2180,12 @@
       return dayValue(b) - dayValue(a) || priorityRank(a) - priorityRank(b) || b.score - a.score;
     }
 
+    function recordedPublisherFamily(item) {
+      const name = item?.company;
+      return typeof name==="string" && name && name===name.trim() && name.length<=160 &&
+        !/[\u0000-\u001f\u007f]/.test(name) ? name : "";
+    }
+
     const HOME_SCORE_LABELS = { strong: "4–5/5", mid: "3/5", low: "0–2/5", unknown: "Score unavailable" };
     function recordedHomeScore(item) {
       const score = item?.breakdown?.solo;
@@ -2394,7 +2408,8 @@
     function selectRadarRows(items, latestRunId) {
       const counts = new Map(MENTION_GROUPS.map(group => [group.id, 0]));
       const taskCounts = new Map(TASK_GROUPS.map(group => [group.id, 0]));
-      const sourceCounts = new Map();
+      const sourceCounts = new Map(), familyCounts = new Map();
+      let familyTotal = 0;
       const tierCounts = new Map(RADAR_TIERS.map(tier => [tier, 0]));
       const statusCounts = new Map(RADAR_STATUSES.map(status => [status, 0]));
       const licenseCounts = new Map();
@@ -2404,12 +2419,13 @@
       const matches = [];
       let total = 0, any = 0, taskTotal = 0, taskAny = 0, sourceTotal = 0, tierTotal = 0, statusTotal = 0;
       let watchLinked = 0, watchUnlinked = 0, licenseTotal = 0, licenseAny = 0, licenseMissing = 0, licenseConflict = 0, gateTotal = 0, gateObserved = 0, gateCaptureOnly = 0;
-      const { source, tier, status, mention, task, watch, license, gate, homeScore } = state.filters;
+      const { source, family, tier, status, mention, task, watch, license, gate, homeScore } = state.filters;
       for (const item of items) {
         if (!matchesRadarBase(item, latestRunId)) continue;
         const mentions = sourceMentions(item);
         const tasks = taskEvidence(item);
         const sourceOK = !source || item.sourceName === source;
+        const familyName = recordedPublisherFamily(item), familyOK = !family || familyName === family;
         const tierOK = !tier || item.sourceTier === tier;
         const mentionOK = hasMention(mentions, mention);
         const taskOK = hasMention(tasks, task);
@@ -2420,11 +2436,15 @@
         const licenseOK = matchesHubLicense(catalog, license);
         const gateOK = matchesHubGate(catalog, gate);
         const homeGroup = homeScoreGroup(item), homeOK = !homeScore || homeScore===homeGroup;
-        if (sourceOK && tierOK && statusOK && taskOK && mentionOK && watchOK && licenseOK && gateOK) {
+        if (homeOK && sourceOK && tierOK && statusOK && taskOK && mentionOK && watchOK && licenseOK && gateOK) {
+          familyTotal++;
+          if (familyName) familyCounts.set(familyName,(familyCounts.get(familyName)||0)+1);
+        }
+        if (familyOK && sourceOK && tierOK && statusOK && taskOK && mentionOK && watchOK && licenseOK && gateOK) {
           homeScoreTotal++;
           homeScoreCounts.set(homeGroup,homeScoreCounts.get(homeGroup)+1);
         }
-        if (homeOK && sourceOK && tierOK && statusOK && taskOK && mentionOK && watchOK && licenseOK) {
+        if (familyOK && homeOK && sourceOK && tierOK && statusOK && taskOK && mentionOK && watchOK && licenseOK) {
           gateTotal++;
           if (catalog) {
             if (catalog.isLater) gateObserved++;
@@ -2433,7 +2453,7 @@
             gateCounts.set(group, gateCounts.get(group) + 1);
           }
         }
-        if (homeOK && sourceOK && tierOK && statusOK && taskOK && mentionOK && watchOK && gateOK) {
+        if (familyOK && homeOK && sourceOK && tierOK && statusOK && taskOK && mentionOK && watchOK && gateOK) {
           licenseTotal++;
           if (catalog) {
             licenseAny++;
@@ -2442,35 +2462,35 @@
             else licenseMissing++;
           }
         }
-        if (homeOK && sourceOK && tierOK && statusOK && taskOK && mentionOK && licenseOK && gateOK) {
+        if (familyOK && homeOK && sourceOK && tierOK && statusOK && taskOK && mentionOK && licenseOK && gateOK) {
           if (linked) watchLinked++;
           else watchUnlinked++;
         }
-        if (homeOK && sourceOK && tierOK && statusOK && taskOK && watchOK && licenseOK && gateOK) {
+        if (familyOK && homeOK && sourceOK && tierOK && statusOK && taskOK && watchOK && licenseOK && gateOK) {
           total++;
           if (mentions.length) any++;
           mentions.forEach(entry => counts.set(entry.id, counts.get(entry.id) + 1));
         }
-        if (homeOK && sourceOK && tierOK && statusOK && mentionOK && watchOK && licenseOK && gateOK) {
+        if (familyOK && homeOK && sourceOK && tierOK && statusOK && mentionOK && watchOK && licenseOK && gateOK) {
           taskTotal++;
           if (tasks.length) taskAny++;
           new Set(tasks.map(entry => entry.id)).forEach(id => taskCounts.set(id, taskCounts.get(id) + 1));
         }
-        if (homeOK && tierOK && mentionOK && statusOK && taskOK && watchOK && licenseOK && gateOK) {
+        if (familyOK && homeOK && tierOK && mentionOK && statusOK && taskOK && watchOK && licenseOK && gateOK) {
           sourceTotal++;
           if (item.sourceName) sourceCounts.set(item.sourceName, (sourceCounts.get(item.sourceName) || 0) + 1);
         }
-        if (homeOK && sourceOK && mentionOK && statusOK && taskOK && watchOK && licenseOK && gateOK) {
+        if (familyOK && homeOK && sourceOK && mentionOK && statusOK && taskOK && watchOK && licenseOK && gateOK) {
           tierTotal++;
           if (tierCounts.has(item.sourceTier)) tierCounts.set(item.sourceTier, tierCounts.get(item.sourceTier) + 1);
         }
-        if (homeOK && sourceOK && tierOK && mentionOK && taskOK && watchOK && licenseOK && gateOK) {
+        if (familyOK && homeOK && sourceOK && tierOK && mentionOK && taskOK && watchOK && licenseOK && gateOK) {
           statusTotal++;
           if (statusCounts.has(item.status)) statusCounts.set(item.status, statusCounts.get(item.status) + 1);
           if (statusOK) matches.push(item);
         }
       }
-      return { matches, counts, total, any, taskCounts, taskTotal, taskAny, sourceCounts, sourceTotal, tierCounts, tierTotal, statusCounts, statusTotal, watchLinked, watchUnlinked, licenseCounts, licenseTotal, licenseAny, licenseMissing, licenseConflict, gateTotal, gateCounts, gateObserved, gateCaptureOnly, homeScoreCounts, homeScoreTotal };
+      return { matches, counts, total, any, taskCounts, taskTotal, taskAny, sourceCounts, sourceTotal, tierCounts, tierTotal, statusCounts, statusTotal, watchLinked, watchUnlinked, licenseCounts, licenseTotal, licenseAny, licenseMissing, licenseConflict, gateTotal, gateCounts, gateObserved, gateCaptureOnly, homeScoreCounts, homeScoreTotal, familyCounts, familyTotal };
     }
 
     function radarSourceChoices(items, selection) {
@@ -2506,6 +2526,12 @@
 
     function renderRadarSourceOptions(selection) {
       renderCountedOptions(els.radarSourceFilter, radarSourceChoices(state.findings, selection), state.filters.source);
+      if (els.radarFamilyFilter) {
+        const families=[...new Set(state.findings.map(recordedPublisherFamily).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+        const choices=[[`All publisher families (${selection.familyTotal})`,""],...families.map(name=>[`${name} (${selection.familyCounts.get(name)||0})`,name])];
+        if (state.filters.family && !families.includes(state.filters.family)) choices.push([`${state.filters.family} (not in this edition)`,state.filters.family]);
+        renderCountedOptions(els.radarFamilyFilter,choices,state.filters.family);
+      }
       const choices = [[`All tiers (${selection.tierTotal})`, ""],
         ...RADAR_TIERS.map(tier => [`${tier} (${selection.tierCounts.get(tier)})`, tier])];
       renderCountedOptions(els.radarTierFilter, choices, state.filters.tier);
@@ -2590,10 +2616,10 @@
     }
 
     function matchesFilters(item, latestRunId, ignoreMention = false, filters = state.filters) {
-      const { source, tier, mention, status, task, watch, license, gate, homeScore } = filters;
+      const { source, family, tier, mention, status, task, watch, license, gate, homeScore } = filters;
       const linked = state.watchByUrl.has(item.sourceUrl);
       return matchesRadarBase(item, latestRunId, filters) &&
-        (!source || item.sourceName === source) && (!tier || item.sourceTier === tier) && (!status || item.status === status) &&
+        (!source || item.sourceName === source) && (!family || recordedPublisherFamily(item) === family) && (!tier || item.sourceTier === tier) && (!status || item.status === status) &&
         (ignoreMention || !mention || hasMention(sourceMentions(item), mention)) &&
         (!task || hasMention(taskEvidence(item), task)) &&
         (!watch || (watch === "linked" ? linked : !linked)) &&
@@ -2805,8 +2831,8 @@
 
     const isSearching = () => Boolean(state.filters.search);
     const isFilteringRadar = () => {
-      const { view, runId, priority, status, access, barrier, category, mention, task, source, tier, period, repeat, watch, license, gate, homeScore, search } = state.filters;
-      return view !== "all" || Boolean(runId || priority || status || access || barrier || category || mention || task || source || tier || period || repeat || watch || license || gate || homeScore || search);
+      const { view, runId, priority, status, access, barrier, category, mention, task, source, family, tier, period, repeat, watch, license, gate, homeScore, search } = state.filters;
+      return view !== "all" || Boolean(runId || priority || status || access || barrier || category || mention || task || source || family || tier || period || repeat || watch || license || gate || homeScore || search);
     };
 
     const radarTop = () => [...state.findings].sort(byTop);
@@ -3686,30 +3712,38 @@
 
     // Count what each source would show under every filter except the source itself.
     // This also provides the exact result pool, so the selector and results cannot disagree.
-    function selectWireRows(items, { source, desk, range, onlyScored, onlyWatched, onlyObserved, runId, recordUrl, recordSource }) {
+    function selectWireRows(items, { source, family, desk, range, onlyScored, onlyWatched, onlyObserved, runId, recordUrl, recordSource }) {
       const pool = [];
-      const sourceCounts = new Map();
-      let scoredCount = 0, watchedCount = 0, observedCount = 0, potentialTotal = 0;
+      const sourceCounts = new Map(), familyCounts = new Map();
+      let scoredCount = 0, watchedCount = 0, observedCount = 0, potentialTotal = 0, familyTotal = 0;
       for (const item of items) {
-        const name = item.sourceName;
+        const name = item.sourceName, familyName = recordedPublisherFamily(item);
         if (name && !sourceCounts.has(name)) sourceCounts.set(name, 0);
+        if (familyName && !familyCounts.has(familyName)) familyCounts.set(familyName,0);
         if ((recordUrl && (item.url !== recordUrl || item.sourceName !== recordSource)) || (runId && item.runId !== runId) || (desk && item.desk !== desk) || (range && !inRange(item, range)) || !matchesSearch(item)) continue;
         const isScored = state.findingsByUrl.has(item.url);
         const isWatched = state.watchByUrl.has(item.url);
         const isObserved = Boolean(item.laterObservedAt);
         const sourceMatches = !source || name === source;
-        if (sourceMatches && isScored && (!onlyWatched || isWatched) && (!onlyObserved || isObserved)) scoredCount++;
-        if (sourceMatches && isWatched && (!onlyScored || isScored) && (!onlyObserved || isObserved)) watchedCount++;
-        if (sourceMatches && isObserved && (!onlyScored || isScored) && (!onlyWatched || isWatched)) observedCount++;
+        const familyMatches = !family || familyName === family;
+        if (familyMatches && sourceMatches && isScored && (!onlyWatched || isWatched) && (!onlyObserved || isObserved)) scoredCount++;
+        if (familyMatches && sourceMatches && isWatched && (!onlyScored || isScored) && (!onlyObserved || isObserved)) watchedCount++;
+        if (familyMatches && sourceMatches && isObserved && (!onlyScored || isScored) && (!onlyWatched || isWatched)) observedCount++;
         if ((onlyScored && !isScored) || (onlyWatched && !isWatched) || (onlyObserved && !isObserved)) continue;
-        potentialTotal++;
-        if (name) sourceCounts.set(name, sourceCounts.get(name) + 1);
-        if (sourceMatches) pool.push(item);
+        if (familyMatches) {
+          potentialTotal++;
+          if (name) sourceCounts.set(name, sourceCounts.get(name) + 1);
+        }
+        if (sourceMatches) {
+          familyTotal++;
+          if (familyName) familyCounts.set(familyName,familyCounts.get(familyName)+1);
+        }
+        if (sourceMatches && familyMatches) pool.push(item);
       }
-      return { pool, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal };
+      return { pool, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal, familyCounts, familyTotal };
     }
 
-    function renderWireOptions(sourceCounts, potentialTotal) {
+    function renderWireOptions(sourceCounts, potentialTotal, familyCounts = new Map(), familyTotal = 0) {
       const select = byId("wireSource");
       const current = select.value;
       const choices = [["All sources (" + potentialTotal + ")", ""]];
@@ -3723,6 +3757,14 @@
       if (!unchanged) {
         select.replaceChildren(...choices.map(([label, value]) => new Option(label, value)));
         select.value = current;
+      }
+      const familySelect = byId("wireFamily");
+      if (familySelect) {
+        const currentFamily=familySelect.value;
+        const families=[...familyCounts.keys()].sort((a,b)=>a.localeCompare(b));
+        const choices=[[`All publisher families (${familyTotal})`,""],...families.map(name=>[`${name} (${familyCounts.get(name)})`,name])];
+        if (currentFamily && !familyCounts.has(currentFamily)) choices.push([`${currentFamily} (not in this view)`,currentFamily]);
+        renderCountedOptions(familySelect,choices,currentFamily);
       }
       const desks = byId("wireDesk");
       if (desks.options.length === 1) DESK_IDS.forEach(id => desks.add(new Option(id, id)));
@@ -3742,6 +3784,7 @@
       byId("wireSlot")?.remove();
       byId("wireDesk").value = "";
       byId("wireSource").value = "";
+      if (byId("wireFamily")) byId("wireFamily").value="";
     }
 
     function chooseWireSource(source) {
@@ -3752,11 +3795,18 @@
       select.value = source || "";
     }
 
-    function openWire({ days, desk, source, range, anchor, retained = false, search = "", runId = "" } = {}) {
+    function chooseWireFamily(family) {
+      const select=byId("wireFamily");
+      if (!select) return;
+      if (family && !Array.from(select.options).some(option=>option.value===family)) select.add(new Option(`${family} (not in this view)`,family));
+      select.value=family||"";
+    }
+
+    function openWire({ days, desk, source, family, range, anchor, retained = false, search = "", runId = "" } = {}) {
       resetWire();
       state.wireRun = scanRunId(runId);
       // Home charts and source counts describe the fast latest view, not the full archive.
-      if (!retained && (days || desk || source || range || state.page === "home") && (state.wireFull || wireController)) useLatestWire();
+      if (!retained && (days || desk || source || family || range || state.page === "home") && (state.wireFull || wireController)) useLatestWire();
       els.searchFilter.value = state.filters.search = search;
       if (range) {
         const option = new Option(range.label, "slot");
@@ -3767,6 +3817,7 @@
       byId("wirePeriod").value = range ? "slot" : String(days || "");
       byId("wireDesk").value = desk || "";
       chooseWireSource(source);
+      chooseWireFamily(family);
       renderFilteredViews();
       go(anchor || "wire");
       if (retained) void expandWire();
@@ -3822,7 +3873,9 @@
       const searching = isSearching();
       const period = byId("wirePeriod").value;
       const range = period === "slot" ? state.range : period ? periodRange(Number(period)) : null;
-      const source = byId("wireSource").value;
+      const source = byId("wireSource").value, family = byId("wireFamily")?.value || "";
+      const familyNote=byId("wireFamilyNote");
+      if (familyNote) familyNote.hidden=!family;
       const deskId = byId("wireDesk").value;
       const onlyScored = byId("wireScored").getAttribute("aria-pressed") === "true";
       const onlyWatched = byId("wireWatched").getAttribute("aria-pressed") === "true";
@@ -3830,9 +3883,9 @@
       const onlyObserved = observedButton.getAttribute("aria-pressed") === "true";
       const observationAvailable = state.meta.schemaVersion === DATA_SCHEMA_VERSION;
       const runId = state.wireRun, recordUrl = state.wireRecordUrl, recordSource = state.wireRecordSource;
-      const filtered = Boolean(searching || range || source || deskId || onlyScored || onlyWatched || onlyObserved || runId || recordUrl);
+      const filtered = Boolean(searching || range || source || family || deskId || onlyScored || onlyWatched || onlyObserved || runId || recordUrl);
       const items = wireHeadlines();
-      const { pool: matchedPool, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal } = selectWireRows(items, { source, desk: deskId, range, onlyScored, onlyWatched, onlyObserved, runId, recordUrl, recordSource });
+      const { pool: matchedPool, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal, familyCounts, familyTotal } = selectWireRows(items, { source, family, desk: deskId, range, onlyScored, onlyWatched, onlyObserved, runId, recordUrl, recordSource });
       const byObservation = onlyObserved && observationAvailable && state.wireObservationOrder === "latest";
       const pool = wireDisplayRows(matchedPool, byObservation);
       byId("wireObservationOrderField").hidden = !onlyObserved || !observationAvailable;
@@ -3857,7 +3910,7 @@
         byId("wireRecordNote").textContent = recordUrl
           ? `Exact saved headline URL and recorded publisher: ${recordSource}. ${state.wireFull ? "Full retained Wire loaded." : "Latest view only; older matches may require loading the full Wire."}` : "";
       }
-      renderWireOptions(sourceCounts, potentialTotal);
+      renderWireOptions(sourceCounts, potentialTotal, familyCounts, familyTotal);
       const total = items.length;
       const sources = new Set(pool.map(item => item.sourceName).filter(Boolean)).size;
       const desks = DESKS.filter(desk => !filtered || pool.some(item => item.desk === desk.id));
@@ -3991,8 +4044,14 @@
       </button>`;
     }
 
+    function radarFamilyAction(item) {
+      const name=recordedPublisherFamily(item);
+      if (!name || new Set(state.findings.filter(row=>recordedPublisherFamily(row)===name).map(row=>row.sourceName).filter(Boolean)).size<2) return "";
+      return `<button class="btn" type="button" data-radar-family="${safeText(name)}">Browse ${safeText(name)} publisher family</button>`;
+    }
+
     function radarPublisherAction(item) {
-      return item.sourceName ? `<div class="mention-actions"><button class="btn" type="button" data-radar-source="${safeText(item.sourceName)}">Find all from this publisher</button>${radarHealthAction(item)}</div>` : "";
+      return item.sourceName ? `<div class="mention-actions"><button class="btn" type="button" data-radar-source="${safeText(item.sourceName)}">Find all from this publisher</button>${radarFamilyAction(item)}${radarHealthAction(item)}</div>` : "";
     }
 
     function radarHealthAction(item) {
@@ -4365,10 +4424,11 @@
     }
 
     function radarRecoveryActions(selection, items = state.findings, latestRunId = getLatestFindingRunId(), excludedKeys = []) {
-      const { source, tier, mention, status, task, watch, license, gate, homeScore } = state.filters;
+      const { source, family, tier, mention, status, task, watch, license, gate, homeScore } = state.filters;
       const excluded = new Set(excludedKeys);
       const candidates = [
         ["source", "publisher", source && selection.sourceTotal],
+        ["family","publisher family",family && selection.familyTotal],
         ["tier", "saved tier", tier && selection.tierTotal],
         ["mention", "source mention", mention && selection.total],
         ["task", "task leads", task && selection.taskTotal],
@@ -4439,7 +4499,7 @@
     }
 
     function activeRadarFacets() {
-      const { priority, status, access, barrier, category, mention, task, source, tier, period, repeat, watch, license, gate, homeScore, runId } = state.filters;
+      const { priority, status, access, barrier, category, mention, task, source, family, tier, period, repeat, watch, license, gate, homeScore, runId } = state.filters;
       const taskLabel = TASK_GROUPS.find(group => group.id === task)?.label;
       const mentionLabel = MENTION_GROUPS.find(group => group.id === mention)?.label;
       return [
@@ -4451,6 +4511,7 @@
         ["mention", mention && (mention === "any" ? "Any source mention" : `Mentions: ${mentionLabel || mention}`)],
         ["task", task && (task === "any" ? "Any task lead" : `Task: ${taskLabel || task}`)],
         ["source", source && `Publisher: ${source}`],
+        ["family", family && `Publisher family: ${family}`],
         ["tier", tier && `Saved tier: ${tier}`],
         ["period", period && `Last ${period} days`],
         ["repeat", repeat && "Similar-title signal"],
@@ -4479,7 +4540,7 @@
 
     function clearRadarFacet(key) {
       const controls = { priority: els.priorityFilter, status: els.statusFilter, access: els.deviceFilter, barrier: els.barrierFilter,
-        category: els.categoryFilter, mention: els.mentionFilter, task: els.taskFilter, source: els.radarSourceFilter,
+        category: els.categoryFilter, mention: els.mentionFilter, task: els.taskFilter, source: els.radarSourceFilter, family: els.radarFamilyFilter,
         tier: els.radarTierFilter, period: els.radarPeriod,
         repeat: els.repeatFilter, watch: els.radarWatchFilter, license: els.radarLicenseFilter, gate: els.radarGateFilter, homeScore: els.homeScoreFilter, runId: els.runFilter };
       if (!Object.hasOwn(controls, key) || !state.filters[key]) return false;
@@ -5619,7 +5680,7 @@
           if (!validShareText(value, 2048) || !safeUrl(value)) return invalid;
         } else if (!radar && key === "recordSource") {
           if (!validShareText(value, 160) || !value.trim()) return invalid;
-        } else if ((radar && key === "category") || key === "source") {
+        } else if ((radar && key === "category") || key === "source" || key === "family") {
           if (!validShareText(value, 160)) return invalid;
         } else if (radar && key === "license") {
           if (!["hub", "missing", "conflict"].includes(value) && !/^tag:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value)) return invalid;
@@ -5732,6 +5793,7 @@
       els.mentionFilter.value = state.filters.mention;
       els.taskFilter.value = state.filters.task;
       els.radarSourceFilter.value = state.filters.source;
+      if (els.radarFamilyFilter) els.radarFamilyFilter.value=state.filters.family;
       els.radarTierFilter.value = state.filters.tier;
       els.radarPeriod.value = state.filters.period;
       els.repeatFilter.value = state.filters.repeat;
@@ -5789,7 +5851,7 @@
       if (page === "radar") return { ...state.filters, sort: state.sort, layout: state.layout };
       const period = byId("wirePeriod").value;
       const values = {
-        period, desk: byId("wireDesk").value, source: byId("wireSource").value,
+        period, desk: byId("wireDesk").value, source: byId("wireSource").value, family: byId("wireFamily")?.value||"",
         scored: byId("wireScored").getAttribute("aria-pressed") === "true" ? "1" : "",
         watched: byId("wireWatched").getAttribute("aria-pressed") === "true" ? "1" : "",
         observed: byId("wireObserved").getAttribute("aria-pressed") === "true" ? "1" : "",
@@ -5930,7 +5992,7 @@
         state.sort = values.sort || "top";
         state.layout = values.layout || "cards";
         byId("moreFilters").open = Boolean(values.priority || values.status || values.access || values.barrier ||
-          values.category || values.mention || values.task || values.source || values.tier || values.period || values.repeat || values.watch || values.license || values.gate || values.homeScore || values.runId);
+          values.category || values.mention || values.task || values.source || values.family || values.tier || values.period || values.repeat || values.watch || values.license || values.gate || values.homeScore || values.runId);
       } else {
         resetWire();
         state.wireRun = scanRunId(values.runId);
@@ -5948,6 +6010,7 @@
         byId("wirePeriod").value = values.period || "";
         byId("wireDesk").value = values.desk || "";
         chooseWireSource(values.source);
+        chooseWireFamily(values.family);
         byId("wireScored").setAttribute("aria-pressed", String(values.scored === "1"));
         byId("wireWatched").setAttribute("aria-pressed", String(values.watched === "1"));
         byId("wireObserved").setAttribute("aria-pressed", String(values.observed === "1"));
@@ -6003,6 +6066,17 @@
       renderFilteredViews();
       go("findings");
       requestAnimationFrame(() => els.feedTitle.focus({ preventScroll: true }));
+    }
+
+    function openRadarFamily(name) {
+      if (!name || !state.findings.some(item=>recordedPublisherFamily(item)===name)) return;
+      const dialog=byId("findingDialog");
+      if (dialog.open) dialog.close();
+      assignRadarFilters({family:name});
+      byId("moreFilters").open=true;
+      renderFilteredViews();
+      go("findings");
+      requestAnimationFrame(()=>els.feedTitle.focus({preventScroll:true}));
     }
 
     let returnedWatch = null;
@@ -6122,6 +6196,8 @@
           openSourceHealth(target.dataset.sourceHealth);
         } else if (target.dataset.radarSource) {
           openRadarPublisher(target.dataset.radarSource);
+        } else if (target.dataset.radarFamily) {
+          openRadarFamily(target.dataset.radarFamily);
         } else if (target.dataset.hubLicense) {
           openHubDiscovery("license", target.dataset.hubLicense);
         } else if (target.dataset.hubGate) {
@@ -6171,7 +6247,7 @@
           renderFilteredViews(false);
         }
       });
-      [[els.runFilter, "runId"], [els.priorityFilter, "priority"], [els.statusFilter, "status"], [els.deviceFilter, "access"], [els.barrierFilter, "barrier"], [els.categoryFilter, "category"], [els.mentionFilter, "mention"], [els.taskFilter, "task"], [els.radarSourceFilter, "source"], [els.radarTierFilter, "tier"], [els.radarPeriod, "period"], [els.repeatFilter, "repeat"], [els.radarWatchFilter, "watch"], [els.radarLicenseFilter, "license"], [els.radarGateFilter, "gate"],[els.homeScoreFilter,"homeScore"]].forEach(([element, key]) => {
+      [[els.runFilter, "runId"], [els.priorityFilter, "priority"], [els.statusFilter, "status"], [els.deviceFilter, "access"], [els.barrierFilter, "barrier"], [els.categoryFilter, "category"], [els.mentionFilter, "mention"], [els.taskFilter, "task"], [els.radarSourceFilter, "source"], [els.radarFamilyFilter,"family"], [els.radarTierFilter, "tier"], [els.radarPeriod, "period"], [els.repeatFilter, "repeat"], [els.radarWatchFilter, "watch"], [els.radarLicenseFilter, "license"], [els.radarGateFilter, "gate"],[els.homeScoreFilter,"homeScore"]].forEach(([element, key]) => {
         element.addEventListener("change", () => {
           state.filters[key] = element.value;
           if (key === "category" || key === "runId") delete state.sharedSelection[key];
