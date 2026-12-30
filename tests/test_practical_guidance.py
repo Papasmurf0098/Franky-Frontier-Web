@@ -66,3 +66,32 @@ class PracticalGuidance(unittest.TestCase):
             assert.ok(!isFilteringRadar());
             assert.ok(!findingInPeriod({date:"2026-02-31"},7));
         """)
+
+    def test_publisher_customer_story_context_preserves_captured_score_and_source(self):
+        self.check("""
+          const raw={sourceName:"OpenAI News",sourceUrl:"https://openai.com/business/customer-stories/example-team",
+            headline:"A company built an agent",summary:"Publisher wording",priority:"High",score:4.5,
+            atHomeUse:"Worth trying hands-on at home.",access:"Laptop | Code"};
+          const before=JSON.stringify(raw);
+          assert.equal(isPublisherCaseStudy(raw),true);
+          assert.equal(isPublisherCaseStudy({...raw,sourceUrl:"HTTPS://OPENAI.COM/business/customer-stories/example-team"}),true);
+          assert.match(metaLine(raw),/Publisher customer story/);
+          assert.match(practicalGuidance(raw),/customer example/);
+          assert.match(practicalGuidance(raw),/check separately/i);
+          assert.match(chips(raw),/High/);
+          assert.equal(JSON.stringify(raw),before);
+          assert.match(friendlyNotes("Flags: publisher_case_study",raw),/Publisher customer story/);
+          for(const url of ["https://other.test/business/customer-stories/example-team",
+                            "https://openai.com.evil.test/business/customer-stories/example-team",
+                            "https://openai.com/business/customer-stories/",
+                            "https://openai.com/business/learn/tutorial",
+                            "https://openai.com/business/customer-stories/example-team/more",
+                            "https://user:pass@openai.com/business/customer-stories/example-team",
+                            "https://openai.com/index/../business/customer-stories/example-team"]) {
+            const other={...raw,sourceUrl:url};
+            assert.equal(isPublisherCaseStudy(other),false,url);
+            assert.doesNotMatch(metaLine(other),/Publisher customer story/);
+            assert.equal(practicalGuidance(other),raw.atHomeUse);
+          }
+          assert.equal(isPublisherCaseStudy({...raw,sourceName:"Another publisher"}),false);
+        """)

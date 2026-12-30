@@ -1637,7 +1637,7 @@
     const WATCH_RANK = { "Frontier Watch": 0, Momentum: 1, "Confirmation Gap": 2 };
     const FLAG_LABELS = { publish_date_unknown: "Publish date unknown", speculative: "Speculative", corporate_news: "Corporate news",
       local_inference_unverified: "Local AI processing unverified", availability_unverified: "Availability unverified",
-      discussion_only: "Discussion lead" };
+      discussion_only: "Discussion lead", publisher_case_study: "Publisher customer story" };
 
     // The sections of the hub. The ids match "desk" in config/sources.json.
     const DESKS = [
@@ -4062,11 +4062,20 @@
       return flags.includes("publish_date_unknown") ? "Recorded" : sourceEventLabel(item);
     }
 
+    function isPublisherCaseStudy(item) {
+      if (item?.sourceName !== "OpenAI News") return false;
+      const raw = item.sourceUrl || item.url;
+      if (typeof raw !== "string" || /\s/.test(raw) || !safeUrl(raw)) return false;
+      const parts = raw.match(/^https:\/\/([^/?#]+)(\/[^?#]*)(?:[?#].*)?$/i);
+      return Boolean(parts && ["openai.com","www.openai.com"].includes(parts[1].toLowerCase()) &&
+        /^\/business\/customer-stories\/[a-z0-9][a-z0-9-]*\/?$/.test(parts[2]));
+    }
+
     function metaLine(item) {
       const source = [item.sourceName || item.company, item.sourceTier].filter(Boolean).join(", ");
       const date = timeTag(item.date);
       const kind = findingDateKind(item);
-      return `<div class="meta"><span class="meta-source">${safeText(source || "Source not set")}</span>${date ? `<span>${kind ? safeText(kind) + " " : ""}${date}</span>` : ""}</div>`;
+      return `<div class="meta"><span class="meta-source">${safeText(source || "Source not set")}</span>${date ? `<span>${kind ? safeText(kind) + " " : ""}${date}</span>` : ""}${isPublisherCaseStudy(item)?'<span class="chip">Publisher customer story</span>':""}</div>`;
     }
 
     function storyTitle(item) {
@@ -4112,6 +4121,8 @@
       // Older scan rows used a single laptop recommendation for every local-use lead.
       // Adjust generated guidance at display time; preserve recorded source summaries,
       // findings, scores, and scan history.
+      if (isPublisherCaseStudy(item))
+        return "Read the publisher's customer example for workflow ideas; check separately which tools and access are available to you.";
       if (isAskDiscussion(item))
         return "Read the discussion for ideas; verify any concrete suggestion before trying it.";
       const parts = accessParts(item);
