@@ -31,7 +31,7 @@ class WirePublication(unittest.TestCase):
         self.assertEqual({k: base[k] for k in original}, original)
         self.assertEqual(len(base['headlines']), 2 * HEADLINES_PER_DESK + 1)
         self.assertEqual(len(extra['headlines']), 35)
-        self.assertEqual(extra['schema_version'], 1)
+        self.assertEqual(extra['schema_version'], 2)
         self.assertEqual(extra['base_count'], len(base['headlines']))
         self.assertEqual(extra['total_count'], 336)
         for key in ['generated_at', 'latest_run_id', 'repository']:

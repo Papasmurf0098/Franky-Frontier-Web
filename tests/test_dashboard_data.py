@@ -19,7 +19,13 @@ class DashboardData(unittest.TestCase):
             (async ()=>{
               const empty = await loadFrankyData();
               assert.deepEqual(empty.findings,[]);
-              for (const bad of [{...valid, findings:undefined}, {...valid, schema_version:3},
+              assert.equal(empty.meta.schemaVersion,2);
+              const current={...valid,schema_version:3,headlines:[{url:"https://example.test/a",headline:"Story",captured_at:"2026-11-03T09:00:00Z",later_observed_at:"2026-11-03T10:00:00Z"}]};
+              global.fetch=async()=>({ok:true,json:async()=>current});
+              const newest=await loadFrankyData();
+              assert.equal(newest.meta.schemaVersion,3);
+              assert.equal(newest.headlines[0].laterObservedAt,"2026-11-03T10:00:00Z");
+              for (const bad of [{...valid, findings:undefined}, {...valid, schema_version:4}, {...valid, schema_version:3, headlines:[{}]},
                   {...valid, generated_at:"bad"}, {...valid, sources:[null]},
                   {...valid, headlines:{}}, {}]) {
                 global.fetch=async()=>({ok:true,json:async()=>bad});

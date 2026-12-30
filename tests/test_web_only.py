@@ -132,8 +132,8 @@ class SiteBuild(Base):
         out, _ = self.build()
         data = json.loads((out / "data.json").read_text(encoding="utf-8"))
         self.assertTrue({"schema_version", "headlines", "findings", "summaries", "watchlist", "foundationalTools", "sources", "generated_at", "repository"} <= set(data))
-        self.assertEqual(data["schema_version"], 2)
-        self.assertTrue({"url", "headline", "summary", "source_name", "desk", "date", "published_at", "captured_at", "signal"} <= set(data["headlines"][0]))
+        self.assertEqual(data["schema_version"], 3)
+        self.assertTrue({"url", "headline", "summary", "source_name", "desk", "date", "published_at", "captured_at", "signal", "later_observed_at"} <= set(data["headlines"][0]))
         self.assertTrue({"finding_id", "date", "run_id", "headline", "summary", "at_home_use", "source_name", "source_tier", "source_url", "device_access_technical_barrier", "priority", "score", "status", "notes"} <= set(data["findings"][0]))
         self.assertTrue({"run_id", "run_date", "finished_at", "summary", "top_takeaway", "num_findings", "num_updated", "num_watchlist_items", "num_headlines", "status", "link_to_report"} <= set(data["summaries"][0]))
 

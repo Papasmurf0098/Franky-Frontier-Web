@@ -14,7 +14,7 @@ from .timeutil import iso, now_utc
 
 # Everything here is public, and Pages sites have a size limit, so old memos aren't kept forever.
 MAX_REPORTS = 60
-WIRE_SUPPLEMENT_VERSION = 1
+WIRE_SUPPLEMENT_VERSION = 2
 REPOSITORY = re.compile(r"^[\w.-]+/[\w.-]+$")
 
 
@@ -42,7 +42,8 @@ def build_site(
         published.add("reports/%s" % report.name)
 
     # One store snapshot drives both files; no second read of the headlines.
-    data = store.dashboard_data(include_all_headlines=True)
+    generated = now or now_utc()
+    data = store.dashboard_data(include_all_headlines=True, observation_sources=sources, as_of=generated)
     data["headlines"], older = split_wire(data["headlines"])
     if sources is not None:
         # History retains retired feeds. Only report health for the current scan configuration.
@@ -58,7 +59,7 @@ def build_site(
         if summary["link_to_report"] not in published:
             summary["link_to_report"] = ""
     data["latest_run_id"] = store.latest_run_id() or ""
-    data["generated_at"] = iso(now or now_utc())
+    data["generated_at"] = iso(generated)
     data["repository"] = repository if REPOSITORY.match(repository or "") else ""
     (out_dir / "data.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     # Only the rows omitted from data.json are transferred on demand.

@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple
 
 from . import DATA_SCHEMA_VERSION
+from .timeutil import iso, now_utc, parse_ts
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -268,8 +270,17 @@ class Store:
                 added += cursor.rowcount
         return added
 
-    def dashboard_data(self, *, include_all_headlines: bool = False) -> Dict:
+    def dashboard_data(self, *, include_all_headlines: bool = False,
+                       observation_sources: Optional[List[Dict]] = None,
+                       as_of: Optional[datetime] = None) -> Dict:
         """The body of data.json. site/index.html depends on these exact keys. See AGENT.md."""
+        # A later ledger observation belongs to the Wire row only when the
+        # current enabled publisher name has one unambiguous exact source URL.
+        owners: Dict[str, set] = {}
+        for source in observation_sources or []:
+            if source.get("enabled", True) and source.get("name") and source.get("url"):
+                owners.setdefault(source["name"], set()).add(source["url"])
+        as_of = as_of or now_utc()
         with self.reader() as conn:
             findings = [dict(r) for r in conn.execute("SELECT * FROM findings ORDER BY date DESC, score DESC")]
             watchlist = [dict(r) for r in conn.execute("SELECT * FROM watchlist ORDER BY date_added DESC")]
@@ -293,11 +304,26 @@ class Store:
                 dict(r)
                 for r in conn.execute(
                     """
-                    SELECT * FROM headlines
-                    ORDER BY COALESCE(NULLIF(published_at, ''), NULLIF(date, ''), captured_at) DESC, captured_at DESC, url
+                    SELECT h.*, s.source_url AS observation_owner, s.last_seen AS observation_time
+                    FROM headlines h LEFT JOIN seen_items s ON s.url = h.url
+                    ORDER BY COALESCE(NULLIF(h.published_at, ''), NULLIF(h.date, ''), h.captured_at) DESC,
+                             h.captured_at DESC, h.url
                     """
                 )
             ]
+
+        for row in wire:
+            owner = row.pop("observation_owner")
+            last_seen = parse_ts(row.pop("observation_time"))
+            captured = parse_ts(row["captured_at"])
+            row["later_observed_at"] = ""
+            if (owner and owners.get(row["source_name"]) == {owner}
+                    and last_seen is not None and last_seen.tzinfo is not None
+                    and captured is not None and captured.tzinfo is not None
+                    and as_of.tzinfo is not None and captured < last_seen <= as_of):
+                # This is a later processed ledger observation, not a verified
+                # revision or new source-event date. Never rewrite stored rows.
+                row["later_observed_at"] = iso(last_seen)
 
         headlines = wire if include_all_headlines else split_wire(wire)[0]
 

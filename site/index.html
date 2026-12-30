@@ -529,6 +529,8 @@
     .desk-item .score-btn { margin-left: auto; }
     .desk-item .wire-meta { align-items: center; overflow-wrap: anywhere; }
     .wire-meta .score-btn::before { display: none; }
+    .wire-observation { color: var(--text-soft); font-size: .78rem; overflow-wrap: anywhere; }
+    #wireObservationNote { margin-bottom: 8px; }
     .timeline-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; }
     .timeline-tools label { display: inline-flex; gap: 8px; align-items: center; font-size: .86rem; color: var(--text-soft); cursor: pointer; }
     .timeline-tools input { accent-color: var(--turquoise-400); width: 16px; height: 16px; margin: 0; }
@@ -1170,8 +1172,10 @@
             On radar <span id="wireScoredCount"></span>
           </button>
           <button type="button" class="btn" id="wireWatched" aria-pressed="false">On watchlist <span id="wireWatchedCount"></span></button>
+          <button type="button" class="btn" id="wireObserved" aria-pressed="false" aria-describedby="wireObservationNote">Observed again <span id="wireObservedCount"></span></button>
           <button class="btn" id="resetWire" type="button" hidden>Clear filters</button>
         </div>
+        <p class="section-note" id="wireObservationNote"></p>
         <div class="share-view">
           <button class="btn" type="button" data-share-view="wire" aria-describedby="wireShareHint">Copy view link</button>
           <span class="section-note" id="wireShareHint">Includes current filters and search.</span>
@@ -1698,7 +1702,15 @@
       return value.replace(/([0-9,]+ points? and [0-9,]+ comments? on Hacker News)(?=\.|$)/, "$1 (at capture)");
     }
 
-    function normalizeHeadlines(rows) {
+    function laterObservation(value, capturedAt, generatedAt) {
+      if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value)) return "";
+      const later = parseMoment(value), captured = parseMoment(capturedAt), generated = parseMoment(generatedAt);
+      // Reject calendar rollovers, future values and missing initial capture.
+      return later && later.toISOString().replace(".000Z", "Z") === value &&
+        captured && generated && later > captured && later <= generated ? value : "";
+    }
+
+    function normalizeHeadlines(rows, schemaVersion = 2, generatedAt = "") {
       return rows.map(item => {
         const publishedAt = pick(item, "published_at");
         const date = pick(item, "date");
@@ -1720,6 +1732,7 @@
           date,
           publishedAt,
           capturedAt,
+          laterObservedAt: schemaVersion === 3 ? laterObservation(item.later_observed_at, capturedAt, generatedAt) : "",
           signal: evidence.text,
           hnDiscussionId: evidence.id,
           when: moment ? moment.getTime() : 0,
@@ -1815,12 +1828,13 @@
       }));
     }
 
-    const DATA_SCHEMA_VERSION = 2;
+    const DATA_SCHEMA_VERSION = 3;
+    const LEGACY_DATA_SCHEMA_VERSION = 2;
 
     function validateDataSnapshot(payload) {
       if (!payload || typeof payload !== "object" || Array.isArray(payload))
         throw new Error("Invalid data snapshot");
-      if (payload.schema_version !== DATA_SCHEMA_VERSION)
+      if (![LEGACY_DATA_SCHEMA_VERSION, DATA_SCHEMA_VERSION].includes(payload.schema_version))
         throw new Error("Data format changed; refresh the page");
       for (const key of ["headlines", "findings", "summaries", "watchlist", "foundationalTools", "sources"]) {
         if (!Array.isArray(payload[key]) || payload[key].some(row => !row || typeof row !== "object" || Array.isArray(row)))
@@ -1828,12 +1842,17 @@
       }
       if (!parseMoment(payload.generated_at) || typeof payload.repository !== "string")
         throw new Error("Invalid data snapshot metadata");
+      if (payload.schema_version === DATA_SCHEMA_VERSION &&
+          payload.headlines.some(row => typeof row.later_observed_at !== "string"))
+        throw new Error("Incomplete Wire observation fields in data snapshot");
     }
 
-    function snapshotRelation(candidate, previous) {
+    function snapshotRelation(candidate, previous, candidateSchema = LEGACY_DATA_SCHEMA_VERSION, previousSchema = LEGACY_DATA_SCHEMA_VERSION) {
       const was = parseMoment(previous);
       if (!was) return "newer";
       const next = parseMoment(candidate);
+      if (+next === +was && candidateSchema !== previousSchema)
+        return candidateSchema > previousSchema ? "newer" : "older";
       return next < was ? "older" : +next === +was ? "same" : "newer";
     }
 
@@ -1856,13 +1875,14 @@
       }
       validateDataSnapshot(payload);
       return {
-        headlines: normalizeHeadlines(payload.headlines),
+        headlines: normalizeHeadlines(payload.headlines, payload.schema_version, payload.generated_at),
         findings: normalizeFindings(payload.findings),
         summaries: normalizeSummaries(payload.summaries),
         watchlist: normalizeWatchlist(payload.watchlist),
         tools: normalizeTools(payload.foundationalTools),
         sources: payload.sources,
         meta: {
+          schemaVersion: payload.schema_version,
           generatedAt: pick(payload, "generated_at"),
           repository: pick(payload, "repository"),
           latestRunId: pick(payload, "latest_run_id")
@@ -1870,10 +1890,13 @@
       };
     }
 
-    const WIRE_SUPPLEMENT_VERSION = 1;
+    const WIRE_SUPPLEMENT_VERSION = 2;
+    const LEGACY_WIRE_SUPPLEMENT_VERSION = 1;
 
     function mergeWireSupplement(payload, base, meta) {
-      if (!payload || payload.schema_version !== WIRE_SUPPLEMENT_VERSION ||
+      const current = meta.schemaVersion === DATA_SCHEMA_VERSION;
+      const expectedVersion = current ? WIRE_SUPPLEMENT_VERSION : LEGACY_WIRE_SUPPLEMENT_VERSION;
+      if (!payload || payload.schema_version !== expectedVersion ||
           payload.generated_at !== meta.generatedAt ||
           payload.latest_run_id !== meta.latestRunId ||
           payload.repository !== meta.repository ||
@@ -1887,13 +1910,14 @@
         if (!row || typeof row !== "object" || Array.isArray(row) ||
             typeof row.url !== "string" || !safeUrl(row.url) || seen.has(row.url) ||
             typeof row.headline !== "string" || !row.headline ||
+            (current && typeof row.later_observed_at !== "string") ||
             ["date", "published_at", "captured_at", "desk", "summary", "source_name", "company", "signal"]
               .some(key => row[key] != null && typeof row[key] !== "string")) {
           throw new Error("Invalid or duplicate headline in full Wire snapshot");
         }
         seen.add(row.url);
       }
-      const older = normalizeHeadlines(payload.headlines);
+      const older = normalizeHeadlines(payload.headlines, current ? DATA_SCHEMA_VERSION : LEGACY_DATA_SCHEMA_VERSION, meta.generatedAt);
       return base.concat(older).sort((a, b) => b.when - a.when ||
         (parseMoment(b.capturedAt)?.getTime() || 0) - (parseMoment(a.capturedAt)?.getTime() || 0) ||
         (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
@@ -3021,6 +3045,13 @@
       return watch ? `<button type="button" class="score-btn watch-context-btn" data-watch-detail="${safeText(watch.id)}" aria-haspopup="dialog">Watchlist</button>` : "";
     }
 
+    function wireObservationMarkup(item) {
+      const later = parseMoment(item.laterObservedAt);
+      if (!later) return "";
+      const label = later.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+      return `<span class="wire-observation" title="A later processed observation from the same configured source, not a publication date or verified revision."><time datetime="${safeText(item.laterObservedAt)}">Observed again ${safeText(label)}</time></span>`;
+    }
+
     function timelineStamp(item) {
       const published = parseMoment(item.publishedAt);
       const day = published || parseDay(item.date);
@@ -3076,6 +3107,7 @@
             <div class="timeline-source">
               <span class="wire-source">${safeText(item.sourceName || item.company)}</span>
               <span class="desk-tag">${safeText(item.desk)}</span>
+              ${wireObservationMarkup(item)}
               ${hnDiscussionAction(item)}
               ${wireScore(item)}
             </div>
@@ -3153,25 +3185,27 @@
 
     // Count what each source would show under every filter except the source itself.
     // This also provides the exact result pool, so the selector and results cannot disagree.
-    function selectWireRows(items, { source, desk, range, onlyScored, onlyWatched }) {
+    function selectWireRows(items, { source, desk, range, onlyScored, onlyWatched, onlyObserved }) {
       const pool = [];
       const sourceCounts = new Map();
-      let scoredCount = 0, watchedCount = 0, potentialTotal = 0;
+      let scoredCount = 0, watchedCount = 0, observedCount = 0, potentialTotal = 0;
       for (const item of items) {
         const name = item.sourceName;
         if (name && !sourceCounts.has(name)) sourceCounts.set(name, 0);
         if ((desk && item.desk !== desk) || (range && !inRange(item, range)) || !matchesSearch(item)) continue;
         const isScored = state.findingsByUrl.has(item.url);
         const isWatched = state.watchByUrl.has(item.url);
+        const isObserved = Boolean(item.laterObservedAt);
         const sourceMatches = !source || name === source;
-        if (sourceMatches && isScored && (!onlyWatched || isWatched)) scoredCount++;
-        if (sourceMatches && isWatched && (!onlyScored || isScored)) watchedCount++;
-        if ((onlyScored && !isScored) || (onlyWatched && !isWatched)) continue;
+        if (sourceMatches && isScored && (!onlyWatched || isWatched) && (!onlyObserved || isObserved)) scoredCount++;
+        if (sourceMatches && isWatched && (!onlyScored || isScored) && (!onlyObserved || isObserved)) watchedCount++;
+        if (sourceMatches && isObserved && (!onlyScored || isScored) && (!onlyWatched || isWatched)) observedCount++;
+        if ((onlyScored && !isScored) || (onlyWatched && !isWatched) || (onlyObserved && !isObserved)) continue;
         potentialTotal++;
         if (name) sourceCounts.set(name, sourceCounts.get(name) + 1);
         if (sourceMatches) pool.push(item);
       }
-      return { pool, scoredCount, watchedCount, sourceCounts, potentialTotal };
+      return { pool, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal };
     }
 
     function renderWireOptions(sourceCounts, potentialTotal) {
@@ -3198,6 +3232,7 @@
       state.range = null;
       byId("wireScored").setAttribute("aria-pressed", "false");
       byId("wireWatched").setAttribute("aria-pressed", "false");
+      byId("wireObserved").setAttribute("aria-pressed", "false");
       byId("wirePeriod").value = "";
       byId("wireSlot")?.remove();
       byId("wireDesk").value = "";
@@ -3241,7 +3276,7 @@
         <li class="desk-item ${first ? "is-first" : ""}">
           <h4>${wireTitle(item)}</h4>
           ${first && item.summary ? `<p class="desk-summary">${safeText(hnAttentionText(displaySummary(item), item))}</p>` : ""}
-          <p class="wire-meta"><span class="wire-source">${safeText(item.sourceName)}</span>${whenTag(item)}${item.signal ? `<span>${safeText(hnAttentionText(displayCostText(item.signal, item), item))}</span>` : ""}${hnDiscussionAction(item)}${wireScore(item)}</p>
+          <p class="wire-meta"><span class="wire-source">${safeText(item.sourceName)}</span>${whenTag(item)}${wireObservationMarkup(item)}${item.signal ? `<span>${safeText(hnAttentionText(displayCostText(item.signal, item), item))}</span>` : ""}${hnDiscussionAction(item)}${wireScore(item)}</p>
         </li>`;
     }
 
@@ -3284,11 +3319,20 @@
       const deskId = byId("wireDesk").value;
       const onlyScored = byId("wireScored").getAttribute("aria-pressed") === "true";
       const onlyWatched = byId("wireWatched").getAttribute("aria-pressed") === "true";
-      const filtered = Boolean(searching || range || source || deskId || onlyScored || onlyWatched);
+      const observedButton = byId("wireObserved");
+      const onlyObserved = observedButton.getAttribute("aria-pressed") === "true";
+      const observationAvailable = state.meta.schemaVersion === DATA_SCHEMA_VERSION;
+      const filtered = Boolean(searching || range || source || deskId || onlyScored || onlyWatched || onlyObserved);
       const items = wireHeadlines();
-      const { pool, scoredCount, watchedCount, sourceCounts, potentialTotal } = selectWireRows(items, { source, desk: deskId, range, onlyScored, onlyWatched });
+      const { pool, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal } = selectWireRows(items, { source, desk: deskId, range, onlyScored, onlyWatched, onlyObserved });
       byId("wireScoredCount").textContent = scoredCount;
       byId("wireWatchedCount").textContent = watchedCount;
+      byId("wireObservedCount").textContent = observationAvailable ? observedCount : "—";
+      observedButton.disabled = !observationAvailable && !onlyObserved;
+      const observationNote = byId("wireObservationNote");
+      observationNote.textContent = observationAvailable
+        ? "Observed again means the same configured source was processed again, not a new publication or verified revision."
+        : "Later observation evidence is unavailable in this older edition; absence is not proof none occurred.";
       renderWireOptions(sourceCounts, potentialTotal);
       const total = items.length;
       const sources = new Set(pool.map(item => item.sourceName).filter(Boolean)).size;
@@ -4259,7 +4303,7 @@
       try {
         const data = await loadFrankyData();
         const firstLoad = !hasData;
-        const relation = firstLoad ? "newer" : snapshotRelation(data.meta.generatedAt, state.meta.generatedAt);
+        const relation = firstLoad ? "newer" : snapshotRelation(data.meta.generatedAt, state.meta.generatedAt, data.meta.schemaVersion, state.meta.schemaVersion);
         if (relation === "older") throw new Error("An older data snapshot was returned");
         if (relation === "newer") {
           byId("loadError").hidden = true;
@@ -4323,7 +4367,7 @@
     };
     const SHARE_WIRE_ENUMS = {
       period: ["1", "7", "30", "slot"], desk: DESK_IDS,
-      scope: ["all"], scored: ["1"], watched: ["1"], summaries: ["0"], precise: ["1"]
+      scope: ["all"], scored: ["1"], watched: ["1"], observed: ["1"], summaries: ["0"], precise: ["1"]
     };
 
     function validShareText(value, max) {
@@ -4539,6 +4583,7 @@
         period, desk: byId("wireDesk").value, source: byId("wireSource").value,
         scored: byId("wireScored").getAttribute("aria-pressed") === "true" ? "1" : "",
         watched: byId("wireWatched").getAttribute("aria-pressed") === "true" ? "1" : "",
+        observed: byId("wireObserved").getAttribute("aria-pressed") === "true" ? "1" : "",
         scope: state.wireFull ? "all" : "", search: state.filters.search
       };
       if (state.timeline && !byId("showSummaries").checked) values.summaries = "0";
@@ -4680,6 +4725,7 @@
         chooseWireSource(values.source);
         byId("wireScored").setAttribute("aria-pressed", String(values.scored === "1"));
         byId("wireWatched").setAttribute("aria-pressed", String(values.watched === "1"));
+        byId("wireObserved").setAttribute("aria-pressed", String(values.observed === "1"));
         byId("showSummaries").checked = values.summaries !== "0";
         els.deskGrid.classList.toggle("hide-summaries", values.summaries === "0");
       }
@@ -4860,7 +4906,7 @@
         openWire({ anchor: state.timeline ? "timeline" : "wire" });
         byId("wirePeriod").focus({ preventScroll: true });
       });
-      for (const id of ["wireScored", "wireWatched"]) {
+      for (const id of ["wireScored", "wireWatched", "wireObserved"]) {
         byId(id).addEventListener("click", event => {
           const button = event.currentTarget;
           button.setAttribute("aria-pressed", String(button.getAttribute("aria-pressed") !== "true"));

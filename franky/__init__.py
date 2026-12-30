@@ -3,4 +3,4 @@
 __version__ = "0.2.0"
 
 # Bump when data.json changes shape. See AGENT.md.
-DATA_SCHEMA_VERSION = 2
+DATA_SCHEMA_VERSION = 3
