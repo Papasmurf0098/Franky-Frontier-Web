@@ -944,7 +944,7 @@
       <label class="search">
         <span class="sr-only">Search every headline</span>
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="m10.6 10.6 3.4 3.4"/></svg>
-        <input id="searchFilter" type="search" placeholder="Search headlines" title="Search in any order or use quotes for a phrase" autocomplete="off" aria-keyshortcuts="/" />
+        <input id="searchFilter" type="search" placeholder="Search headlines" title="Search in any order or use quotes for a phrase. Includes recorded Hub task tags." autocomplete="off" aria-keyshortcuts="/" />
         <kbd aria-hidden="true">/</kbd>
       </label>
       <button class="btn pause-all" id="pauseAll" type="button" aria-pressed="false">
@@ -1260,6 +1260,11 @@
                     <p class="filter-hint" id="mentionHint">Platform or runtime terms, not verified support.</p>
                   </div>
                   <div class="field">
+                    <label for="taskFilter">Task leads</label>
+                    <select id="taskFilter" aria-describedby="taskHint"><option value="">All findings</option></select>
+                    <p class="filter-hint" id="taskHint">Source terms or explicit Hub task tags, not verified capability.</p>
+                  </div>
+                  <div class="field">
                     <label for="radarSourceFilter">Publisher / source</label>
                     <select id="radarSourceFilter" aria-describedby="radarSourceHint"><option value="">All publishers</option></select>
                     <p class="filter-hint" id="radarSourceHint">Counts match the other selected filters.</p>
@@ -1454,7 +1459,7 @@
 
     const ICON_OUT = `<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 8.5 3.5M4 3.5h4.5V8"/></svg>`;
 
-    const RADAR_DEFAULT_FILTERS = Object.freeze({ view: "all", runId: "", priority: "", status: "", access: "", barrier: "", category: "", mention: "", source: "", tier: "", period: "", repeat: "", search: "" });
+    const RADAR_DEFAULT_FILTERS = Object.freeze({ view: "all", runId: "", priority: "", status: "", access: "", barrier: "", category: "", mention: "", task: "", source: "", tier: "", period: "", repeat: "", search: "" });
 
     const state = {
       page: "home",
@@ -1521,6 +1526,7 @@
       barrierFilter: byId("barrierFilter"),
       categoryFilter: byId("categoryFilter"),
       mentionFilter: byId("mentionFilter"),
+      taskFilter: byId("taskFilter"),
       radarSourceFilter: byId("radarSourceFilter"),
       radarTierFilter: byId("radarTierFilter"),
       radarPeriod: byId("radarPeriod"),
@@ -1919,6 +1925,71 @@
       return !choice || (choice === "any" ? mentions.length > 0 : mentions.some(item => item.id === choice));
     }
 
+    // These groups name work a source mentions, not a verified tool capability.
+    // Hub catalog tags are accepted only from the exact known adapter sources
+    // and provider hostname, with the adapter's bounded task tag field.
+    const TASK_GROUPS = [
+      { id: "tts", label: "Speech synthesis / TTS", patterns: [/\b(?:text[- ]to[- ]speech|tts|voice clon(?:e|ing)|speech synthesis)\b/i], tags: ["text-to-speech"] },
+      { id: "asr", label: "Speech recognition / transcription", patterns: [/\b(?:speech[- ]to[- ]text|automatic speech recognition|speech recognition|asr|transcription|transcribe(?:s|d)?)\b/i], tags: ["automatic-speech-recognition"] },
+      { id: "rag", label: "Document retrieval / RAG", patterns: [/\bRAG\b/, /\b(?:retrieval[- ]augmented generation|document retrieval|document search)\b/i], tags: [] },
+      { id: "image", label: "Image generation", patterns: [/\b(?:text[- ]to[- ]image|image generation|image synthesis)\b/i], tags: ["text-to-image"] }
+    ];
+
+    function catalogTaskTag(item) {
+      if (!hubCatalog(item)) return "";
+      for (const value of [item.notes, item.signal]) {
+        if (typeof value !== "string") continue;
+        const match = value.match(/(?:^|[.;]\s*)task tag:\s*([a-z0-9-]{1,64})(?=\s*(?:[;.]|$))/);
+        if (match) return match[1];
+      }
+      return "";
+    }
+
+    const taskCache = new WeakMap();
+    function taskEvidence(item) {
+      if (!item || typeof item !== "object") return [];
+      const fields = [item.headline, item.summary, item.notes, item.signal, item.sourceName, item.sourceUrl || item.url];
+      const cached = taskCache.get(item);
+      if (cached && fields.every((value, i) => value === cached.fields[i])) return cached.evidence;
+      const evidence = [];
+      const tag = catalogTaskTag(item);
+      for (const group of TASK_GROUPS) {
+        for (const [field, value] of [["Headline", item.headline], ["Summary", item.summary]]) {
+          if (typeof value !== "string") continue;
+          const match = group.patterns.map(pattern => value.match(pattern)).find(Boolean);
+          if (match) {
+            evidence.push({ id: group.id, term: match[0], field });
+            break;
+          }
+        }
+        if (group.tags.includes(tag)) evidence.push({ id: group.id, term: tag, field: "Catalog task tag" });
+      }
+      taskCache.set(item, { fields, evidence });
+      return evidence;
+    }
+
+    function taskEvidenceLabels(evidence) {
+      return evidence.map(match => `${safeText(match.term)} (${safeText(match.field)})`).join(" · ");
+    }
+
+    function taskDetails(item) {
+      const evidence = taskEvidence(item);
+      return evidence.length ? `<p class="mention-note"><b>Task leads</b> · ${taskEvidenceLabels(evidence)}. Source mentions and catalog tags are not verified capability; they may include questions or limitations.</p>` : "";
+    }
+
+    function taskActions(item) {
+      const ids = new Set(taskEvidence(item).map(match => match.id));
+      return ids.size ? `<div class="mention-actions">${TASK_GROUPS.filter(group => ids.has(group.id)).map(group =>
+        `<button class="btn" type="button" data-task-jump="${group.id}">Find all ${safeText(group.label)} leads</button>`).join("")}</div>` : "";
+    }
+
+    function activeTaskNote(item) {
+      const choice = state.filters.task;
+      if (!choice) return "";
+      const evidence = taskEvidence(item).filter(match => choice === "any" || match.id === choice);
+      return evidence.length ? `<p class="mention-note"><b>Task leads</b> · ${taskEvidenceLabels(evidence)}</p>` : "";
+    }
+
     const RADAR_TIERS = ["Tier 1", "Tier 2", "Tier 3"];
     const RADAR_STATUSES = ["New", "Updated"];
 
@@ -1967,39 +2038,47 @@
 
     function selectRadarRows(items, latestRunId) {
       const counts = new Map(MENTION_GROUPS.map(group => [group.id, 0]));
+      const taskCounts = new Map(TASK_GROUPS.map(group => [group.id, 0]));
       const sourceCounts = new Map();
       const tierCounts = new Map(RADAR_TIERS.map(tier => [tier, 0]));
       const statusCounts = new Map(RADAR_STATUSES.map(status => [status, 0]));
       const matches = [];
-      let total = 0, any = 0, sourceTotal = 0, tierTotal = 0, statusTotal = 0;
-      const { source, tier, status, mention } = state.filters;
+      let total = 0, any = 0, taskTotal = 0, taskAny = 0, sourceTotal = 0, tierTotal = 0, statusTotal = 0;
+      const { source, tier, status, mention, task } = state.filters;
       for (const item of items) {
         if (!matchesRadarBase(item, latestRunId)) continue;
         const mentions = sourceMentions(item);
+        const tasks = taskEvidence(item);
         const sourceOK = !source || item.sourceName === source;
         const tierOK = !tier || item.sourceTier === tier;
         const mentionOK = hasMention(mentions, mention);
+        const taskOK = hasMention(tasks, task);
         const statusOK = !status || item.status === status;
-        if (sourceOK && tierOK && statusOK) {
+        if (sourceOK && tierOK && statusOK && taskOK) {
           total++;
           if (mentions.length) any++;
           mentions.forEach(entry => counts.set(entry.id, counts.get(entry.id) + 1));
         }
-        if (tierOK && mentionOK && statusOK) {
+        if (sourceOK && tierOK && statusOK && mentionOK) {
+          taskTotal++;
+          if (tasks.length) taskAny++;
+          new Set(tasks.map(entry => entry.id)).forEach(id => taskCounts.set(id, taskCounts.get(id) + 1));
+        }
+        if (tierOK && mentionOK && statusOK && taskOK) {
           sourceTotal++;
           if (item.sourceName) sourceCounts.set(item.sourceName, (sourceCounts.get(item.sourceName) || 0) + 1);
         }
-        if (sourceOK && mentionOK && statusOK) {
+        if (sourceOK && mentionOK && statusOK && taskOK) {
           tierTotal++;
           if (tierCounts.has(item.sourceTier)) tierCounts.set(item.sourceTier, tierCounts.get(item.sourceTier) + 1);
         }
-        if (sourceOK && tierOK && mentionOK) {
+        if (sourceOK && tierOK && mentionOK && taskOK) {
           statusTotal++;
           if (statusCounts.has(item.status)) statusCounts.set(item.status, statusCounts.get(item.status) + 1);
           if (statusOK) matches.push(item);
         }
       }
-      return { matches, counts, total, any, sourceCounts, sourceTotal, tierCounts, tierTotal, statusCounts, statusTotal };
+      return { matches, counts, total, any, taskCounts, taskTotal, taskAny, sourceCounts, sourceTotal, tierCounts, tierTotal, statusCounts, statusTotal };
     }
 
     function radarSourceChoices(items, selection) {
@@ -2035,6 +2114,11 @@
         ...MENTION_GROUPS.map(group => [`${group.label} (${selection.counts.get(group.id)})`, group.id])
       ];
       renderCountedOptions(select, choices, state.filters.mention);
+      renderCountedOptions(els.taskFilter, [
+        [`All findings (${selection.taskTotal})`, ""],
+        [`Any listed task (${selection.taskAny})`, "any"],
+        ...TASK_GROUPS.map(group => [`${group.label} (${selection.taskCounts.get(group.id)})`, group.id])
+      ], state.filters.task);
     }
 
     function mentionDetails(item) {
@@ -2084,10 +2168,11 @@
     }
 
     function matchesFilters(item, latestRunId, ignoreMention = false, filters = state.filters) {
-      const { source, tier, mention, status } = filters;
+      const { source, tier, mention, status, task } = filters;
       return matchesRadarBase(item, latestRunId, filters) &&
         (!source || item.sourceName === source) && (!tier || item.sourceTier === tier) && (!status || item.status === status) &&
-        (ignoreMention || !mention || hasMention(sourceMentions(item), mention));
+        (ignoreMention || !mention || hasMention(sourceMentions(item), mention)) &&
+        (!task || hasMention(taskEvidence(item), task));
     }
 
     // Compile once per query, not for every headline or Radar finding.
@@ -2140,15 +2225,15 @@
       if (!search) return true;
       const terms = compiledSearchTerms(search);
       if (!terms.length) return true;
-      const text = [displayHeadline(item), displaySummary(item), item.sourceName, item.company, item.category]
+      const text = [displayHeadline(item), displaySummary(item), item.sourceName, item.company, item.category, catalogTaskTag(item)]
         .filter(Boolean).join(" ").toLowerCase();
       return terms.every(term => text.includes(term));
     }
 
     const isSearching = () => Boolean(state.filters.search);
     const isFilteringRadar = () => {
-      const { view, runId, priority, status, access, barrier, category, mention, source, tier, period, repeat, search } = state.filters;
-      return view !== "all" || Boolean(runId || priority || status || access || barrier || category || mention || source || tier || period || repeat || search);
+      const { view, runId, priority, status, access, barrier, category, mention, task, source, tier, period, repeat, search } = state.filters;
+      return view !== "all" || Boolean(runId || priority || status || access || barrier || category || mention || task || source || tier || period || repeat || search);
     };
 
     const radarTop = () => [...state.findings].sort(byTop);
@@ -3213,8 +3298,10 @@
         ${chips(item)}
         ${item.summary ? `<p>${safeText(displaySummary(item))}</p>` : ""}
         ${mentionDetails(item)}
+        ${taskDetails(item)}
         ${repeatEvidenceNote(item)}
         ${mentionActions(item)}
+        ${taskActions(item)}
         ${radarPublisherAction(item)}
         ${practicalGuidance(item) ? `<p class="use"><b>At home</b> · ${safeText(practicalGuidance(item))}</p>` : ""}
         ${item.notes ? `<p class="card-note">${safeText(friendlyNotes(item.notes, item))}</p>` : ""}
@@ -3249,6 +3336,7 @@
           <h4>${storyTitle(item)}</h4>
           ${item.summary ? `<p class="card-summary">${safeText(displaySummary(item))}</p>` : ""}
           ${activeMentionNote(item)}
+          ${activeTaskNote(item)}
           ${practicalGuidance(item) ? `<p class="use"><b>At home:</b> ${safeText(practicalGuidance(item))}</p>` : ""}
           ${note ? `<p class="card-note">${safeText(note)}</p>` : ""}
           ${chips(item)}
@@ -3299,12 +3387,13 @@
     }
 
     function radarRecoveryActions(selection, items = state.findings, latestRunId = getLatestFindingRunId(), excludedKeys = []) {
-      const { source, tier, mention, status } = state.filters;
+      const { source, tier, mention, status, task } = state.filters;
       const excluded = new Set(excludedKeys);
       const candidates = [
         ["source", "publisher", source && selection.sourceTotal],
         ["tier", "saved tier", tier && selection.tierTotal],
         ["mention", "source mention", mention && selection.total],
+        ["task", "task leads", task && selection.taskTotal],
         ["status", "recorded status", status && selection.statusTotal]
       ];
       // When no results match, preview removing each other active hidden facet
@@ -3367,7 +3456,8 @@
     }
 
     function activeRadarFacets() {
-      const { priority, status, access, barrier, category, mention, source, tier, period, repeat, runId } = state.filters;
+      const { priority, status, access, barrier, category, mention, task, source, tier, period, repeat, runId } = state.filters;
+      const taskLabel = TASK_GROUPS.find(group => group.id === task)?.label;
       const mentionLabel = MENTION_GROUPS.find(group => group.id === mention)?.label;
       return [
         ["priority", priority && `Priority: ${priority}`],
@@ -3376,6 +3466,7 @@
         ["barrier", barrier && `Level: ${barrier}`],
         ["category", category && `Category: ${category}`],
         ["mention", mention && (mention === "any" ? "Any source mention" : `Mentions: ${mentionLabel || mention}`)],
+        ["task", task && (task === "any" ? "Any task lead" : `Task: ${taskLabel || task}`)],
         ["source", source && `Publisher: ${source}`],
         ["tier", tier && `Saved tier: ${tier}`],
         ["period", period && `Last ${period} days`],
@@ -3401,7 +3492,7 @@
 
     function clearRadarFacet(key) {
       const controls = { priority: els.priorityFilter, status: els.statusFilter, access: els.deviceFilter, barrier: els.barrierFilter,
-        category: els.categoryFilter, mention: els.mentionFilter, source: els.radarSourceFilter,
+        category: els.categoryFilter, mention: els.mentionFilter, task: els.taskFilter, source: els.radarSourceFilter,
         tier: els.radarTierFilter, period: els.radarPeriod,
         repeat: els.repeatFilter, runId: els.runFilter };
       if (!Object.hasOwn(controls, key) || !state.filters[key]) return false;
@@ -3879,6 +3970,7 @@
       access: ["Phone", "Laptop", "Both", "Runs locally"],
       barrier: ["No-code", "Low-code", "Code"],
       mention: ["any", ...MENTION_GROUPS.map(group => group.id)],
+      task: ["any", ...TASK_GROUPS.map(group => group.id)],
       tier: RADAR_TIERS,
       period: ["7", "30", "60"],
       repeat: ["repeat"],
@@ -4044,6 +4136,7 @@
       els.deviceFilter.value = state.filters.access;
       els.barrierFilter.value = state.filters.barrier;
       els.mentionFilter.value = state.filters.mention;
+      els.taskFilter.value = state.filters.task;
       els.radarSourceFilter.value = state.filters.source;
       els.radarTierFilter.value = state.filters.tier;
       els.radarPeriod.value = state.filters.period;
@@ -4171,6 +4264,8 @@
         if (item.repeat) lines.push(`   ${repeatTitleLabel(item)} among prior saved headlines at capture (not independent confirmation).`);
         const mentions = sourceMentions(item);
         if (mentions.length) lines.push(`   Source mentions: ${mentions.slice(0, 3).map(match => shortlistLine(match.term)).join(", ")} (not verified support)`);
+        const tasks = taskEvidence(item);
+        if (tasks.length) lines.push(`   Task leads: ${tasks.slice(0, 3).map(match => shortlistLine(match.term) + " (" + match.field + ")").join(", ")} (not verified capability)`);
         if (item.sourceTier === "Tier 3") lines.push("   Community/Tier 3 lead: verify the publisher, access and claims.");
         if (openRouterCatalog(item)) lines.push("   Catalog rates at capture only; recheck current pricing and limits; paid add-ons or fallbacks may charge.");
         const url = safeUrl(item.sourceUrl);
@@ -4210,7 +4305,7 @@
         state.sort = values.sort || "top";
         state.layout = values.layout || "cards";
         byId("moreFilters").open = Boolean(values.priority || values.status || values.access || values.barrier ||
-          values.category || values.mention || values.source || values.tier || values.period || values.repeat || values.runId);
+          values.category || values.mention || values.task || values.source || values.tier || values.period || values.repeat || values.runId);
       } else {
         resetWire();
         if (values.scope !== "all" && (state.wireFull || wireController)) useLatestWire();
@@ -4236,6 +4331,16 @@
 
     function clearMention() {
       clearRadarFacet("mention");
+    }
+
+    function openTask(id) {
+      if (!TASK_GROUPS.some(group => group.id === id)) return;
+      byId("findingDialog").close();
+      assignRadarFilters({ task: id });
+      byId("moreFilters").open = true;
+      renderFilteredViews();
+      go("findings");
+      requestAnimationFrame(() => els.feedTitle.focus({ preventScroll: true }));
     }
 
     function openMention(id) {
@@ -4294,6 +4399,8 @@
           openSourceHealth(target.dataset.sourceHealth);
         } else if (target.dataset.radarSource) {
           openRadarPublisher(target.dataset.radarSource);
+        } else if (target.dataset.taskJump) {
+          openTask(target.dataset.taskJump);
         } else if (target.dataset.mentionJump) {
           openMention(target.dataset.mentionJump);
         } else if (target.hasAttribute("data-clear-mention")) {
@@ -4337,7 +4444,7 @@
           renderFilteredViews(false);
         }
       });
-      [[els.runFilter, "runId"], [els.priorityFilter, "priority"], [els.statusFilter, "status"], [els.deviceFilter, "access"], [els.barrierFilter, "barrier"], [els.categoryFilter, "category"], [els.mentionFilter, "mention"], [els.radarSourceFilter, "source"], [els.radarTierFilter, "tier"], [els.radarPeriod, "period"], [els.repeatFilter, "repeat"]].forEach(([element, key]) => {
+      [[els.runFilter, "runId"], [els.priorityFilter, "priority"], [els.statusFilter, "status"], [els.deviceFilter, "access"], [els.barrierFilter, "barrier"], [els.categoryFilter, "category"], [els.mentionFilter, "mention"], [els.taskFilter, "task"], [els.radarSourceFilter, "source"], [els.radarTierFilter, "tier"], [els.radarPeriod, "period"], [els.repeatFilter, "repeat"]].forEach(([element, key]) => {
         element.addEventListener("change", () => {
           state.filters[key] = element.value;
           if (key === "category" || key === "runId") delete state.sharedSelection[key];

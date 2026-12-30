@@ -13,7 +13,7 @@ class RadarQuickViews(unittest.TestCase):
             Object.assign(state.filters,{view:"high",source:"Prior",tier:"Tier 1",search:"private query",period:"7"});
             const filters=quickViewFilters("mac");
             assert.deepEqual(filters,{view:"all",runId:"",priority:"",status:"",access:"Laptop",barrier:"",
-              category:"",mention:"apple",source:"",tier:"",period:"30",repeat:"",search:""});
+              category:"",mention:"apple",task:"",source:"",tier:"",period:"30",repeat:"",search:""});
             filters.access="Phone";
             assert.equal(quickViewFilters("mac").access,"Laptop");
             assert.equal(quickViewFilters("constructor"),null);
