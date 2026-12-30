@@ -23,6 +23,7 @@ little back through attention (stars, upvotes), and need strong attention to rea
 from __future__ import annotations
 
 import re
+from urllib.parse import urlsplit
 from datetime import date, datetime
 from functools import lru_cache
 from typing import Dict, Iterable, List, Sequence
@@ -157,8 +158,26 @@ def _barrier(text: str, default: str) -> str:
     return default or "Low-code"
 
 
+def publisher_case_study(item: Dict, source: Dict) -> bool:
+    """Recognize an exact, documented publisher article class, not keyword guesses."""
+    if source.get("name") != "OpenAI News":
+        return False
+    url = item.get("url")
+    if not isinstance(url, str) or any(c.isspace() or ord(c) < 32 for c in url):
+        return False
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    return (parts.scheme == "https" and parts.netloc.lower() in ("openai.com", "www.openai.com")
+            and re.fullmatch(r"/business/customer-stories/[a-z0-9][a-z0-9-]*/?", parts.path) is not None)
+
+
 def _at_home_use(headline: str, text: str, on_device: bool, usable: bool,
-                 device: str, hosted_only: bool, local_hint: bool, unavailable: bool, discussion: bool) -> str:
+                 device: str, hosted_only: bool, local_hint: bool, unavailable: bool, discussion: bool,
+                 case_study: bool = False) -> str:
+    if case_study:
+        return "Read the publisher's customer example for workflow ideas; check separately which tools and access are available to you."
     if unavailable:
         return "Check availability before planning a hands-on trial."
     if discussion:
@@ -214,12 +233,14 @@ def assess(item: Dict[str, str], source: Dict, prior_headlines: Sequence[str], t
     else:
         freshness = 3
 
+    # A publisher customer story may describe another team's implementation, not a released tool.
+    case_study = publisher_case_study(item, source)
     # A hosted API can serve an open-weight model, but using it there isn't running it locally.
     hosted_only = bool(source.get("hosted_only"))
-    on_device = _local_lead(headline, text) and not hosted_only
-    local_hint = not hosted_only and not on_device and has_any(headline, LOCAL_HINTS)
+    on_device = _local_lead(headline, text) and not hosted_only and not case_study
+    local_hint = not hosted_only and not on_device and not case_study and has_any(headline, LOCAL_HINTS)
     device = _device(text, source.get("device_access", "Both"))
-    usable = (has_any(headline, USABLE) or on_device or local_hint) and not unavailable
+    usable = (has_any(headline, USABLE) or on_device or local_hint) and not unavailable and not case_study
     corporate = has_any(headline, CORPORATE)
     practicality = 0.25 if usable else 0.0
 
@@ -258,6 +279,8 @@ def assess(item: Dict[str, str], source: Dict, prior_headlines: Sequence[str], t
         flags.append("availability_unverified")
     if discussion:
         flags.append("discussion_only")
+    if case_study:
+        flags.append("publisher_case_study")
 
     priority = priority_from_score(total)
     if corporate:
@@ -275,7 +298,7 @@ def assess(item: Dict[str, str], source: Dict, prior_headlines: Sequence[str], t
         "device_access": device,
         "technical_barrier": _barrier(text, source.get("technical_barrier", "Low-code")),
         "on_device": on_device,
-        "at_home_use": _at_home_use(headline, text, on_device, usable, device, hosted_only, local_hint, unavailable, discussion),
+        "at_home_use": _at_home_use(headline, text, on_device, usable, device, hosted_only, local_hint, unavailable, discussion, case_study),
         "repeat_marker": marker,
         "frontier": frontier,
         "freshness_days": freshness_days,
