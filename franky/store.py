@@ -13,7 +13,7 @@ from typing import Dict, Iterator, List, Optional, Tuple
 from . import DATA_SCHEMA_VERSION
 from .catalog import is_hub_source, published_observation
 from .eligibility import authority_waits, eligibility
-from .scan_history import RECENT_SCAN_LIMIT, summarize_history, summarize_source_history
+from .scan_history import RECENT_SCAN_LIMIT, summarize_history, summarize_source_history, valid_run_id
 from .timeutil import iso, now_utc, parse_ts
 
 SCHEMA = """
@@ -177,6 +177,7 @@ class Store:
     def connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db_path), timeout=10.0, isolation_level=None)
         conn.row_factory = sqlite3.Row
+        conn.create_function("valid_run_id", 1, valid_run_id, deterministic=True)
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA foreign_keys=ON")
         conn.execute("PRAGMA busy_timeout=10000")
@@ -207,7 +208,7 @@ class Store:
 
     def latest_run_id(self) -> Optional[str]:
         with self.reader() as conn:
-            row = conn.execute("SELECT run_id FROM runs WHERE status != 'running' ORDER BY started_at DESC, length(run_id) DESC, run_id DESC LIMIT 1").fetchone()
+            row = conn.execute("SELECT run_id FROM runs WHERE status != 'running' AND valid_run_id(run_id) ORDER BY started_at DESC, substr(run_id,1,20) DESC, CAST(substr(run_id,22) AS INTEGER) DESC, run_id DESC LIMIT 1").fetchone()
         return row["run_id"] if row else None
 
     def source_state(self, url: str) -> Dict:
@@ -308,11 +309,11 @@ class Store:
                 for r in conn.execute(
                     """
                     SELECT * FROM runs
-                    WHERE status != 'running'
+                    WHERE status != 'running' AND valid_run_id(run_id)
                       AND (num_findings + num_updated + num_watchlist_items > 0
-                           OR run_id = (SELECT run_id FROM runs WHERE status != 'running'
-                                        ORDER BY started_at DESC, length(run_id) DESC, run_id DESC LIMIT 1))
-                    ORDER BY started_at DESC, length(run_id) DESC, run_id DESC LIMIT 50
+                           OR run_id = (SELECT run_id FROM runs WHERE status != 'running' AND valid_run_id(run_id)
+                                        ORDER BY started_at DESC, substr(run_id,1,20) DESC, CAST(substr(run_id,22) AS INTEGER) DESC, run_id DESC LIMIT 1))
+                    ORDER BY started_at DESC, substr(run_id,1,20) DESC, CAST(substr(run_id,22) AS INTEGER) DESC, run_id DESC LIMIT 50
                     """
                 )
             ]
@@ -321,8 +322,8 @@ class Store:
             history = [dict(r) for r in conn.execute("""
                 SELECT run_id, trigger, status, started_at, finished_at, num_headlines,
                        num_findings, num_updated, num_watchlist_items, sources_json, report_name
-                FROM runs WHERE status != 'running'
-                ORDER BY started_at DESC, length(run_id) DESC, run_id DESC LIMIT ?
+                FROM runs WHERE status != 'running' AND valid_run_id(run_id)
+                ORDER BY started_at DESC, substr(run_id,1,20) DESC, CAST(substr(run_id,22) AS INTEGER) DESC, run_id DESC LIMIT ?
             """, (RECENT_SCAN_LIMIT,))]
             sources = [dict(r) for r in conn.execute("SELECT * FROM source_state ORDER BY name")]
             catalog = {r["url"]: dict(r) for r in conn.execute(

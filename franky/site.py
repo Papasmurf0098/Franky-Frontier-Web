@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from .store import Store, split_wire
+from .scan_history import run_id_order
 from .timeutil import iso, now_utc
 
 # Everything here is public, and Pages sites have a size limit, so old memos aren't kept forever.
@@ -37,7 +38,12 @@ def build_site(
     (out_dir / ".nojekyll").write_text("", encoding="utf-8")
 
     published = set()
-    for report in sorted(store.reports_dir.glob("FF-*.md"), reverse=True)[:MAX_REPORTS]:
+    # Same-second suffixes are numeric; malformed names and symlinks cannot
+    # consume the bounded report budget or leak unrelated file contents.
+    reports = [(run_id_order(path.stem), path) for path in store.reports_dir.glob("FF-*.md")
+               if path.is_file() and not path.is_symlink()]
+    valid = [(order, path) for order, path in reports if order is not None]
+    for _, report in sorted(valid, key=lambda item: (item[0], item[1].name), reverse=True)[:MAX_REPORTS]:
         shutil.copyfile(str(report), str(reports_out / report.name))
         published.add("reports/%s" % report.name)
 

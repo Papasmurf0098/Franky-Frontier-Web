@@ -12,7 +12,7 @@ from .timing_safety import aware_time
 
 RECENT_SCAN_LIMIT = 50
 ATTENTION_NAME_LIMIT = 12
-RUN_ID = re.compile(r"FF-\d{4}-\d{2}-\d{2}-\d{6}(?:-\d{1,5})?")
+RUN_ID = re.compile(r"(FF-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6})(?:-([0-9]{1,5}))?")
 STATUSES = {"completed", "completed_with_errors", "failed", "offline", "interrupted"}
 TRIGGERS = {"schedule", "push", "workflow_dispatch", "manual"}
 BUCKETS = ("read", "unchanged", "failed", "offline", "not_due", "paused", "server_wait", "invalid_timing", "unknown")
@@ -22,6 +22,25 @@ SOURCE_BUCKETS = {
     "robots_blocked": "failed", "empty": "failed", "offline": "offline",
     "circuit_open": "paused", "not_due": "not_due",
 }
+
+
+def run_id_order(value):
+    """Validated UTC identifier and numeric suffix; never a claimed scan timestamp."""
+    match = RUN_ID.fullmatch(value) if isinstance(value, str) else None
+    if not match:
+        return None
+    base = match.group(1)
+    try:
+        # Fixed-width ASCII groups are already validated by the regex.
+        datetime(int(base[3:7]), int(base[8:10]), int(base[11:13]),
+                 int(base[14:16]), int(base[16:18]), int(base[18:20]))
+    except ValueError:
+        return None
+    return base, int(match.group(2) or 0)
+
+
+def valid_run_id(value) -> int:
+    return int(run_id_order(value) is not None)
 
 
 def safe_count(value) -> Optional[int]:
@@ -94,7 +113,7 @@ def summarize_source_history(rows: List[Dict], configs: List[Dict]) -> Dict[str,
     attempts = missing = 0
     for row in rows:
         run_id = row.get("run_id")
-        if not isinstance(run_id, str) or not RUN_ID.fullmatch(run_id):
+        if not valid_run_id(run_id):
             continue
         attempts += 1
         outcomes = source_outcomes(row.get("sources_json"))
@@ -148,7 +167,7 @@ def summarize_history(rows: List[Dict], wire: List[Dict], findings: List[Dict], 
     result = []
     for row in rows:
         run_id = row["run_id"]
-        if not isinstance(run_id, str) or not RUN_ID.fullmatch(run_id):
+        if not valid_run_id(run_id):
             continue
         status = row["status"] if row["status"] in STATUSES else "unknown"
         trigger = row["trigger"] if row["trigger"] in TRIGGERS else "unknown"
