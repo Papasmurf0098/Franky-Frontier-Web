@@ -191,6 +191,34 @@ class Pipeline(unittest.TestCase):
         scan(self.store, [self.source])
         self.assertEqual([row["source_url"] for row in self.rows("findings")], ["https://example.test/ok"])
 
+    def test_repository_local_leads_and_provider_apps_remain_distinct_in_saved_findings(self):
+        outside = FakeSite(dict(ROBOTS_OK))
+        self.addCleanup(outside.close)
+        items = [
+            {"full_name":"synthetic/phone-app","html_url":outside.base+"/phone",
+             "description":"Free on-device AI app for Android with a configurable model provider and creator workflows.",
+             "created_at":FRESH,"stargazers_count":3000},
+            {"full_name":"synthetic/speech-model","html_url":outside.base+"/speech",
+             "description":"Free speech model runs locally on phones and laptops with GGUF for creator workflows.",
+             "created_at":FRESH,"stargazers_count":3000},
+        ]
+        self.site.routes["/repos"] = (200, json.dumps({"items":items}), JSON_HEADERS)
+        source = api_source(self.site.base+"/repos", adapter="github_repositories",
+                            caution="Check community code", device_access="Laptop")
+        first = scan(self.store, [source])
+        self.assertEqual((first["findings"], first["headlines"]), (2,2))
+        rows = {row["headline"]:row for row in self.rows("findings")}
+        phone, speech = rows["synthetic/phone-app"], rows["synthetic/speech-model"]
+        self.assertNotIn("Runs locally",phone["device_access_technical_barrier"])
+        self.assertIn("local_inference_unverified",phone["notes"])
+        self.assertIn("Check community code",phone["notes"])
+        self.assertIn("Both",speech["device_access_technical_barrier"])
+        self.assertIn("Runs locally",speech["device_access_technical_barrier"])
+        self.assertIn("phone or laptop",speech["at_home_use"])
+        again = scan(self.store, [source], force=True, now=FIXED_NOW+timedelta(minutes=5))
+        self.assertEqual((again["findings"],again["updated"],again["headlines"]),(0,0,0))
+        self.assertEqual(outside.requests, [])
+
     def test_rescan_with_new_upvotes_is_not_an_update(self):
         self.respond(hn_hit(points=120))
         scan(self.store, [self.source])
@@ -309,6 +337,19 @@ class Scoring(unittest.TestCase):
         source = source_for("https://x.test/", trust_tier="Tier 3")
         self.assertEqual(assess(self.item(strength=1), source, [], FIXED_TODAY)["priority"], "Medium")
         self.assertEqual(assess(self.item(strength=2), source, [], FIXED_TODAY)["priority"], "High")
+
+    def test_ask_hn_discussion_cannot_outrank_a_concrete_show_hn_release(self):
+        source = source_for("https://x.test/", trust_tier="Tier 3", adapter="hacker_news")
+        ask = self.item(title="Ask HN: How are you building a free creator automation workflow?",
+                        description="A free app and workflow ideas for creators and small business.", strength=2)
+        show = dict(ask, title="Show HN: A free creator automation workflow app")
+        discussion = assess(ask, source, [], FIXED_TODAY)
+        launch = assess(show, source, [], FIXED_TODAY)
+        self.assertEqual(discussion["priority"], "Medium")
+        self.assertIn("discussion_only", discussion["flags"])
+        self.assertIn("discussion", discussion["at_home_use"])
+        self.assertEqual(launch["priority"], "High")
+        self.assertNotIn("discussion_only", launch["flags"])
 
     def test_attention_raises_the_score(self):
         source = source_for("https://x.test/", trust_tier="Tier 3")

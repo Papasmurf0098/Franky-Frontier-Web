@@ -11,6 +11,7 @@
       "category": "Model / Product Updates",
       "cadence_hours": 12,
       "max_items": 8,
+      "recover_recent_feed_gaps": true,
       "device_access": "Both",
       "technical_barrier": "No-code",
       "positive_keywords": [

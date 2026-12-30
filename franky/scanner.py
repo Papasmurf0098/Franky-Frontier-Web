@@ -116,6 +116,9 @@ def load_sources(path: Path) -> List[Dict]:
             raise ConfigError("source %s has unknown trust tier %s" % (name, source["trust_tier"]))
         if source["kind"] == "page" and not source.get("article_path"):
             raise ConfigError("page source %s needs article_path" % name)
+        if "recover_recent_feed_gaps" in source and (source["kind"] != "feed" or
+                not isinstance(source["recover_recent_feed_gaps"], bool)):
+            raise ConfigError("source %s needs recover_recent_feed_gaps to be boolean and feed-only" % name)
         feed_link_pattern = source.get("feed_link_pattern")
         if feed_link_pattern is not None:
             if source["kind"] != "feed" or not isinstance(feed_link_pattern, str) or not feed_link_pattern or len(feed_link_pattern)>512:
@@ -338,6 +341,16 @@ def _collect_api(source: Dict, text: str, store: Store, today: Optional[date] = 
             "invalid_links": invalid_links, "old_dated_api": old_dated}
 
 
+def _feed_candidate_state(source: Dict, store: Store, entry: Dict, url: str, today: Optional[date]):
+    mark = fingerprint(entry["title"], entry["summary"])
+    seen = store.seen_item(url)
+    promote_wire = _wire_promotion(store, source, url, seen)
+    recover_stale = _stale_date_recovery(store, source, url, seen, mark, entry["published"], today)
+    skip = bool(seen and not promote_wire and not recover_stale and
+                (seen["fingerprint"] == mark or seen["source_url"] != source["url"]))
+    return mark, seen, promote_wire, recover_stale, skip
+
+
 def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: Store, fetcher: Fetcher,
                   today: Optional[date] = None) -> Dict:
     # A generous read first, because excluded titles shouldn't use up the item limit.
@@ -357,6 +370,9 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
     old_dated = 0
     cutoff = (today - timedelta(days=scoring.MAX_FRESHNESS_DAYS)).isoformat() if today is not None else ""
     limit = int(source.get("max_items", 8))
+    recovery_enabled = source.get("recover_recent_feed_gaps") is True and today is not None
+    recent_cutoff = (today - timedelta(days=WIRE_KEEP_DAYS)).isoformat() if recovery_enabled else ""
+    recovery_pool = []
     for entry in _on_topic(entries, source):
         try:
             url = canonical_url(entry["link"])
@@ -374,14 +390,31 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
         # Modification-only and undated entries may still yield a real date on
         # a permitted article page, so they remain eligible here.
         published = entry.get("published") or ""
+        if eligible >= limit:
+            # Only an opted-in feed inspects the remaining already-fetched entries.
+            # Never recover an old, unknown/future, duplicate or previously seen URL.
+            if (recovery_enabled and recent_cutoff <= published <= today.isoformat()
+                    and store.seen_item(url) is None):
+                recovery_pool.append((entry, url, False))
+                if len(recovery_pool) >= min(2, limit):
+                    break
+            continue
         known_old = bool(cutoff and published and published < cutoff)
         candidates.append((entry, url, known_old))
         if known_old:
             old_dated += 1
             continue
         eligible += 1
-        if eligible >= limit:
+        if eligible >= limit and not recovery_enabled:
             break
+    # A quiet primary cap has no actionable entries. Fill at most two unused
+    # slots from explicitly recent unseen feed entries, never on a busy scan.
+    # Normal conditional requests, source cadence, article and retry limits remain.
+    recovery_selected = 0
+    if recovery_pool and candidates and all(_feed_candidate_state(source, store, row, url, today)[4]
+                                            for row, url, _ in candidates):
+        candidates.extend(recovery_pool)
+        recovery_selected = len(recovery_pool)
     # Wire-only sources supply headlines, so their article pages are never read.
     read_articles = source.get("read_articles", not source.get("wire_only"))
     items: List[Dict] = []
@@ -390,11 +423,8 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
     deferred = 0
     first_error = ""
     for entry, url, known_old in candidates:
-        mark = fingerprint(entry["title"], entry["summary"])
-        seen = store.seen_item(url)
-        promote_wire = _wire_promotion(store, source, url, seen)
-        recover_stale = _stale_date_recovery(store, source, url, seen, mark, entry["published"], today)
-        if seen and not promote_wire and not recover_stale and (seen["fingerprint"] == mark or seen["source_url"] != source["url"]):
+        mark, seen, promote_wire, recover_stale, skip = _feed_candidate_state(source, store, entry, url, today)
+        if skip:
             continue
         # A prefix gives bare titles meaning without duplicating an already
         # publisher-labelled release title. The raw feed fingerprint is unchanged.
@@ -408,6 +438,7 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
             "text": "",
             "url": url,
             "feed_updated": entry.get("feed_updated", ""),
+            "feed_category": entry.get("feed_category", ""),
             "published": entry["published"],
             "published_at": entry.get("published_at", ""),
             "published_source": "feed:entry" if entry["published"] else "unknown",
@@ -442,6 +473,7 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
         items.append(item)
     return {
         "old_dated_feed": old_dated,
+        "recent_gap_candidates": recovery_selected,
         "items": items,
         # A feed whose entries are all off topic was still read fine, so that isn't "empty".
         "seen": len(candidates) or readable,
@@ -575,6 +607,8 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
             # Otherwise the next scan gets a 304 and never retries what failed here.
             result.update(etag="", last_modified="")
         notes = []
+        if collected.get("recent_gap_candidates"):
+            notes.append("%d recent unseen feed candidates selected beyond the quiet cap" % collected["recent_gap_candidates"])
         if collected["article_errors"]:
             notes.append("%d article pages failed (%s)" % (collected["article_errors"], collected["first_error"]))
         if collected.get("old_dated_api"):
@@ -744,6 +778,12 @@ def _save_headline(conn, entry: Dict, run_id: str, now: datetime) -> bool:
     url = item["url"]
     summary = _shorten(item["description"], WIRE_SUMMARY_LIMIT)
     signal = item.get("signal", "") or _feed_date_note(item)
+    # Keep the publisher's explicit content format on the Wire without a schema
+    # change or arbitrary feed text. It is not a release/availability claim.
+    formats = {"publisher_webinar": "webinar", "publisher_demo": "demonstration", "publisher_guide": "guide"}
+    labels = [label for flag, label in formats.items() if flag in entry.get("assessment", {}).get("flags", [])]
+    if source.get("name") == "OpenAI News" and len(labels) == 1:
+        signal = " · ".join(part for part in (signal, "Publisher RSS format: " + labels[0]) if part)
     known = conn.execute("SELECT source_name FROM headlines WHERE url = ?", (url,)).fetchone()
     if known:
         # The first source to report a page keeps it, the same rule the findings follow.

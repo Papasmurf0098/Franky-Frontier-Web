@@ -237,6 +237,25 @@ def _refuse_dtd(text: str) -> None:
         raise FeedError("feed is not valid XML: %s" % exc) from exc
 
 
+def _single_feed_category(node) -> str:
+    """Return one unambiguous bounded RSS/Atom category, never nested markup."""
+    values = set()
+    for child in node:
+        if _local(node.tag) == "item" and child.tag == "category":
+            raw = child.text or ""
+        elif node.tag == "{http://www.w3.org/2005/Atom}entry" and child.tag == "{http://www.w3.org/2005/Atom}category":
+            raw = child.attrib.get("term", "")
+        else:
+            continue
+        value = raw.strip()
+        if len(child) or not value or len(value) > 64 or any(ord(c) < 32 or ord(c) == 127 for c in value):
+            return ""
+        values.add(value)
+        if len(values) > 1:
+            return ""
+    return next(iter(values)) if values else ""
+
+
 def parse_feed(text: str, feed_url: str, max_items: int = 8, today: Optional[date] = None) -> List[Dict[str, str]]:
     """Parse RSS, Atom, or RDF into entries, newest first."""
     text = text.lstrip("﻿ \r\n\t")
@@ -290,6 +309,9 @@ def parse_feed(text: str, feed_url: str, max_items: int = 8, today: Optional[dat
                 ),
             }
         )
+        category = _single_feed_category(node)
+        if category:
+            entries[-1]["feed_category"] = category
     # The feed can be out of order within a day. Compare normalized instants
     # before applying the cap so morning stories cannot displace later ones.
     # Date-only entries follow timed entries on the same day, stably in feed
