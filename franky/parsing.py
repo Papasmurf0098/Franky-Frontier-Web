@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import xml.etree.ElementTree as ET
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html import unescape
 from html.parser import HTMLParser
@@ -237,7 +237,7 @@ def _refuse_dtd(text: str) -> None:
         raise FeedError("feed is not valid XML: %s" % exc) from exc
 
 
-def parse_feed(text: str, feed_url: str, max_items: int = 8) -> List[Dict[str, str]]:
+def parse_feed(text: str, feed_url: str, max_items: int = 8, today: Optional[date] = None) -> List[Dict[str, str]]:
     """Parse RSS, Atom, or RDF into entries, newest first."""
     text = text.lstrip("﻿ \r\n\t")
     _refuse_dtd(text)
@@ -247,6 +247,7 @@ def parse_feed(text: str, feed_url: str, max_items: int = 8) -> List[Dict[str, s
         raise FeedError("feed is not valid XML: %s" % exc) from exc
 
     entries: List[Dict[str, str]] = []
+    latest_day = (today + timedelta(days=1)).isoformat() if today is not None else None
     for node in root.iter():
         if _local(node.tag) not in ("item", "entry"):
             continue
@@ -259,20 +260,46 @@ def parse_feed(text: str, feed_url: str, max_items: int = 8) -> List[Dict[str, s
         except ValueError:
             # One malformed link only costs that entry.
             continue
-        raw_date = _child_text(node, "pubdate", "published", "date", "updated")
+        # Atom's updated indicates a publisher-selected significant modification,
+        # not initial availability (RFC 4287 sections 4.2.9 and 4.2.15).
+        raw_date = _child_text(node, "pubdate", "published", "date")
+        # Do not mistake e.g. the Atom threading extension's updated timestamp
+        # for a modification of this entry.
+        raw_updated = node.findtext("{http://www.w3.org/2005/Atom}updated") or node.findtext("updated") or ""
+        published = parse_date(raw_date) or ""
+        updated = parse_date(raw_updated) or ""
+        # Apply the scanner's existing one-day timezone allowance *before*
+        # sorting and bounding candidates. Implausible dates become unknown, so
+        # they cannot push genuine dated stories out of a limited feed read.
+        if latest_day:
+            if published > latest_day:
+                published = ""
+            if updated > latest_day:
+                updated = ""
         entries.append(
             {
                 "id": normalize_space(_child_text(node, "guid", "id")) or link,
                 "title": title,
                 "link": link,
-                "published": parse_date(raw_date) or "",
-                "published_at": parse_timestamp(raw_date),
+                "published": published,
+                "published_at": parse_timestamp(raw_date) if published else "",
+                "feed_updated": updated,
+                "feed_updated_at": parse_timestamp(raw_updated) if updated else "",
                 "summary": strip_tags(
                     _child_text(node, "description", "summary", "encoded", "content")
                 ),
             }
         )
-    entries.sort(key=lambda entry: entry["published"], reverse=True)
+    # The feed can be out of order within a day. Compare normalized instants
+    # before applying the cap so morning stories cannot displace later ones.
+    # Date-only entries follow timed entries on the same day, stably in feed
+    # order; their stored timestamp remains empty.
+    # If publication is unknown, an explicit modification time is useful only
+    # for selecting entries from the feed, not as publication evidence.
+    entries.sort(key=lambda entry: (
+        entry["published"] or entry["feed_updated"],
+        entry["published_at"] if entry["published"] else entry["feed_updated_at"],
+    ), reverse=True)
     return entries[: max(0, max_items)]
 
 
