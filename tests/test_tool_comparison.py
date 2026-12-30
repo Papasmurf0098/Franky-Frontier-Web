@@ -135,3 +135,29 @@ class ToolComparison(unittest.TestCase):
             assert(field.hidden);
           })().catch(e=>{console.error(e);process.exitCode=1});
         """)
+
+    def test_latest_release_lead_is_exact_source_scoped_and_does_not_infer_dates(self):
+        self.check(r"""
+          const tool={id:"ollama",name:"Ollama"};
+          state.tools=[tool];state.sources=[{name:"Ollama Releases",retained_wire_count:3}];
+          state.headlines=normalizeHeadlines([
+            {url:"https://x.test/other",source_name:"Similar Ollama Releases",headline:"Other title",date:"2026-12-30"},
+            {url:"https://x.test/older",source_name:"Ollama Releases",headline:"Earlier record",date:"2026-12-29"}
+          ]);
+          state.wireAll=null;
+          let lead=toolReleaseLead(tool);
+          assert.equal(lead.item.url,"https://x.test/older");assert.equal(lead.scope,"latest Wire");
+          assert.match(toolReleaseLeadMarkup(tool),/Earlier record/);
+          assert.match(toolReleaseLeadMarkup(tool),/not a verified latest version/i);
+          state.wireAll=normalizeHeadlines([
+            {url:"https://x.test/newer",source_name:"Ollama Releases",headline:"<script>Newly seen",captured_at:"2026-12-30T00:00:00Z"},
+            {url:"https://x.test/older",source_name:"Ollama Releases",headline:"Earlier record",date:"2026-12-29"}
+          ]);
+          lead=toolReleaseLead(tool);
+          assert.equal(lead.scope,"loaded retained Wire");assert.equal(lead.item.url,"https://x.test/newer");
+          const markup=toolReleaseLeadMarkup(tool);
+          assert.match(markup,/source event date unknown/i);assert.match(markup,/Seen/);assert.doesNotMatch(markup,/<script>/);
+          assert.match(toolCompareFields(tool).find(x=>x[0]==="Most recent recorded release headline")[1],/Newly seen/);
+          state.sources=[];assert.equal(toolReleaseLead(tool),null);
+          assert.equal(toolReleaseLeadMarkup(tool),"");
+        """)

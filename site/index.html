@@ -5524,6 +5524,23 @@
       return { source, wire, ...(retained === null ? {} : {retained}) };
     }
 
+    function toolReleaseLead(tool) {
+      const source=configuredToolReleaseSource(tool);
+      if (!source) return null;
+      const retained=state.wireAll!==null, rows=retained?state.wireAll:state.headlines;
+      // Both normalized collections already use the recorded event/day/first-seen order.
+      const item=rows.find(row=>row.sourceName===source);
+      if(!item) return null;
+      const event=sourceEventContextLabel(item);
+      const date=event+(event==="Source event date unknown"&&parseMoment(item.capturedAt)?" · "+fixedLabel(item):"");
+      return {item,scope:retained?"loaded retained Wire":"latest Wire",date};
+    }
+
+    function toolReleaseLeadMarkup(tool) {
+      const lead=toolReleaseLead(tool);
+      return lead?`<p class="tool-access"><b>Most recent recorded release headline (${safeText(lead.scope)})</b>: ${wireTitle(lead.item)}<br>${safeText(lead.date)} · Not a verified latest version.</p>`:"";
+    }
+
     function toolNewsPreview(tool) {
       const term = TOOL_NEWS_TERMS.get(tool.id);
       if (!term) return null;
@@ -5632,8 +5649,10 @@
       const releases=toolReleasePreview(tool),connections=toolConnectionRows(tool);
       const releaseText=releases?`${releases.source} · ${releases.wire} latest Wire · ${releases.retained===undefined?"retained count unavailable":releases.retained+" retained"} (recorded source name, not availability)`:"No mapped release channel in this edition";
       const connected=connections.map(row=>`${row.clientName} → ${row.providerName}`).join(" · ");
+      const lead=toolReleaseLead(tool);
       return [["Tool type",tool.category],["Curated use",tool.useCase],["Recorded setup labels",tool.access],
         ["Guide and caveats",tool.why],["Configured release tracking",releaseText],
+        ...(lead?[["Most recent recorded release headline",`${displayHeadline(lead.item)} · ${lead.date} · ${lead.scope}; not a verified latest version`]]:[]),
         ["Documented local connections",connected||"No curated connection recorded; not proof none exists"]];
     }
 
@@ -5670,6 +5689,8 @@
         for(const [label,value] of toolCompareFields(tool)) lines.push(`   ${label}: ${shortlistLine(value,label==="Guide and caveats"?600:320)||"Not recorded"}`);
         const docs=toolOfficialLink(tool);
         if(docs) lines.push(`   Official documentation: ${docs}`);
+        const releaseUrl=safeUrl(toolReleaseLead(tool)?.item.url);
+        if(releaseUrl) lines.push(`   Recorded release headline source: ${releaseUrl}`);
         for(const connection of toolConnectionRows(tool)) lines.push(`   Setup guide: ${shortlistLine(connection.clientName)} → ${shortlistLine(connection.providerName)}: ${connection.docs}`);
       }
       return {count:rows.length,text:lines.join("\n")};
@@ -5750,6 +5771,7 @@
           ${news ? `<p class="tool-access">${news.wire} latest Wire · ${news.radar} Radar (all), literal search ${safeText(news.query)}</p>
             <button class="btn tool-news-action" type="button" data-tool-news="${safeText(tool.id)}">Search retained Wire</button>` : ""}
           ${releases ? `<p class="tool-access">${releases.wire} latest official release headline${releases.wire === 1 ? "" : "s"} · ${releases.retained === undefined ? "retained count unavailable" : `${releases.retained} retained`} (exact source, not verified availability)</p>
+            ${toolReleaseLeadMarkup(tool)}
             <button class="btn tool-news-action" type="button" data-tool-releases="${safeText(tool.id)}">Browse official releases</button>
             <button class="btn tool-news-action" type="button" data-source-health="${safeText(releases.source)}">Check release source health</button>` : ""}
           ${shareable ? `<button class="btn tool-news-action" type="button" data-tool-share="${safeText(tool.id)}" aria-label="Copy link to ${safeText(tool.name)} guide">Copy tool link</button>` : ""}
