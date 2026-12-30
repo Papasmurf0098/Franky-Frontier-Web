@@ -155,6 +155,8 @@ python3 -m franky run --state-dir /tmp/franky-state --out /tmp/franky-site --for
 
 ## Current state
 
+**December 30, 2026 (UTC).** The Wire has a chronological view at `#timeline` alongside the default desks. Both support the same filters, including the subset with an exact radar URL match. The Radar page has direct links to findings, memo, watchlist and tools. The first data request and later refreshes use the same recovery path. No storage, schema or scanner changes.
+
 **Dashboard overhaul, December 29, 2026 (UTC).** Home has an interactive chart, a desk breakdown and a five-story spotlight with manual selection. The Wire combines search with period, desk and source filters. Radar details use the saved score breakdown, and cards load in batches. Source health reflects enabled configuration entries, including unchecked feeds. The full history remains in the store. The scanner, scoring rules, schema and workflow are unchanged.
 
 The notes below describe earlier releases.
@@ -242,3 +244,4 @@ Add a line when you make a decision a future agent might otherwise undo.
 
 - **2026-12-29** The activity chart and Wire share the same time intervals. The hourly chart requires exact publication times. Daily bins use local calendar boundaries to handle daylight saving changes. Both charts describe the published Wire, which is capped per desk.
 - **2026-12-29** Filter source health at site build time using the configured URLs. Retired feeds used to appear as permanent failures on the Sources page. Removing a source must leave its state and history intact.
+- **2026-12-30** The Wire links to a score only when the headline URL matches a finding's source URL exactly. Similar titles or coverage by another publisher do not transfer a score. Unmatched stories remain available by default.
