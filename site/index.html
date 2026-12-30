@@ -1270,9 +1270,12 @@
         </div>
         <div class="share-view">
           <button class="btn" type="button" data-share-view="wire" aria-describedby="wireShareHint">Copy view link</button>
-          <span class="section-note" id="wireShareHint">Includes current filters and search.</span>
+          <button class="btn" type="button" id="copyWireReadingList" disabled aria-describedby="wireShareHint">Copy reading list</button>
+          <span class="section-note" id="wireShareHint">View link includes filters and search. Reading list includes up to ten matching headlines and source links; omits search text.</span>
           <p class="section-note" id="wireShareStatus" role="status" hidden></p>
           <input id="wireShareLink" type="text" readonly aria-label="Wire view link" hidden>
+          <p class="section-note" id="wireReadingStatus" role="status" aria-atomic="true" hidden></p>
+          <textarea id="wireReadingText" readonly aria-label="Wire reading list text" hidden></textarea>
         </div>
         <nav class="desk-nav" id="deskLinks" aria-label="Desks"></nav>
         <div class="timeline-tools" id="timelineTools" hidden>
@@ -4168,6 +4171,73 @@
         </li>`;
     }
 
+    const WIRE_READING_LIMIT=10;
+    let wireReadingContext=null,wireReadingToken=0;
+
+    function wireReadingDate(item,order) {
+      const kind=sourceEventLabel(item)||"Recorded source event";
+      let date=parseMoment(item.publishedAt)?`${kind}: ${item.publishedAt}`:
+        parseDay(item.date)?`Recorded source date: ${item.date} (time not supplied)`:
+        parseMoment(item.capturedAt)?`Source event date unknown; First seen: ${item.capturedAt}`:"Source event and first capture unknown";
+      if (order==="capture" && (parseMoment(item.publishedAt)||parseDay(item.date)))
+        date+=parseMoment(item.capturedAt)?` · First captured: ${item.capturedAt}`:" · First capture unknown";
+      if (order==="observation") date+=parseMoment(item.laterObservedAt)?` · Last recorded observation: ${item.laterObservedAt} (not a revision or new publication)`:" · Later observation unknown";
+      return date;
+    }
+
+    function buildWireReadingList(context) {
+      const rows=(context?.rows||[]).slice(0,WIRE_READING_LIMIT),count=rows.length,total=Math.max(count,scanCount(context?.total)??count);
+      if(!count) return {count,total,text:""};
+      const order=context?.order==="observation"?"Latest recorded observation order":context?.order==="capture"?"First capture order":"Recorded source event / first-seen order";
+      const scope=context?.scope==="retained"?"Loaded retained Wire":"Latest Wire view (capped per desk)";
+      const lines=["Franky Frontier — Wire reading list",`Snapshot: ${shortlistLine(context?.snapshot,80)||"Unknown"}`,
+        `${count} of ${total} matching headlines · ${scope} · ${order} across matching desks.`,
+        "Recorded source claims, not verified or ranked. Search text omitted."];
+      for(const [index,item] of rows.entries()) {
+        lines.push("",`${index+1}. ${shortlistLine(displayHeadline(item),230)||"Untitled headline"}`,
+          `   Source: ${shortlistLine(item.sourceName,160)||"Unknown"} · ${wireReadingDate(item,context?.order)}`,
+          `   ${safeUrl(item.url)||"Source URL unavailable"}`);
+      }
+      return {count,total,text:lines.join("\n")};
+    }
+
+    function updateWireReadingList(pool,context) {
+      const rows=pool.slice(0,WIRE_READING_LIMIT);
+      const next={rows,total:pool.length,scope:context.scope,order:context.order,snapshot:context.snapshot};
+      const signature=JSON.stringify([next.total,next.scope,next.order,next.snapshot,rows.map(item=>[item.url,item.sourceName,item.headline,item.publishedAt,item.date,item.capturedAt,item.laterObservedAt])]);
+      const changed=signature!==wireReadingContext?.signature;
+      wireReadingContext={...next,signature};
+      const button=byId("copyWireReadingList");
+      if(!button) return;
+      button.disabled=!rows.length;
+      const label=rows.length?`Copy reading list (${rows.length})`:"Copy reading list";
+      if(button.textContent!==label) button.textContent=label;
+      if(changed) {
+        wireReadingToken++;
+        const status=byId("wireReadingStatus"),field=byId("wireReadingText");
+        if(document.activeElement===field) (button.disabled?byId("desksTitle"):button)?.focus?.({preventScroll:true});
+        status.hidden=true;status.textContent="";field.hidden=true;field.value="";
+      }
+    }
+
+    async function copyWireReadingList() {
+      const snapshot=wireReadingContext,{count,total,text}=buildWireReadingList(snapshot);
+      if(!count) return;
+      const token=++wireReadingToken,stillCurrent=()=>token===wireReadingToken&&snapshot.signature===wireReadingContext?.signature;
+      const status=byId("wireReadingStatus"),field=byId("wireReadingText");
+      status.hidden=false;status.textContent="Copying Wire reading list…";field.hidden=true;field.value="";
+      try {
+        if(!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+        await navigator.clipboard.writeText(text);
+        if(!stillCurrent())return;
+        status.textContent=`Copied ${count} of ${total} matching Wire headlines.`;
+      } catch {
+        if(!stillCurrent())return;
+        status.textContent=`Select and copy ${count} of ${total} matching Wire headlines manually.`;
+        field.value=text;field.hidden=false;field.focus();field.select();
+      }
+    }
+
     function wireRadarMatchCounts(items, latestRunId, filters = state.filters) {
       const search = String(filters.search || "");
       if (!search) return { total: 0, filtered: 0 };
@@ -4284,9 +4354,11 @@
         const markup = latestSavedWireMarkup();
         if (latestAttempt.innerHTML !== markup) latestAttempt.innerHTML = markup;
       }
-      els.wireStatus.textContent = filtered
+      const wireMessage=filtered
         ? `${pool.length} of ${total} headlines match.${byCapture ? " Most recently captured first." : byObservation ? " Latest observation first." : ""}`
         : `${total} headlines from ${sources} sources, newest first.`;
+      if(els.wireStatus.textContent!==wireMessage) els.wireStatus.textContent=wireMessage;
+      updateWireReadingList(pool,{scope:state.wireFull?"retained":"latest",order:byCapture?"capture":byObservation?"observation":"event",snapshot:state.meta.generatedAt});
       // One search covers the radar too, so say what it found there.
       const latestRunId = getLatestFindingRunId();
       renderRadarSearchLinks(searching ? wireRadarMatchCounts(state.findings, latestRunId) : { total: 0, filtered: 0 });
@@ -7532,6 +7604,7 @@
       byId("closeFinding").addEventListener("click", () => byId("findingDialog").close());
       byId("refreshFinding").addEventListener("click", refreshActiveDetail);
       byId("findingDialog").addEventListener("close", closeDetailState);
+      byId("copyWireReadingList").addEventListener("click",()=>void copyWireReadingList());
       byId("copyRadarShortlist").addEventListener("click", () => void copyRadarShortlist());
       byId("compareToggle").addEventListener("click", () => {
         state.compareMode = !state.compareMode;
