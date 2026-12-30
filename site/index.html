@@ -2978,7 +2978,7 @@
     const OFFICIAL_RELEASE_CHANNELS = new Set([
       "Ollama Releases","Open WebUI Releases","ComfyUI Releases","Transformers Releases",
       "Claude Code Releases","vLLM Releases","LLM CLI Releases","MLX Audio Releases",
-      "MCP Inspector Releases","Piper Releases","Hermes Agent Stable Releases","PocketPal AI Releases","AnythingLLM Releases","Open Interpreter Rust Releases","oMLX Releases","MLX-VLM Releases","Docling Releases"
+      "MCP Inspector Releases","Piper Releases","Hermes Agent Stable Releases","PocketPal AI Releases","AnythingLLM Releases","Open Interpreter Rust Releases","oMLX Releases","MLX-VLM Releases","Docling Releases","Qwen Code Releases"
     ]);
     const WIRE_EVENT_LABELS = {
       release: "Official release channels", catalog: "Model catalog listings",
@@ -4916,22 +4916,57 @@
 
     /* ---------- Side rail ---------- */
 
+    function memoCountPhrase(value,singular,plural,unknown) {
+      const count=scanCount(value);
+      return count===null?unknown:`${count} ${count===1?singular:plural}`;
+    }
+
+    function memoTakeaway(run) {
+      const saved=String(run.topTakeaway||"").trim();
+      if (saved!=="Nothing new since the last scan.") return saved||"No takeaway recorded.";
+      const added=scanCount(run.findingsCount), updated=scanCount(run.updatedCount);
+      const radar=added===0 && updated===0 ? "No new or updated Radar findings recorded." :
+        `${memoCountPhrase(run.findingsCount,"new Radar finding","new Radar findings","Radar new count not recorded")}; ${memoCountPhrase(run.updatedCount,"updated Radar finding","updated Radar findings","Radar updated count not recorded")}.`;
+      return `${radar} ${memoCountPhrase(run.headlinesCount,"new Wire headline","new Wire headlines","Wire count not recorded")}; ${memoCountPhrase(run.watchCount,"new Watchlist item","new Watchlist items","Watchlist count not recorded")}.`;
+    }
+
+    function memoCoverageNote(run,attempt) {
+      const status=attempt?.status||run.status;
+      const incomplete=["completed_with_errors","failed","offline","interrupted"].includes(status);
+      if (attempt?.coverage) {
+        const issues=SCAN_ATTENTION.filter(key=>attempt.coverage[key]>0).map(key=>`${attempt.coverage[key]} ${SCAN_BUCKET_LABELS[key].toLowerCase()}`);
+        if (issues.length) return "Coverage incomplete or uncertain: "+issues.join(" · ")+".";
+        return incomplete?`Saved scan status: ${SCAN_STATUS_LABELS[status]||status}; coverage incomplete.`:"";
+      }
+      return incomplete?`Saved scan status: ${SCAN_STATUS_LABELS[status]||status}; detailed coverage unavailable.`:"Detailed source coverage not recorded for this scan.";
+    }
+
+    function memoMarkup(run,attempt) {
+      const id=scanRunId(run.runId), reportUrl=id && run.link===`reports/${id}.md`?run.link:"";
+      const shown=value=>scanCount(value)===null?"Not recorded":String(value);
+      const radarCounts=`${scanCount(run.findingsCount)===null?"New count not recorded":shown(run.findingsCount)+" new"} · ${scanCount(run.updatedCount)===null?"Updated count not recorded":shown(run.updatedCount)+" updated"}`;
+      const coverage=memoCoverageNote(run,attempt);
+      return `
+        <p class="memo-takeaway">${safeText(memoTakeaway(run))}</p>
+        ${run.summary ? `<p class="memo-text">${safeText(run.summary)}</p>` : ""}
+        <dl class="memo-facts">
+          <dt>Scanned</dt><dd>${safeText(shortDay(run.runDate) || run.runDate || "Not recorded")}</dd>
+          <dt>Covers</dt><dd>${safeText(run.range || "Not recorded")}</dd>
+          <dt>New Wire</dt><dd>${shown(run.headlinesCount)}</dd>
+          <dt>Radar new / updated</dt><dd>${safeText(radarCounts)}</dd>
+          <dt>Watchlist added</dt><dd>${shown(run.watchCount)}</dd>
+        </dl>
+        ${coverage?`<p class="memo-text">${safeText(coverage)}</p>`:""}
+        ${reportUrl?`<a class="text-link" href="${safeText(reportUrl)}" target="_blank" rel="noopener noreferrer">Open full report ${ICON_OUT}</a>`:""}`;
+    }
+
     function renderMemo(latestRunId) {
       const run = state.summaries.find(item => item.runId === latestRunId);
       if (!run) {
         els.memo.innerHTML = `<p class="memo-text">No scans yet. The memo appears after the first scan.</p>`;
         return;
       }
-      const reportUrl = String(run.link || "");
-      els.memo.innerHTML = `
-        <p class="memo-takeaway">${safeText(run.topTakeaway || "No takeaway recorded.")}</p>
-        ${run.summary ? `<p class="memo-text">${safeText(run.summary)}</p>` : ""}
-        <dl class="memo-facts">
-          <dt>Scanned</dt><dd>${safeText(shortDay(run.runDate) || run.runDate)}</dd>
-          <dt>Covers</dt><dd>${safeText(run.range || "Not recorded")}</dd>
-          <dt>Found</dt><dd>${safeText(Number(run.findingsCount) || 0)} findings, ${safeText(Number(run.watchCount) || 0)} watched</dd>
-        </dl>
-        ${reportUrl.startsWith("reports/") ? `<a class="text-link" href="${safeText(reportUrl)}" target="_blank" rel="noopener noreferrer">Open full report ${ICON_OUT}</a>` : ""}`;
+      els.memo.innerHTML=memoMarkup(run,(state.scanHistory||[]).find(row=>row.runId===run.runId));
     }
 
     function matchingWatchFinding(item) {
@@ -5255,9 +5290,9 @@
       ["chatgpt","ChatGPT"], ["claude","Claude"], ["gemini","Gemini"], ["zapier","Zapier"],
       ["hugging-face","Hugging Face"], ["ollama","Ollama"], ["lm-studio","LM Studio"], ["whisper","Whisper"],
       ["fish-speech","Fish Audio"], ["mlx-audio","MLX Audio"], ["transformers-js","Transformers.js"], ["n8n","n8n"],
-      ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"], ["llm-cli","LLM CLI"], ["open-interpreter-rust","Open Interpreter"], ["omlx","oMLX"], ["mlx-vlm","MLX-VLM"], ["docling","Docling"]
+      ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"], ["llm-cli","LLM CLI"], ["open-interpreter-rust","Open Interpreter"], ["omlx","oMLX"], ["mlx-vlm","MLX-VLM"], ["docling","Docling"], ["qwen-code","Qwen Code"]
     ]);
-    const TOOL_RELEASE_SOURCES = new Map([["piper","Piper Releases"],["mcp-inspector","MCP Inspector Releases"],["mlx-audio","MLX Audio Releases"],["hermes-agent","Hermes Agent Stable Releases"],["pocketpal","PocketPal AI Releases"],["anythingllm","AnythingLLM Releases"],["ollama","Ollama Releases"],["llm-cli","LLM CLI Releases"],["open-interpreter-rust","Open Interpreter Rust Releases"],["omlx","oMLX Releases"],["mlx-vlm","MLX-VLM Releases"],["docling","Docling Releases"]]);
+    const TOOL_RELEASE_SOURCES = new Map([["piper","Piper Releases"],["mcp-inspector","MCP Inspector Releases"],["mlx-audio","MLX Audio Releases"],["hermes-agent","Hermes Agent Stable Releases"],["pocketpal","PocketPal AI Releases"],["anythingllm","AnythingLLM Releases"],["ollama","Ollama Releases"],["llm-cli","LLM CLI Releases"],["open-interpreter-rust","Open Interpreter Rust Releases"],["omlx","oMLX Releases"],["mlx-vlm","MLX-VLM Releases"],["docling","Docling Releases"],["qwen-code","Qwen Code Releases"]]);
 
     function releaseGuideForSource(source) {
       if (!source || !state.sources.some(row=>row.name===source)) return null;
@@ -5291,6 +5326,8 @@
 
     // Exact documented integration pairs, not inferred from product keywords.
     const TOOL_CONNECTIONS = [
+      {client:"qwen-code",provider:"ollama",detail:"Configure Qwen Code with the documented compatible local Ollama server endpoint and supported model; model tool use varies.",docs:"https://qwenlm.github.io/qwen-code-docs/en/users/configuration/model-providers/"},
+      {client:"qwen-code",provider:"lm-studio",detail:"Use the documented local LM Studio compatible endpoint with a supported model; review tool permissions and server settings.",docs:"https://qwenlm.github.io/qwen-code-docs/en/users/configuration/model-providers/"},
       {client:"anythingllm",provider:"ollama",detail:"Configure a separate Ollama local model provider. Choose an embedding provider separately.",docs:"https://docs.anythingllm.com/setup/llm-configuration/local/ollama"},
       {client:"anythingllm",provider:"lm-studio",detail:"Run LM Studio's local inference server and select a compatible model in AnythingLLM.",docs:"https://docs.anythingllm.com/setup/llm-configuration/local/lmstudio"},
       {client:"anythingllm",provider:"omlx",detail:"Start an oMLX server with a compatible MLX model, then select its documented provider in AnythingLLM.",docs:"https://docs.anythingllm.com/setup/llm-configuration/local/omlx"},
