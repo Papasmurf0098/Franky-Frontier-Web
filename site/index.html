@@ -1288,12 +1288,27 @@
         <div class="share-view">
           <button class="btn" type="button" data-share-view="wire" aria-describedby="wireShareHint">Copy view link</button>
           <button class="btn" type="button" id="copyWireReadingList" disabled aria-describedby="wireShareHint">Copy reading list</button>
+          <button class="btn" type="button" id="wirePickToggle" aria-expanded="false" aria-controls="wirePickPanel">Choose headlines</button>
           <span class="section-note" id="wireShareHint">View link includes filters and search. Reading list includes up to ten matching headlines and source links; omits search text.</span>
           <p class="section-note" id="wireShareStatus" role="status" hidden></p>
           <input id="wireShareLink" type="text" readonly aria-label="Wire view link" hidden>
           <p class="section-note" id="wireReadingStatus" role="status" aria-atomic="true" hidden></p>
           <textarea id="wireReadingText" readonly aria-label="Wire reading list text" hidden></textarea>
         </div>
+        <section class="compare-panel" id="wirePickPanel" aria-labelledby="wirePickTitle" hidden>
+          <h3 id="wirePickTitle" tabindex="-1">Choose up to ten headlines</h3>
+          <p class="section-note">Build a reading list across filters. Exact URL and publisher identities stay selected on this page only; unavailable records are labelled.</p>
+          <div class="compare-actions">
+            <button class="btn" type="button" id="clearWirePicks" disabled>Clear choices</button>
+            <button class="btn" type="button" id="copyWirePicks" disabled>Copy chosen headlines</button>
+          </div>
+          <p class="section-note" id="wirePickStatus" role="status" aria-atomic="true"></p>
+          <div class="active-facets" id="wirePickList" role="group" aria-label="Chosen headlines"></div>
+          <div class="share-view" id="wirePickOutput" hidden>
+            <p class="section-note" id="wirePickCopyStatus" role="status"></p>
+            <textarea id="wirePickText" readonly aria-label="Chosen headline reading list" hidden></textarea>
+          </div>
+        </section>
         <nav class="desk-nav" id="deskLinks" aria-label="Desks"></nav>
         <div class="timeline-tools" id="timelineTools" hidden>
           <span class="section-note" id="timelineCount" role="status"></span>
@@ -1818,6 +1833,9 @@
       wireSince: "",
       wireRecordUrl: "",
       wireRecordSource: "",
+      wirePickMode:false,
+      wirePickKeys:[],
+      wirePickNotice:"",
       timelineShown: TIMELINE_STEP,
       findingsByUrl: new Map(),
       watchByUrl: new Map(),
@@ -3852,7 +3870,7 @@
 
     function wireFocusKey(element) {
       if (!element) return null;
-      for (const attr of ["data-finding", "data-watch-detail", "data-desk", "href"]) {
+      for (const attr of ["data-finding", "data-watch-detail", "data-desk", "data-wire-pick", "href"]) {
         const value = element.getAttribute(attr);
         if (value) return { attr, value };
       }
@@ -3897,6 +3915,7 @@
               ${byCapture ? `<span class="wire-observation">${safeText(sourceEventContextLabel(item))}</span>${wireObservationMarkup(item)}` : byObservation ? `<span class="wire-observation">Original event: ${safeText(fixedLabel(item))}</span>` : wireObservationMarkup(item)}
               ${hnDiscussionAction(item)}
               ${wireScore(item)}
+              ${wirePickButton(item)}
             </div>
           </li>`);
       }
@@ -4241,6 +4260,7 @@
           ${wireCatalogNote(item)}
           ${wireTaskLeadMarkup(item)}
           <p class="wire-meta"><span class="wire-source">${safeText(item.sourceName)}</span>${whenTag(item)}${wireObservationMarkup(item)}${item.signal ? `<span>${captureSignalMarkup(item)}</span>` : ""}${hnDiscussionAction(item)}${wireScore(item)}</p>
+          ${wirePickButton(item)}
         </li>`;
     }
 
@@ -4330,6 +4350,133 @@
       const label=`Browse ${count} Radar lead${count===1?"":"s"}`;
       if(button.textContent!==label) button.textContent=label;
       button.disabled=count===0;
+    }
+
+    function parseWirePickKey(key) {
+      if(typeof key!=="string"||key.length>2400)return null;
+      try {
+        const parts=JSON.parse(key);
+        if(!Array.isArray(parts)||parts.length!==2)return null;
+        const [url,source]=parts;
+        return validShareText(url,2048)&&safeUrl(url)&&validShareText(source,160)&&source.trim()?{url,source}:null;
+      } catch {return null;}
+    }
+
+    function wirePickKey(item) {
+      const key=JSON.stringify([item?.url,item?.sourceName]);
+      return parseWirePickKey(key)?key:"";
+    }
+
+    function exactPickedWire(identity) {
+      if(!identity)return null;
+      const rows=(state.wireAll??state.headlines).filter(item=>item.url===identity.url&&item.sourceName===identity.source);
+      return rows.length===1?rows[0]:null;
+    }
+
+    function wirePickedRows() {
+      return state.wirePickKeys.map(key=>{const identity=parseWirePickKey(key);return {key,identity,item:exactPickedWire(identity)};});
+    }
+
+    function toggleWirePick(key) {
+      if(!state.wirePickMode||!parseWirePickKey(key))return false;
+      const index=state.wirePickKeys.indexOf(key);
+      if(index>=0) {
+        state.wirePickKeys.splice(index,1);
+        state.wirePickNotice="Removed choice.";
+        return true;
+      }
+      if(!exactPickedWire(parseWirePickKey(key))) {
+        state.wirePickNotice="Exact record is unavailable or ambiguous.";
+        return false;
+      }
+      if(state.wirePickKeys.length>=WIRE_READING_LIMIT) {
+        state.wirePickNotice="Ten chosen. Remove one before adding another.";
+        return false;
+      }
+      state.wirePickKeys.push(key);state.wirePickNotice="Added choice.";return true;
+    }
+
+    function wirePickButton(item) {
+      if(!state.wirePickMode)return "";
+      const key=wirePickKey(item);
+      if(!key)return "";
+      const selected=state.wirePickKeys.includes(key);
+      return `<span class="compare-choice-group"><button class="btn compare-choice" type="button" data-wire-pick="${safeText(key)}" aria-label="Choose ${safeText(shortlistLine(displayHeadline(item),180)||"headline")}" aria-pressed="${selected}" aria-disabled="${!selected&&state.wirePickKeys.length>=WIRE_READING_LIMIT}">Choose</button></span>`;
+    }
+
+    function buildChosenWireList() {
+      const rows=wirePickedRows(),count=rows.length,available=rows.filter(row=>row.item).length;
+      if(!count)return {count,available,text:""};
+      const lines=["Franky Frontier — Chosen Wire headlines",`Snapshot: ${shortlistLine(state.meta.generatedAt,80)||"Unknown"}`,
+        `${count} selected in selection order · ${available} exact records in ${state.wireAll===null?"latest Wire":"loaded retained Wire"}.`,
+        "Recorded source claims, not verified or ranked. Search text omitted."];
+      for(const [index,row] of rows.entries()) {
+        if(!row.item) {
+          lines.push("",`${index+1}. Selected record unavailable in current loaded data (missing or ambiguous).`,
+            `   Recorded publisher: ${shortlistLine(row.identity?.source,160)||"Unknown"} · ${safeUrl(row.identity?.url)||"Selected source URL unavailable"}`);
+          continue;
+        }
+        const item=row.item;
+        lines.push("",`${index+1}. ${shortlistLine(displayHeadline(item),230)||"Untitled headline"}`,
+          `   Source: ${shortlistLine(item.sourceName,160)||"Unknown"} · ${wireReadingDate(item,"event")}`,
+          `   ${safeUrl(item.url)||"Source URL unavailable"}`);
+      }
+      return {count,available,text:lines.join("\n")};
+    }
+
+    let previousWirePickSignature="",previousWirePickMarkup="",wirePickCopyToken=0;
+    function renderWirePickPanel(pool) {
+      const panel=byId("wirePickPanel");
+      if(!panel)return;
+      const toggle=byId("wirePickToggle"),rows=wirePickedRows();
+      toggle.setAttribute("aria-expanded",String(state.wirePickMode));
+      toggle.textContent=state.wirePickMode?"Hide choices":`Choose headlines${rows.length?" ("+rows.length+")":""}`;
+      panel.hidden=!state.wirePickMode;
+      if(!state.wirePickMode)return;
+      const outside=rows.filter(row=>row.item&&!pool.some(item=>item.url===row.identity.url&&item.sourceName===row.identity.source)).length;
+      const unavailable=rows.filter(row=>!row.item).length;
+      const message=`${rows.length} of 10 chosen.${outside?" "+outside+" outside current filters.":""}${unavailable?" "+unavailable+" unavailable in current loaded data.":""}${state.wirePickNotice?" "+state.wirePickNotice:""}`;
+      const status=byId("wirePickStatus");
+      if(status.textContent!==message)status.textContent=message;
+      byId("clearWirePicks").disabled=byId("copyWirePicks").disabled=!rows.length;
+      const signature=JSON.stringify([state.meta.generatedAt,state.wireAll!==null,rows.map(row=>[row.key,row.item?.headline,row.item?.publishedAt,row.item?.date,row.item?.capturedAt])]);
+      if(signature!==previousWirePickSignature) {
+        previousWirePickSignature=signature;wirePickCopyToken++;
+        byId("wirePickOutput").hidden=true;byId("wirePickCopyStatus").textContent="";
+        const field=byId("wirePickText");
+        if(document.activeElement===field) (rows.length?byId("copyWirePicks"):byId("wirePickTitle")).focus({preventScroll:true});
+        field.hidden=true;field.value="";
+      }
+      const list=byId("wirePickList");
+      const markup=rows.map(row=>{
+        const label=row.item?shortlistLine(displayHeadline(row.item),90)||"Untitled headline":
+          `Unavailable: ${shortlistLine(row.identity?.source,60)} · ${shortlistLine(row.identity?.url,70)}`;
+        return `<button type="button" class="facet-chip" data-remove-wire-pick="${safeText(row.key)}" aria-label="Remove ${safeText(label)}"><span>${safeText(label)}</span><span aria-hidden="true">×</span></button>`;
+      }).join("");
+      if(markup!==previousWirePickMarkup) {
+        const key=list.contains(document.activeElement)?document.activeElement.dataset.removeWirePick:"";
+        list.innerHTML=markup;previousWirePickMarkup=markup;
+        if(key) ([...list.querySelectorAll("button")].find(button=>button.dataset.removeWirePick===key)||list.querySelector("button")||byId("wirePickTitle")).focus({preventScroll:true});
+      }
+    }
+
+    async function copyChosenWireList() {
+      const {count,text}=buildChosenWireList();
+      if(!count)return;
+      const token=++wirePickCopyToken,signature=previousWirePickSignature,selection=JSON.stringify(state.wirePickKeys);
+      const stillCurrent=()=>token===wirePickCopyToken&&signature===previousWirePickSignature&&selection===JSON.stringify(state.wirePickKeys);
+      const status=byId("wirePickCopyStatus"),field=byId("wirePickText");
+      byId("wirePickOutput").hidden=false;status.textContent="Copying chosen headlines…";field.hidden=true;field.value="";
+      try {
+        if(!navigator.clipboard?.writeText)throw new Error("Clipboard unavailable");
+        await navigator.clipboard.writeText(text);
+        if(!stillCurrent())return;
+        status.textContent=`Copied ${count} chosen headlines.`;
+      } catch {
+        if(!stillCurrent())return;
+        status.textContent=`Select and copy ${count} chosen headlines manually.`;
+        field.value=text;field.hidden=false;field.focus();field.select();
+      }
     }
 
     function wireRadarMatchCounts(items, latestRunId, filters = state.filters) {
@@ -4455,6 +4602,7 @@
         : `${total} headlines from ${sources} sources, newest first.`;
       if(els.wireStatus.textContent!==wireMessage) els.wireStatus.textContent=wireMessage;
       updateWireReadingList(pool,{scope:state.wireFull?"retained":"latest",order:byCapture?"capture":byObservation?"observation":"event",snapshot:state.meta.generatedAt});
+      renderWirePickPanel(pool);
       // One search covers the radar too, so say what it found there.
       const latestRunId = getLatestFindingRunId();
       renderRadarSearchLinks(searching ? wireRadarMatchCounts(state.findings, latestRunId) : { total: 0, filtered: 0 });
@@ -7712,6 +7860,16 @@
       byId("refreshFinding").addEventListener("click", refreshActiveDetail);
       byId("findingDialog").addEventListener("close", closeDetailState);
       byId("copyWireReadingList").addEventListener("click",()=>void copyWireReadingList());
+      byId("wirePickToggle").addEventListener("click",()=>{
+        state.wirePickMode=!state.wirePickMode;
+        state.wirePickNotice="";renderDesks();
+        if(state.wirePickMode)byId("wirePickTitle").focus({preventScroll:true});
+      });
+      byId("clearWirePicks").addEventListener("click",()=>{
+        state.wirePickKeys=[];state.wirePickNotice="Cleared choices.";
+        renderDesks();byId("wirePickTitle").focus({preventScroll:true});
+      });
+      byId("copyWirePicks").addEventListener("click",()=>void copyChosenWireList());
       byId("copyRadarShortlist").addEventListener("click", () => void copyRadarShortlist());
       byId("compareToggle").addEventListener("click", () => {
         state.compareMode = !state.compareMode;
@@ -7818,6 +7976,9 @@
           syncCompareButtons();
         } else if (["wire","radar","watchlist","tools"].includes(target.dataset.shareView)) {
           void copySharedView(target.dataset.shareView);
+        } else if (target.hasAttribute("data-wire-pick")||target.hasAttribute("data-remove-wire-pick")) {
+          toggleWirePick(target.dataset.wirePick||target.dataset.removeWirePick);
+          renderDesks();
         } else if (target.hasAttribute("data-tool-share")) {
           const id=target.dataset.toolShare;
           if (exactTool(id)) void copySharedView("tools",{filter:`id:${id}`});
