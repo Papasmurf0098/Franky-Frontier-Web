@@ -1555,9 +1555,18 @@
             </select>
           </div>
           <div class="field">
-            <label for="sourceOrder">Order sources</label>
-            <select id="sourceOrder"><option value="health">Latest check health</option><option value="next">Earliest eligibility</option><option value="history">Most issues in saved history</option></select>
+            <label for="sourceCoverageFilter">Recorded Wire coverage</label>
+            <select id="sourceCoverageFilter"><option value="">Any coverage</option></select>
+            <p class="filter-hint">Latest and retained counts by recorded publisher name, not current feed ownership.</p>
           </div>
+          <div class="field">
+            <label for="sourceOrder">Order sources</label>
+            <select id="sourceOrder"><option value="health">Latest check health</option><option value="next">Earliest eligibility</option><option value="history">Most issues in saved history</option><option value="older">Most older retained headlines</option></select>
+          </div>
+        </div>
+        <div class="source-lookup" id="sourceCoverageArchive" hidden>
+          <button class="btn" id="checkSourceCoverage" type="button">Check full Wire coverage</button>
+          <p class="section-note" id="sourceCoverageArchiveNote" role="status"></p>
         </div>
         <p class="section-note" id="sourceResults" role="status"></p>
         <ul class="source-grid" id="sourceGrid"></ul>
@@ -3683,6 +3692,7 @@
       updateWatchArchive();
       resetWireCount();
       renderDesks();
+      if (state.page==="sources") renderSources();
     }
 
     async function expandWire(display = true) {
@@ -3708,6 +3718,7 @@
       showWireScope("Loading older retained headlines. Latest results remain available.");
       watchArchiveMessage = "Loading matching retained Wire. Latest matches remain available.";
       updateWatchArchive();
+      if (state.page==="sources") renderSources();
       try {
         const all = await loadWireSupplement(base, meta, controller.signal);
         // A cancellation or a new scan may have superseded this response.
@@ -3730,6 +3741,7 @@
         watchArchiveMessage = "Full Wire unavailable. Older matches remain unknown; try again.";
         showWireScope("Couldn't load the matching full Wire. Latest headlines are still available; try again.");
         updateWatchArchive();
+        if (state.page==="sources") renderSources();
       } finally {
         clearTimeout(timeout);
       }
@@ -4995,7 +5007,20 @@
       return result;
     }
 
-    function selectSourceHealth(rows, query, onlyIssues, exact = false, eligibility = "", now = Date.now(), order = "health") {
+    const SOURCE_COVERAGE_LABELS = {"mixed":"Latest and older retained","archive-only":"Older retained only","latest":"All retained in latest","none":"No retained headlines","unknown":"Retained count unavailable"};
+    function sourceCoverageEvidence(source, latest, archiveCount=undefined) {
+      const retained=sourceRetainedCount(source,latest,archiveCount), base=scanCount(latest);
+      if (retained===null || base===null) return {group:"unknown",older:null};
+      const older=retained-base;
+      return {group:older>0 ? (base>0?"mixed":"archive-only") : (retained>0?"latest":"none"),older};
+    }
+    function sourceCoverageCounts(rows,coverageMap) {
+      const counts=Object.fromEntries(Object.keys(SOURCE_COVERAGE_LABELS).map(key=>[key,0]));
+      rows.forEach(row=>counts[coverageMap?.get(row.name)?.group||"unknown"]++);
+      return counts;
+    }
+
+    function selectSourceHealth(rows, query, onlyIssues, exact = false, eligibility = "", now = Date.now(), order = "health", coverage = "", coverageMap = null) {
       const terms = String(query || "").toLowerCase().trim().split(/\s+/).filter(Boolean);
       const byHealth = (a, b) => TONE_ORDER[sourceInfo(a).tone] - TONE_ORDER[sourceInfo(b).tone] ||
         String(a.name).localeCompare(String(b.name));
@@ -5008,13 +5033,15 @@
         const av = historyIssues.get(a), bv = historyIssues.get(b);
         return av === null && bv === null ? 0 : av === null ? 1 : bv === null ? -1 : bv - av;
       };
+      const olderOrder=(a,b)=>(coverageMap?.get(b.name)?.older??-1)-(coverageMap?.get(a.name)?.older??-1);
       return rows.filter(source => {
         if (onlyIssues && sourceInfo(source).tone === "good") return false;
         if (eligibility && sourceEligibility(source, now).kind !== eligibility) return false;
+        if (coverage && (coverageMap?.get(source.name)?.group||"unknown")!==coverage) return false;
         if (exact && query) return source.name === query;
         const name = String(source.name || "").toLowerCase();
         return terms.every(term => name.includes(term));
-      }).sort((a, b) => (order === "next" ? nextTime(a) - nextTime(b) : order === "history" ? historicOrder(a,b) : 0) || byHealth(a, b));
+      }).sort((a, b) => (order === "next" ? nextTime(a) - nextTime(b) : order === "history" ? historicOrder(a,b) : order === "older" ? olderOrder(a,b) : 0) || byHealth(a, b));
     }
 
     function setSourceHealthQuery(query = "", exact = false) {
@@ -5030,6 +5057,7 @@
       if (dialog.open) dialog.close();
       setSourceHealthQuery(name, true);
       byId("sourceEligibilityFilter").value = "";
+      if (byId("sourceCoverageFilter")) byId("sourceCoverageFilter").value="";
       byId("allSources").click();
       go("sources");
       requestAnimationFrame(() => {
@@ -5389,7 +5417,8 @@
     function renderSources() {
       const now = Date.now(), nextSlot = nextScanAt(now).getTime();
       const summary = byId("sourceEligibilitySummary"), next = byId("sourceNextSlot");
-      const filter = byId("sourceEligibilityFilter"), order = byId("sourceOrder");
+      const filter = byId("sourceEligibilityFilter"), order = byId("sourceOrder"), coverageFilter=byId("sourceCoverageFilter");
+      const coverage=coverageFilter?.value||"";
       if (!state.sources.length) {
         els.sourcesSummary.textContent = "No sources checked yet";
         summary.textContent = "Eligibility evidence unavailable.";
@@ -5410,7 +5439,12 @@
       issues.textContent = `Needs attention (${attention})`;
       const onlyIssues = issues.getAttribute("aria-pressed") === "true";
       const query = state.sourceHealthQuery;
-      const matching = selectSourceHealth(state.sources, query, onlyIssues, state.sourceHealthExact, "", now);
+      const counts = new Map();
+      state.headlines.forEach(item => counts.set(item.sourceName, (counts.get(item.sourceName) || 0) + 1));
+      const retainedCounts = state.wireAll===null ? null : new Map();
+      if (retainedCounts) state.wireAll.forEach(item=>retainedCounts.set(item.sourceName,(retainedCounts.get(item.sourceName)||0)+1));
+      const coverageMap=new Map(state.sources.map(source=>[source.name,sourceCoverageEvidence(source,counts.get(source.name)||0,retainedCounts?retainedCounts.get(source.name)||0:undefined)]));
+      const matching = selectSourceHealth(state.sources, query, onlyIssues, state.sourceHealthExact, "", now,"health",coverage,coverageMap);
       const prospective = sourceEligibilityCounts(matching, now);
       const labels = { "": "Any eligibility", eligible: "Eligible", waiting: "Waiting for cadence or retry",
         paused: "Paused / server wait", unknown: "Timing unavailable" };
@@ -5419,17 +5453,29 @@
         const label = `${labels[option.value]} (${count})`;
         if (option.textContent !== label) option.textContent = label;
       }
-      const list = selectSourceHealth(state.sources, query, onlyIssues, state.sourceHealthExact, filter.value, now, order.value);
-      const filtered = onlyIssues || Boolean(query.trim()) || Boolean(filter.value);
-      byId("sourceResults").textContent = (filtered ? `Showing ${list.length} of ${state.sources.length} sources${state.sourceHealthExact ? " (exact publisher)" : ""}` : "") + (order.value === "history" ? " Sorted by recorded issues/deferrals, including name-only evidence; no recorded outcomes sort last." : "");
-      const counts = new Map();
-      state.headlines.forEach(item => counts.set(item.sourceName, (counts.get(item.sourceName) || 0) + 1));
+      if (coverageFilter) {
+        const withoutCoverage=selectSourceHealth(state.sources,query,onlyIssues,state.sourceHealthExact,filter.value,now);
+        const groups=sourceCoverageCounts(withoutCoverage,coverageMap);
+        renderCountedOptions(coverageFilter,[[`Any coverage (${withoutCoverage.length})`,""],...Object.entries(SOURCE_COVERAGE_LABELS).map(([key,label])=>[`${label} (${groups[key]})`,key])],coverage);
+      }
+      const unknownCount=sourceCoverageCounts(state.sources,coverageMap).unknown;
+      const archive=byId("sourceCoverageArchive"), archiveButton=byId("checkSourceCoverage");
+      if (archive && archiveButton) {
+        const hide=!unknownCount || state.wireAll!==null;
+        if (hide && document.activeElement===archiveButton) coverageFilter?.focus({preventScroll:true});
+        archive.hidden=hide;
+        archiveButton.textContent=wireController?"Cancel full Wire check":"Check full Wire coverage";
+        const note=byId("sourceCoverageArchiveNote");
+        const message=watchArchiveMessage || `${unknownCount} recorded publisher counts unavailable until full Wire loads.`;
+        if (note.textContent!==message) note.textContent=message;
+      }
+      const list = selectSourceHealth(state.sources, query, onlyIssues, state.sourceHealthExact, filter.value, now, order.value,coverage,coverageMap);
+      const filtered = onlyIssues || Boolean(query.trim()) || Boolean(filter.value) || Boolean(coverage);
+      byId("sourceResults").textContent = (filtered ? `Showing ${list.length} of ${state.sources.length} sources${state.sourceHealthExact ? " (exact publisher)" : ""}` : "") + (order.value === "history" ? " Sorted by recorded issues/deferrals, including name-only evidence; no recorded outcomes sort last." : order.value==="older"?" Sorted by older retained headline count (recorded publisher name); unavailable counts last.":"");
       const radarCounts = new Map();
       state.findings.forEach(item => radarCounts.set(item.sourceName, (radarCounts.get(item.sourceName) || 0) + 1));
-      const retainedCounts = state.wireAll===null ? null : new Map();
-      if (retainedCounts) state.wireAll.forEach(item=>retainedCounts.set(item.sourceName,(retainedCounts.get(item.sourceName)||0)+1));
       const markup = list.map(source => sourceCard(source, counts.get(source.name), radarCounts.get(source.name), now, retainedCounts ? retainedCounts.get(source.name)||0 : undefined)).join("") ||
-        (filter.value || query.trim() ? "<li>No source matches these filters. Try another name or eligibility option.</li>" : "<li>All sources have a successful latest check.</li>");
+        (filter.value || coverage || query.trim() ? "<li>No source matches these filters. Try another name, eligibility or coverage option.</li>" : "<li>All sources have a successful latest check.</li>");
       if (markup !== previousSourceMarkup) {
         const focused = els.sourceGrid.contains(document.activeElement) ? document.activeElement : null;
         const summaryName = focused?.closest("details[data-source-recent]")?.dataset.sourceRecent;
@@ -6368,6 +6414,11 @@
         byId("scanHistoryGrid").querySelectorAll("h3")[previous]?.focus({ preventScroll: true });
       });
       byId("sourceEligibilityFilter").addEventListener("change", renderSources);
+      byId("sourceCoverageFilter").addEventListener("change",renderSources);
+      byId("checkSourceCoverage").addEventListener("click",()=>{
+        if (wireController) useLatestWire();
+        else void expandWire(false);
+      });
       byId("sourceOrder").addEventListener("change", renderSources);
       const healthButtons = [byId("allSources"), byId("sourceIssues")];
       healthButtons.forEach(button => button.addEventListener("click", () => {
