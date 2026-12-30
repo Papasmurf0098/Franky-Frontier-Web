@@ -22,6 +22,40 @@ class FeedParsing(unittest.TestCase):
         self.assertEqual([e["title"] for e in entries], ["Newer", "Older"])
         self.assertEqual(entries[0]["published"], "2026-11-04")
 
+    def test_same_day_feed_limit_prefers_latest_known_instant(self):
+        # A publisher need not list items newest-first. Compare UTC instants,
+        # not the feed's order or the offset-local time string.
+        feed = rss(
+            ("Earlier", "https://a.test/first", "Tue, 03 Nov 2026 14:00:00 +0200", "x"),
+            ("Latest", "https://a.test/latest", "Tue, 03 Nov 2026 13:00:00 GMT", "y"),
+            ("Middle", "https://a.test/middle", "Tue, 03 Nov 2026 12:30:00 GMT", "z"),
+        )
+        entries = parse_feed(feed, "https://a.test/feed", max_items=2)
+        self.assertEqual([e["title"] for e in entries], ["Latest", "Middle"])
+
+    def test_date_only_feed_items_keep_their_order_without_invented_times(self):
+        feed = rss(
+            ("First", "https://a.test/first", "2026-11-03", "x"),
+            ("Second", "https://a.test/second", "2026-11-03", "y"),
+            ("Previous day", "https://a.test/old", "2026-11-02T23:59:59Z", "z"),
+        )
+        entries = parse_feed(feed, "https://a.test/feed", max_items=3)
+        self.assertEqual([e["title"] for e in entries], ["First", "Second", "Previous day"])
+        self.assertEqual([e["published_at"] for e in entries[:2]], ["", ""])
+
+    def test_mixed_timestamp_confidence_does_not_reorder_calendar_days(self):
+        feed = rss(
+            ("Day only", "https://a.test/day", "2026-11-03", "x"),
+            ("Later date", "https://a.test/later", "2026-11-04", "y"),
+            ("Timed", "https://a.test/timed", "2026-11-03T11:00:00Z", "z"),
+            ("Unknown", "https://a.test/unknown", "", "q"),
+        )
+        entries = parse_feed(feed, "https://a.test/feed", max_items=4)
+        self.assertEqual([e["title"] for e in entries],
+                         ["Later date", "Timed", "Day only", "Unknown"])
+        self.assertEqual([e["published_at"] for e in entries],
+                         ["", "2026-11-03T11:00:00Z", "", ""])
+
     def test_atom(self):
         feed = (
             '<feed xmlns="http://www.w3.org/2005/Atom"><title>F</title><entry><id>tag:1</id>'
