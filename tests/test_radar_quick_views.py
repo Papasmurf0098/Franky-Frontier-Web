@@ -10,10 +10,10 @@ class RadarQuickViews(unittest.TestCase):
 
     def test_preset_filters_are_complete_fresh_and_shareable(self):
         self.check("""
-            Object.assign(state.filters,{view:"high",source:"Prior",tier:"Tier 1",search:"private query",period:"7",watch:"linked",license:"tag:mit"});
+            Object.assign(state.filters,{view:"high",source:"Prior",tier:"Tier 1",search:"private query",period:"7",watch:"linked",license:"tag:mit",gate:"gated"});
             const filters=quickViewFilters("mac");
             assert.deepEqual(filters,{view:"all",runId:"",priority:"",status:"",access:"Laptop",barrier:"",
-              category:"",mention:"apple",task:"",source:"",tier:"",period:"30",repeat:"",watch:"",license:"",search:""});
+              category:"",mention:"apple",task:"",source:"",tier:"",period:"30",repeat:"",watch:"",license:"",gate:"",search:""});
             filters.access="Phone";
             assert.equal(quickViewFilters("mac").access,"Laptop");
             assert.equal(quickViewFilters("constructor"),null);

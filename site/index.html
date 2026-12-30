@@ -1329,6 +1329,11 @@
                     <p class="filter-hint" id="radarLicenseHint">Model-card metadata, not verified rights or access.</p>
                   </div>
                   <div class="field">
+                    <label for="radarGateFilter">Recorded Hub access gate</label>
+                    <select id="radarGateFilter" aria-describedby="radarGateHint"><option value="">All findings</option></select>
+                    <p class="filter-hint" id="radarGateHint">Recorded at capture, not current download permission.</p>
+                  </div>
+                  <div class="field">
                     <label for="radarWatchFilter">Watchlist context</label>
                     <select id="radarWatchFilter" aria-describedby="radarWatchHint"><option value="">All findings</option></select>
                     <p class="filter-hint" id="radarWatchHint">Same recorded URL only; absence is not verification.</p>
@@ -1530,7 +1535,7 @@
 
     const ICON_OUT = `<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 8.5 3.5M4 3.5h4.5V8"/></svg>`;
 
-    const RADAR_DEFAULT_FILTERS = Object.freeze({ view: "all", runId: "", priority: "", status: "", access: "", barrier: "", category: "", mention: "", task: "", source: "", tier: "", period: "", repeat: "", watch: "", license: "", search: "" });
+    const RADAR_DEFAULT_FILTERS = Object.freeze({ view: "all", runId: "", priority: "", status: "", access: "", barrier: "", category: "", mention: "", task: "", source: "", tier: "", period: "", repeat: "", watch: "", license: "", gate: "", search: "" });
 
     const state = {
       page: "home",
@@ -1607,6 +1612,7 @@
       repeatFilter: byId("repeatFilter"),
       radarWatchFilter: byId("radarWatchFilter"),
       radarLicenseFilter: byId("radarLicenseFilter"),
+      radarGateFilter: byId("radarGateFilter"),
       searchFilter: byId("searchFilter"),
       clearFilters: byId("clearFilters"),
       editionDate: byId("editionDate"),
@@ -2106,13 +2112,7 @@
     ];
 
     function catalogTaskTag(item) {
-      if (!hubCatalog(item)) return "";
-      for (const value of [item.notes, item.signal]) {
-        if (typeof value !== "string") continue;
-        const match = value.match(/(?:^|[.;]\s*)task tag:\s*([a-z0-9-]{1,64})(?=\s*(?:[;.]|$))/);
-        if (match) return match[1];
-      }
-      return "";
+      return hubModelEvidence(item)?.task || "";
     }
 
     const taskCache = new WeakMap();
@@ -2213,10 +2213,11 @@
       const tierCounts = new Map(RADAR_TIERS.map(tier => [tier, 0]));
       const statusCounts = new Map(RADAR_STATUSES.map(status => [status, 0]));
       const licenseCounts = new Map();
+      const gateCounts = new Map(["gated", "not-gated", "unknown"].map(key => [key, 0]));
       const matches = [];
       let total = 0, any = 0, taskTotal = 0, taskAny = 0, sourceTotal = 0, tierTotal = 0, statusTotal = 0;
-      let watchLinked = 0, watchUnlinked = 0, licenseTotal = 0, licenseAny = 0, licenseMissing = 0;
-      const { source, tier, status, mention, task, watch, license } = state.filters;
+      let watchLinked = 0, watchUnlinked = 0, licenseTotal = 0, licenseAny = 0, licenseMissing = 0, licenseConflict = 0, gateTotal = 0;
+      const { source, tier, status, mention, task, watch, license, gate } = state.filters;
       for (const item of items) {
         if (!matchesRadarBase(item, latestRunId)) continue;
         const mentions = sourceMentions(item);
@@ -2230,43 +2231,52 @@
         const watchOK = !watch || (watch === "linked" ? linked : !linked);
         const catalog = hubModelEvidence(item);
         const licenseOK = matchesHubLicense(catalog, license);
-        if (sourceOK && tierOK && statusOK && taskOK && mentionOK && watchOK) {
+        const gateOK = matchesHubGate(catalog, gate);
+        if (sourceOK && tierOK && statusOK && taskOK && mentionOK && watchOK && licenseOK) {
+          gateTotal++;
+          if (catalog) {
+            const group = hubGateGroup(catalog);
+            gateCounts.set(group, gateCounts.get(group) + 1);
+          }
+        }
+        if (sourceOK && tierOK && statusOK && taskOK && mentionOK && watchOK && gateOK) {
           licenseTotal++;
           if (catalog) {
             licenseAny++;
             if (catalog.license) licenseCounts.set(catalog.license, (licenseCounts.get(catalog.license) || 0) + 1);
+            else if (catalog.licenseConflict) licenseConflict++;
             else licenseMissing++;
           }
         }
-        if (sourceOK && tierOK && statusOK && taskOK && mentionOK && licenseOK) {
+        if (sourceOK && tierOK && statusOK && taskOK && mentionOK && licenseOK && gateOK) {
           if (linked) watchLinked++;
           else watchUnlinked++;
         }
-        if (sourceOK && tierOK && statusOK && taskOK && watchOK && licenseOK) {
+        if (sourceOK && tierOK && statusOK && taskOK && watchOK && licenseOK && gateOK) {
           total++;
           if (mentions.length) any++;
           mentions.forEach(entry => counts.set(entry.id, counts.get(entry.id) + 1));
         }
-        if (sourceOK && tierOK && statusOK && mentionOK && watchOK && licenseOK) {
+        if (sourceOK && tierOK && statusOK && mentionOK && watchOK && licenseOK && gateOK) {
           taskTotal++;
           if (tasks.length) taskAny++;
           new Set(tasks.map(entry => entry.id)).forEach(id => taskCounts.set(id, taskCounts.get(id) + 1));
         }
-        if (tierOK && mentionOK && statusOK && taskOK && watchOK && licenseOK) {
+        if (tierOK && mentionOK && statusOK && taskOK && watchOK && licenseOK && gateOK) {
           sourceTotal++;
           if (item.sourceName) sourceCounts.set(item.sourceName, (sourceCounts.get(item.sourceName) || 0) + 1);
         }
-        if (sourceOK && mentionOK && statusOK && taskOK && watchOK && licenseOK) {
+        if (sourceOK && mentionOK && statusOK && taskOK && watchOK && licenseOK && gateOK) {
           tierTotal++;
           if (tierCounts.has(item.sourceTier)) tierCounts.set(item.sourceTier, tierCounts.get(item.sourceTier) + 1);
         }
-        if (sourceOK && tierOK && mentionOK && taskOK && watchOK && licenseOK) {
+        if (sourceOK && tierOK && mentionOK && taskOK && watchOK && licenseOK && gateOK) {
           statusTotal++;
           if (statusCounts.has(item.status)) statusCounts.set(item.status, statusCounts.get(item.status) + 1);
           if (statusOK) matches.push(item);
         }
       }
-      return { matches, counts, total, any, taskCounts, taskTotal, taskAny, sourceCounts, sourceTotal, tierCounts, tierTotal, statusCounts, statusTotal, watchLinked, watchUnlinked, licenseCounts, licenseTotal, licenseAny, licenseMissing };
+      return { matches, counts, total, any, taskCounts, taskTotal, taskAny, sourceCounts, sourceTotal, tierCounts, tierTotal, statusCounts, statusTotal, watchLinked, watchUnlinked, licenseCounts, licenseTotal, licenseAny, licenseMissing, licenseConflict, gateTotal, gateCounts };
     }
 
     function radarSourceChoices(items, selection) {
@@ -2291,6 +2301,7 @@
         [`All findings (${selection.licenseTotal})`, ""],
         [`Hub catalog only (${selection.licenseAny})`, "hub"],
         [`No recorded Hub license tag (${selection.licenseMissing})`, "missing"],
+        [`Conflicting license tags (${selection.licenseConflict})`, "conflict"],
         ...tags.map(tag => [`${tag} (${selection.licenseCounts.get(tag) || 0})`, `tag:${tag}`])
       ];
       const current = state.filters.license || "";
@@ -2307,6 +2318,9 @@
       renderCountedOptions(els.statusFilter, [[`All statuses (${selection.statusTotal})`, ""],
         ...RADAR_STATUSES.map(status => [`${status} (${selection.statusCounts.get(status)})`, status])], state.filters.status);
       renderCountedOptions(els.radarLicenseFilter, hubLicenseChoices(state.findings, selection), state.filters.license);
+      renderCountedOptions(els.radarGateFilter, [[`All findings (${selection.gateTotal})`, ""],
+        ...Object.entries(HUB_GATE_LABELS).map(([key, label]) => [`${label} (${selection.gateCounts.get(key)})`, key])
+      ], state.filters.gate);
       renderCountedOptions(els.radarWatchFilter, [
         [`All findings (${selection.watchLinked + selection.watchUnlinked})`, ""],
         [`Also on Watchlist (${selection.watchLinked})`, "linked"],
@@ -2376,14 +2390,15 @@
     }
 
     function matchesFilters(item, latestRunId, ignoreMention = false, filters = state.filters) {
-      const { source, tier, mention, status, task, watch, license } = filters;
+      const { source, tier, mention, status, task, watch, license, gate } = filters;
       const linked = state.watchByUrl.has(item.sourceUrl);
       return matchesRadarBase(item, latestRunId, filters) &&
         (!source || item.sourceName === source) && (!tier || item.sourceTier === tier) && (!status || item.status === status) &&
         (ignoreMention || !mention || hasMention(sourceMentions(item), mention)) &&
         (!task || hasMention(taskEvidence(item), task)) &&
         (!watch || (watch === "linked" ? linked : !linked)) &&
-        (!license || matchesHubLicense(hubModelEvidence(item), license));
+        (!license || matchesHubLicense(hubModelEvidence(item), license)) &&
+        (!gate || matchesHubGate(hubModelEvidence(item), gate));
     }
 
     // Compile once per query, not for every headline or Radar finding.
@@ -2408,57 +2423,109 @@
     }
 
     const openRouterCatalog = item => fromCatalog(item, ["OpenRouter: Free models"], "openrouter.ai");
-    const hubCatalog = item => fromCatalog(item, ["Hugging Face: Trending models", "Hugging Face: Trending GGUF", "Hugging Face: Trending MLX"], "huggingface.co");
+    const HUB_CATALOG_NAMES = ["Hugging Face: Trending models", "Hugging Face: Trending GGUF", "Hugging Face: Trending MLX"];
+    const hubCatalog = item => fromCatalog(item, HUB_CATALOG_NAMES, "huggingface.co");
 
-    function hubModelEvidence(item) {
-      if (!hubCatalog(item)) return null;
-      // Only the known adapter's complete generated summary and bounded fields.
-      // Never turn a passing mention of a license into a catalog claim.
-      const summary = String(item.summary || "").match(/^Trending (?:(GGUF|MLX catalog|open) )?model on Hugging Face(?:, license ([A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?))?\.$/);
-      const format = summary && ["GGUF", "MLX catalog"].includes(summary[1]) ? summary[1] : "";
-      const texts = [item.notes, item.signal].filter(value => typeof value === "string");
-      let library = "", gating = "";
-      for (const text of texts) {
-        if (!library) library = text.match(/(?:^|[.;]\s*)library tag:\s*([A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?)(?=\s*(?:[;.]|$))/)?.[1] || "";
-        if (!gating) gating = text.match(/(?:^|[.;]\s*)gated access \((manual approval|automatic approval mode|account and request required)\)(?=\s*(?:[;.]|$))/)?.[1] || "";
-      }
-      return { license: summary?.[2] || "", format, task: catalogTaskTag(item), library, gating };
+    const HUB_GATE_LABELS = Object.freeze({ "gated": "Recorded gated access", "not-gated": "Explicitly not gated", "unknown": "Gate not recorded / conflicting" });
+
+    function exactHubModelUrl(item) {
+      const raw = item.sourceUrl || item.url;
+      const match = typeof raw === "string" && raw.match(/^https:\/\/huggingface\.co\/([^/?#]+)\/([^/?#]+)$/);
+      return Boolean(match && safeUrl(raw) && !raw.toLowerCase().endsWith(".git") && !raw.includes("--") && !raw.includes("..") &&
+        match.slice(1).every(part => /^[A-Za-z0-9_](?:[A-Za-z0-9._-]{0,94}[A-Za-z0-9_])?$/.test(part)));
     }
 
-    function hubLicenseLabel(tag) {
-      return tag === "other" ? "Other (custom license; read the model card)" : tag || "Not recorded";
+    const hubEvidenceCache = new WeakMap();
+    function hubModelEvidence(item) {
+      if (!item || typeof item !== "object" || !HUB_CATALOG_NAMES.includes(item.sourceName)) return null;
+      const url = item.sourceUrl || item.url;
+      const cached = hubEvidenceCache.get(item);
+      if (cached && cached.summary === item.summary && cached.notes === item.notes && cached.signal === item.signal &&
+          cached.source === item.sourceName && cached.url === url) return cached.evidence;
+      const save = evidence => {
+        hubEvidenceCache.set(item, { summary: item.summary, notes: item.notes, signal: item.signal, source: item.sourceName, url, evidence });
+        return evidence;
+      };
+      if (!hubCatalog(item) || !exactHubModelUrl(item)) return save(null);
+      // Only the known adapter's complete generated summary and bounded fields.
+      // Never turn a passing mention of a license into a catalog claim.
+      const summary = String(item.summary || "").match(/^Trending (?:(GGUF|MLX catalog|open) )?model on Hugging Face(?:, license ([A-Za-z0-9][A-Za-z0-9._-]{0,63}))?\.$/);
+      const format = summary && ["GGUF", "MLX catalog"].includes(summary[1]) ? summary[1] : "";
+      const texts = [item.notes, item.signal].filter(value => typeof value === "string");
+      let licenseConflict = false;
+      const gates = new Set(), tasks = new Set(), libraries = new Set();
+      for (const text of texts) {
+        for (const match of text.matchAll(/(?:^|[.;]\s*)task tag:\s*([a-z0-9-]{1,64})(?=\s*(?:[;.]|$))/g)) tasks.add(match[1]);
+        for (const match of text.matchAll(/(?:^|[.;]\s*)library tag:\s*([A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?)(?=\s*(?:[;.]|$))/g)) libraries.add(match[1]);
+        for (const match of text.matchAll(/(?:^|[.;]\s*)gated access \((manual approval|automatic approval mode|account and request required)\)(?=\s*(?:[;.]|$))/g)) gates.add(match[1]);
+        if (/(?:^|[.;]\s*)access gate: explicitly not gated(?=\s*(?:[;.]|$))/.test(text)) gates.add("explicitly not gated");
+        if (/(?:^|[.;]\s*)conflicting license tags(?=\s*(?:[;.]|$))/.test(text)) licenseConflict = true;
+      }
+      const gating = gates.size > 1 ? "conflicting recorded gate metadata" : [...gates][0] || "";
+      return save(Object.freeze({ license: licenseConflict ? "" : summary?.[2] || "", format,
+        task: tasks.size === 1 ? [...tasks][0] : "", library: libraries.size === 1 ? [...libraries][0] : "", gating,
+        ...(licenseConflict ? { licenseConflict: true } : {}), ...(tasks.size > 1 ? { taskConflict: true } : {}),
+        ...(libraries.size > 1 ? { libraryConflict: true } : {}) }));
+    }
+
+    function hubLicenseLabel(tag, conflict = false) {
+      return conflict ? "Conflicting recorded license tags; read model card" :
+        tag === "other" ? "Other (custom license; read the model card)" : tag || "Not recorded";
     }
 
     function matchesHubLicense(evidence, choice) {
       if (!choice) return true;
       if (!evidence) return false;
       if (choice === "hub") return true;
-      if (choice === "missing") return !evidence.license;
+      if (choice === "conflict") return Boolean(evidence.licenseConflict);
+      if (choice === "missing") return !evidence.license && !evidence.licenseConflict;
       return choice === `tag:${evidence.license}` && Boolean(evidence.license);
+    }
+
+    function hubGateGroup(evidence) {
+      return evidence.gating === "explicitly not gated" ? "not-gated" :
+        ["manual approval", "automatic approval mode", "account and request required"].includes(evidence.gating) ? "gated" : "unknown";
+    }
+
+    function matchesHubGate(evidence, choice) {
+      return !choice || Boolean(evidence && hubGateGroup(evidence) === choice);
+    }
+
+    function hubDiscoveryChoice(key, value, items = state.findings) {
+      if (key === "license" && /^tag:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value))
+        return items.some(item => matchesHubLicense(hubModelEvidence(item), value));
+      if (key === "gate" && ["gated", "not-gated"].includes(value))
+        return items.some(item => matchesHubGate(hubModelEvidence(item), value));
+      return false;
     }
 
     function hubModelDetail(item) {
       const evidence = hubModelEvidence(item);
       if (!evidence) return "";
       const fields = [
-        ["License tag", hubLicenseLabel(evidence.license)],
+        ["License tag", hubLicenseLabel(evidence.license, evidence.licenseConflict)],
         ["Format lead", evidence.format || "Not recorded"],
-        ["Task tag", evidence.task || "Not recorded"],
-        ["Library tag", evidence.library || "Not recorded"],
+        ["Task tag", evidence.taskConflict ? "Conflicting recorded task tags" : evidence.task || "Not recorded"],
+        ["Library tag", evidence.libraryConflict ? "Conflicting recorded library tags" : evidence.library || "Not recorded"],
         ["Access gate", evidence.gating || "Not recorded"]
       ];
+      const actions = [];
+      if (evidence.license) actions.push(`<button class="btn" type="button" data-hub-license="tag:${safeText(evidence.license)}">Find all with this recorded license tag</button>`);
+      const gate = hubGateGroup(evidence);
+      if (gate !== "unknown") actions.push(`<button class="btn" type="button" data-hub-gate="${gate}">Find all with this recorded gate status</button>`);
       return `<details class="watch-context hub-model-context">
         <summary>Model catalog at capture</summary>
         <dl>${fields.map(([key,value]) => `<div><dt>${safeText(key)}</dt><dd>${safeText(value)}</dd></div>`).join("")}</dl>
         <p class="card-note">Recorded catalog metadata, not verified rights, availability, device compatibility or memory fit. A missing access gate does not prove unrestricted download. Read the model card and license.</p>
+        ${actions.length ? `<div class="mention-actions">${actions.join("")}</div>` : ""}
       </details>`;
     }
 
     function activeLicenseNote(item) {
-      if (!state.filters.license) return "";
+      if (!state.filters.license && !state.filters.gate) return "";
       const evidence = hubModelEvidence(item);
       if (!evidence) return "";
-      return `<p class="mention-note"><b>Recorded license tag</b> · ${safeText(hubLicenseLabel(evidence.license))}${evidence.gating ? ` · Gated: ${safeText(evidence.gating)}` : ""}. Recheck model card.</p>`;
+      return `<p class="mention-note"><b>Recorded Hub metadata</b> · License tag: ${safeText(hubLicenseLabel(evidence.license, evidence.licenseConflict))} · Access gate: ${safeText(evidence.gating || "Not recorded")}. Recheck model card.</p>`;
     }
 
     function displayHeadline(item) {
@@ -2494,8 +2561,8 @@
 
     const isSearching = () => Boolean(state.filters.search);
     const isFilteringRadar = () => {
-      const { view, runId, priority, status, access, barrier, category, mention, task, source, tier, period, repeat, watch, license, search } = state.filters;
-      return view !== "all" || Boolean(runId || priority || status || access || barrier || category || mention || task || source || tier || period || repeat || watch || license || search);
+      const { view, runId, priority, status, access, barrier, category, mention, task, source, tier, period, repeat, watch, license, gate, search } = state.filters;
+      return view !== "all" || Boolean(runId || priority || status || access || barrier || category || mention || task || source || tier || period || repeat || watch || license || gate || search);
     };
 
     const radarTop = () => [...state.findings].sort(byTop);
@@ -3838,7 +3905,7 @@
     }
 
     function radarRecoveryActions(selection, items = state.findings, latestRunId = getLatestFindingRunId(), excludedKeys = []) {
-      const { source, tier, mention, status, task, watch, license } = state.filters;
+      const { source, tier, mention, status, task, watch, license, gate } = state.filters;
       const excluded = new Set(excludedKeys);
       const candidates = [
         ["source", "publisher", source && selection.sourceTotal],
@@ -3847,7 +3914,8 @@
         ["task", "task leads", task && selection.taskTotal],
         ["status", "recorded status", status && selection.statusTotal],
         ["watch", "Watchlist context", watch && (selection.watchLinked + selection.watchUnlinked)],
-        ["license", "Hub license tag", license && selection.licenseTotal]
+        ["license", "Hub license tag", license && selection.licenseTotal],
+        ["gate", "Hub access gate", gate && selection.gateTotal]
       ];
       // When no results match, preview removing each other active hidden facet
       // without changing state. Keep suggestions bounded to the three best counts.
@@ -3909,7 +3977,7 @@
     }
 
     function activeRadarFacets() {
-      const { priority, status, access, barrier, category, mention, task, source, tier, period, repeat, watch, license, runId } = state.filters;
+      const { priority, status, access, barrier, category, mention, task, source, tier, period, repeat, watch, license, gate, runId } = state.filters;
       const taskLabel = TASK_GROUPS.find(group => group.id === task)?.label;
       const mentionLabel = MENTION_GROUPS.find(group => group.id === mention)?.label;
       return [
@@ -3925,7 +3993,8 @@
         ["period", period && `Last ${period} days`],
         ["repeat", repeat && "Similar-title signal"],
         ["watch", watch && (watch === "linked" ? "Also on Watchlist" : "No exact Watchlist match")],
-        ["license", license && (license === "hub" ? "Hub catalog" : license === "missing" ? "No recorded Hub license tag" : `Hub license tag: ${license.slice(4)}`)],
+        ["license", license && (license === "hub" ? "Hub catalog" : license === "missing" ? "No recorded Hub license tag" : license === "conflict" ? "Conflicting Hub license tags" : `Hub license tag: ${license.slice(4)}`)],
+        ["gate", gate && HUB_GATE_LABELS[gate]],
         ["runId", runId && `Scan: ${runId}`]
       ].filter(([, label]) => Boolean(label)).map(([key, label]) => ({ key, label }));
     }
@@ -3949,7 +4018,7 @@
       const controls = { priority: els.priorityFilter, status: els.statusFilter, access: els.deviceFilter, barrier: els.barrierFilter,
         category: els.categoryFilter, mention: els.mentionFilter, task: els.taskFilter, source: els.radarSourceFilter,
         tier: els.radarTierFilter, period: els.radarPeriod,
-        repeat: els.repeatFilter, watch: els.radarWatchFilter, license: els.radarLicenseFilter, runId: els.runFilter };
+        repeat: els.repeatFilter, watch: els.radarWatchFilter, license: els.radarLicenseFilter, gate: els.radarGateFilter, runId: els.runFilter };
       if (!Object.hasOwn(controls, key) || !state.filters[key]) return false;
       state.filters[key] = "";
       controls[key].value = "";
@@ -4620,6 +4689,7 @@
       period: ["7", "30", "60"],
       repeat: ["repeat"],
       watch: ["linked", "unlinked"],
+      gate: Object.keys(HUB_GATE_LABELS),
       sort: ["top", "newest"],
       layout: ["cards", "list"]
     };
@@ -4680,7 +4750,7 @@
         } else if ((radar && key === "category") || key === "source") {
           if (!validShareText(value, 160)) return invalid;
         } else if (radar && key === "license") {
-          if (!["hub", "missing"].includes(value) && !/^tag:[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?$/.test(value)) return invalid;
+          if (!["hub", "missing", "conflict"].includes(value) && !/^tag:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value)) return invalid;
         } else if (radar && key === "runId") {
           if (!/^FF-\d{4}-\d{2}-\d{2}-\d{6}(?:-\d{1,5})?$/.test(value)) return invalid;
         } else if (!radar && (key === "start" || key === "end")) {
@@ -4793,6 +4863,7 @@
       els.repeatFilter.value = state.filters.repeat;
       els.radarWatchFilter.value = state.filters.watch;
       els.radarLicenseFilter.value = state.filters.license;
+      els.radarGateFilter.value = state.filters.gate;
       els.searchFilter.value = state.filters.search;
     }
 
@@ -4932,7 +5003,7 @@
         const tasks = taskEvidence(item);
         if (tasks.length) lines.push(`   Task leads: ${tasks.slice(0, 3).map(match => shortlistLine(match.term) + " (" + match.field + ")").join(", ")} (not verified capability)`);
         const catalog = hubModelEvidence(item);
-        if (catalog) lines.push(`   Hub catalog at capture: license tag ${shortlistLine(hubLicenseLabel(catalog.license))}; access gate ${shortlistLine(catalog.gating || "not recorded")}. Recheck model card; no verified rights or availability.`);
+        if (catalog) lines.push(`   Hub catalog at capture: license tag ${shortlistLine(hubLicenseLabel(catalog.license, catalog.licenseConflict))}; access gate ${shortlistLine(catalog.gating || "not recorded")}. Recheck model card; no verified rights or availability.`);
         if (item.sourceTier === "Tier 3") lines.push("   Community/Tier 3 lead: verify the publisher, access and claims.");
         if (openRouterCatalog(item)) lines.push("   Catalog rates at capture only; recheck current pricing and limits; paid add-ons or fallbacks may charge.");
         const url = safeUrl(item.sourceUrl);
@@ -4975,7 +5046,7 @@
         state.sort = values.sort || "top";
         state.layout = values.layout || "cards";
         byId("moreFilters").open = Boolean(values.priority || values.status || values.access || values.barrier ||
-          values.category || values.mention || values.task || values.source || values.tier || values.period || values.repeat || values.watch || values.license || values.runId);
+          values.category || values.mention || values.task || values.source || values.tier || values.period || values.repeat || values.watch || values.license || values.gate || values.runId);
       } else {
         resetWire();
         if (values.scope !== "all" && (state.wireFull || wireController)) useLatestWire();
@@ -5021,6 +5092,17 @@
       byId("findingDialog").close();
       clearFilters("all", id);
       byId("moreFilters").open = true;
+      go("findings");
+      requestAnimationFrame(() => els.feedTitle.focus({ preventScroll: true }));
+    }
+
+    function openHubDiscovery(key, value) {
+      if (!hubDiscoveryChoice(key, value)) return;
+      const dialog = byId("findingDialog");
+      if (dialog.open) dialog.close();
+      assignRadarFilters({ [key]: value });
+      byId("moreFilters").open = true;
+      renderFilteredViews();
       go("findings");
       requestAnimationFrame(() => els.feedTitle.focus({ preventScroll: true }));
     }
@@ -5080,6 +5162,10 @@
           openSourceHealth(target.dataset.sourceHealth);
         } else if (target.dataset.radarSource) {
           openRadarPublisher(target.dataset.radarSource);
+        } else if (target.dataset.hubLicense) {
+          openHubDiscovery("license", target.dataset.hubLicense);
+        } else if (target.dataset.hubGate) {
+          openHubDiscovery("gate", target.dataset.hubGate);
         } else if (target.dataset.taskJump) {
           openTask(target.dataset.taskJump);
         } else if (target.dataset.mentionJump) {
@@ -5125,7 +5211,7 @@
           renderFilteredViews(false);
         }
       });
-      [[els.runFilter, "runId"], [els.priorityFilter, "priority"], [els.statusFilter, "status"], [els.deviceFilter, "access"], [els.barrierFilter, "barrier"], [els.categoryFilter, "category"], [els.mentionFilter, "mention"], [els.taskFilter, "task"], [els.radarSourceFilter, "source"], [els.radarTierFilter, "tier"], [els.radarPeriod, "period"], [els.repeatFilter, "repeat"], [els.radarWatchFilter, "watch"], [els.radarLicenseFilter, "license"]].forEach(([element, key]) => {
+      [[els.runFilter, "runId"], [els.priorityFilter, "priority"], [els.statusFilter, "status"], [els.deviceFilter, "access"], [els.barrierFilter, "barrier"], [els.categoryFilter, "category"], [els.mentionFilter, "mention"], [els.taskFilter, "task"], [els.radarSourceFilter, "source"], [els.radarTierFilter, "tier"], [els.radarPeriod, "period"], [els.repeatFilter, "repeat"], [els.radarWatchFilter, "watch"], [els.radarLicenseFilter, "license"], [els.radarGateFilter, "gate"]].forEach(([element, key]) => {
         element.addEventListener("change", () => {
           state.filters[key] = element.value;
           if (key === "category" || key === "runId") delete state.sharedSelection[key];
