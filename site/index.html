@@ -677,6 +677,8 @@
     .more-filters summary:hover { color: var(--text); }
     .quick-view-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 8px; margin: 8px 0; }
     .compare-panel { display: grid; gap: 12px; padding: 12px; border-radius: var(--radius-s); background: rgba(255,255,255,.035); }
+    #wirePickDetails > summary { min-height: 44px; cursor: pointer; padding-block: 8px; color: var(--text-soft); }
+    #wirePickList .facet-chip { min-height: 44px; }
     .compare-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .compare-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); gap: 10px; }
     #toolCompareGrid { grid-template-columns: minmax(0,1fr); }
@@ -1303,7 +1305,10 @@
             <button class="btn" type="button" id="copyWirePicks" disabled>Copy chosen headlines</button>
           </div>
           <p class="section-note" id="wirePickStatus" role="status" aria-atomic="true"></p>
-          <div class="active-facets" id="wirePickList" role="group" aria-label="Chosen headlines"></div>
+          <details id="wirePickDetails">
+            <summary id="wirePickDetailsSummary">Review chosen headlines</summary>
+            <div class="active-facets" id="wirePickList" role="group" aria-label="Chosen headlines"></div>
+          </details>
           <div class="share-view" id="wirePickOutput" hidden>
             <p class="section-note" id="wirePickCopyStatus" role="status"></p>
             <textarea id="wirePickText" readonly aria-label="Chosen headline reading list" hidden></textarea>
@@ -3870,7 +3875,7 @@
 
     function wireFocusKey(element) {
       if (!element) return null;
-      for (const attr of ["data-finding", "data-watch-detail", "data-desk", "data-wire-pick", "href"]) {
+      for (const attr of ["data-finding", "data-watch-detail", "data-desk", "data-wire-pick", "data-wire-pick-jump", "href"]) {
         const value = element.getAttribute(attr);
         if (value) return { attr, value };
       }
@@ -4401,7 +4406,8 @@
       const key=wirePickKey(item);
       if(!key)return "";
       const selected=state.wirePickKeys.includes(key);
-      return `<span class="compare-choice-group"><button class="btn compare-choice" type="button" data-wire-pick="${safeText(key)}" aria-label="Choose ${safeText(shortlistLine(displayHeadline(item),180)||"headline")}" aria-pressed="${selected}" aria-disabled="${!selected&&state.wirePickKeys.length>=WIRE_READING_LIMIT}">Choose</button></span>`;
+      return `<span class="compare-choice-group"><button class="btn compare-choice" type="button" data-wire-pick="${safeText(key)}" aria-label="Choose ${safeText(shortlistLine(displayHeadline(item),180)||"headline")}" aria-pressed="${selected}" aria-disabled="${!selected&&state.wirePickKeys.length>=WIRE_READING_LIMIT}">Choose</button>
+        ${selected?`<button class="btn" type="button" data-wire-pick-jump="${safeText(key)}">Review choices</button>`:""}</span>`;
     }
 
     function buildChosenWireList() {
@@ -4439,6 +4445,9 @@
       const status=byId("wirePickStatus");
       if(status.textContent!==message)status.textContent=message;
       byId("clearWirePicks").disabled=byId("copyWirePicks").disabled=!rows.length;
+      const details=byId("wirePickDetails"),summary=byId("wirePickDetailsSummary"),label=`Review chosen headlines (${rows.length})`;
+      if(summary.textContent!==label)summary.textContent=label;
+      if(!rows.length)details.open=false;
       const signature=JSON.stringify([state.meta.generatedAt,state.wireAll!==null,rows.map(row=>[row.key,row.item?.headline,row.item?.publishedAt,row.item?.date,row.item?.capturedAt])]);
       if(signature!==previousWirePickSignature) {
         previousWirePickSignature=signature;wirePickCopyToken++;
@@ -7976,6 +7985,12 @@
           syncCompareButtons();
         } else if (["wire","radar","watchlist","tools"].includes(target.dataset.shareView)) {
           void copySharedView(target.dataset.shareView);
+        } else if (target.hasAttribute("data-wire-pick-jump")) {
+          if(state.wirePickKeys.includes(target.dataset.wirePickJump)) {
+            byId("wirePickDetails").open=true;
+            byId("wirePickDetailsSummary").focus({preventScroll:true});
+            byId("wirePickDetailsSummary").scrollIntoView({block:"start"});
+          }
         } else if (target.hasAttribute("data-wire-pick")||target.hasAttribute("data-remove-wire-pick")) {
           toggleWirePick(target.dataset.wirePick||target.dataset.removeWirePick);
           renderDesks();

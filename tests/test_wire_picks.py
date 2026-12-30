@@ -65,3 +65,11 @@ class WirePicks(unittest.TestCase):
             assert(field.hidden);assert.equal(field.value,"");
           })().catch(e=>{console.error(e);process.exitCode=1});
         """)
+
+    def test_review_button_only_for_selected_exact_headline(self):
+        self.check("""
+          const a={url:"https://example.test/a",sourceName:"A",headline:"First"},b={url:"https://example.test/b",sourceName:"B",headline:"Second"};
+          state.wirePickMode=true;state.headlines=[a,b];state.wirePickKeys=[wirePickKey(a)];
+          assert.match(wirePickButton(a),/data-wire-pick-jump=/);
+          assert.doesNotMatch(wirePickButton(b),/data-wire-pick-jump=/);
+        """)
