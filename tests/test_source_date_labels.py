@@ -71,3 +71,11 @@ class SourceDateLabels(unittest.TestCase):
             assert.doesNotMatch(agoLabel(item),/ago/);
             assert.match(agoLabel(item),/Listed/);
         """)
+
+    def test_explicit_mlx_catalog_source_has_repository_creation_date_label(self):
+        self.check("""
+            const [row]=normalizeHeadlines([{source_name:"Hugging Face: Trending MLX",date:"2026-11-03",published_at:"2026-11-03T12:00:00Z"}]);
+            assert.match(fixedLabel(row),/^Hub repo created/);
+            assert.equal(findingDateKind({sourceName:row.sourceName,date:row.date}),"Hub repo created");
+            assert.equal(sourceEventLabel({sourceName:"Hugging Face: Trending MLX impostor"}),"");
+        """)

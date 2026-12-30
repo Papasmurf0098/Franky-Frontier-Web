@@ -2112,7 +2112,7 @@
     }
 
     const openRouterCatalog = item => fromCatalog(item, ["OpenRouter: Free models"], "openrouter.ai");
-    const hubCatalog = item => fromCatalog(item, ["Hugging Face: Trending models", "Hugging Face: Trending GGUF"], "huggingface.co");
+    const hubCatalog = item => fromCatalog(item, ["Hugging Face: Trending models", "Hugging Face: Trending GGUF", "Hugging Face: Trending MLX"], "huggingface.co");
 
     function displayHeadline(item) {
       const headline = item.headline;
@@ -2159,6 +2159,7 @@
     const SOURCE_EVENT_LABELS = new Map([
       ["OpenRouter: Free models", "Listed"],
       ["Hugging Face: Trending GGUF", "Hub repo created"],
+      ["Hugging Face: Trending MLX", "Hub repo created"],
       ["Hugging Face: Trending models", "Hub repo created"],
       ["Hugging Face: Daily papers", "Featured"],
       ["GitHub: New local AI", "Repo created"],
