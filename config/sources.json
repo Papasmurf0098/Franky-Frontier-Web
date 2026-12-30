@@ -1459,6 +1459,25 @@
       "negative_keywords": [],
       "title_prefix": "LLM CLI ",
       "exclude_title_pattern": "(?i)(rc\\d+|alpha|beta|nightly|\\.dev\\d*)"
+    },
+    {
+      "name": "MLX Audio Releases",
+      "company": "MLX Audio",
+      "url": "https://github.com/Neywa-Labs/mlx-audio/releases.atom",
+      "kind": "feed",
+      "enabled": true,
+      "trust_tier": "Tier 1",
+      "desk": "Releases",
+      "wire_only": true,
+      "category": "Releases",
+      "cadence_hours": 24,
+      "max_items": 10,
+      "device_access": "Laptop",
+      "technical_barrier": "Code",
+      "positive_keywords": [],
+      "negative_keywords": [],
+      "title_prefix": "MLX Audio ",
+      "exclude_title_pattern": "(?i)(rc\\d+|alpha|beta|nightly|\\.dev\\d*)"
     }
   ]
 }

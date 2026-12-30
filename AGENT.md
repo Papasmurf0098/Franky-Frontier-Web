@@ -109,7 +109,7 @@ GitHub Actions, every 3 hours (.github/workflows/scan.yml)
 
 ## Sources
 
-All are in `config/sources.json`, and none needs an account. There are 69. Every source has a `desk`. A source with `wire_only: true` supplies headlines only: nothing from it is scored, and its article pages are never read.
+All are in `config/sources.json`, and none needs an account. There are 70. Every source has a `desk`. A source with `wire_only: true` supplies headlines only: nothing from it is scored, and its article pages are never read.
 
 **The radar sources** are the table below, plus Mistral AI News, Google Developers Blog, Ollama Blog and n8n Blog, added November 13, 2026.
 
@@ -133,9 +133,11 @@ All are in `config/sources.json`, and none needs an account. There are 69. Every
 | Research | Hugging Face daily papers (JSON API, `hugging_face_papers`), Google Research, Microsoft Research, Apple ML Research, Berkeley AI Research, MIT News, ScienceDaily, Nature |
 | Builders | Simon Willison, Latent Space, Import AI, One Useful Thing, Interconnects, Ahead of AI, AWS ML Blog, GitHub Blog, Cloudflare, NVIDIA Developer, PyTorch, Together AI, KDnuggets |
 | Community | Two more Hacker News searches |
-| Releases | Trending Hugging Face models, and release feeds for Open WebUI, ComfyUI, Transformers, Claude Code, vLLM and LLM CLI |
+| Releases | Trending Hugging Face models, and release feeds for Open WebUI, ComfyUI, Transformers, Claude Code, vLLM, LLM CLI and MLX Audio |
 
 General feeds (NVIDIA, Meta, CNBC, Engadget, Tom's Hardware, 404 Media) use `require_keywords` to stay on AI. Check a new general feed's real results, because a keyword list lets some off-topic stories through.
+
+**December 30, 2026:** Added the official [MLX Audio releases](https://github.com/Neywa-Labs/mlx-audio/releases) Atom feed as a Wire-only Releases source for practical Apple silicon speech tooling. The project fetcher accepted robots and parsed ten same-repository release entries, five within 30 days; all ten were dated and had summaries. The 24-hour cadence, ten-entry cap, prerelease title filter, and no article reads preserve coverage without changing Radar scores. The [MLX LM release feed](https://github.com/ml-explore/mlx-lm/releases) also parsed, but its newest recorded release was October 16, so it was not added during this audit. GitHub runner access is unverified until a normal scheduled scan after merge.
 
 **Removed on November 14, 2026:** Gizmodo AI and Towards Data Science. Both read fine from a laptop, but on the first GitHub run their `robots.txt` blocked the scanner. Rule 13 says to leave them out.
 
@@ -204,7 +206,7 @@ The notes below describe earlier releases.
 
 **First GitHub run of the news hub, November 14, 2026 (UTC):** a push-triggered run passed every step in about 80 seconds. It restored the real `scan-state` history saved before the wire existed, and published 455 headlines, 127 findings and 33 watchlist items. 67 of 71 sources were read or unchanged. Gizmodo AI and Towards Data Science were blocked by `robots.txt` from GitHub's cloud, and have been removed.
 
-The notes below are from the first release and still hold, except that there are now 69 sources and scans run every 3 hours.
+The notes below are from the first release and still hold, except that there are now 70 sources and scans run every 3 hours.
 
 **Live at <https://papasmurf0098.github.io/Franky-Frontier-Web/>.**
 
