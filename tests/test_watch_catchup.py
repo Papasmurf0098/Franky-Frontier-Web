@@ -51,3 +51,23 @@ class WatchCatchup(unittest.TestCase):
           assert.match(live,/1 retained Watchlist item/);
           state.scanHistory=null;assert.equal(latestSavedFollowupMarkup(),"");
         """)
+
+    def test_newest_added_uses_first_added_scan_to_order_same_day_ties(self):
+        self.check("""
+          const base="FF-2026-12-22-192925",dateAdded="2026-12-22";
+          const rows=[
+            {id:"older",runId:"FF-2026-12-22-024559",dateAdded,lastReviewed:"2026-12-30"},
+            {id:"unknown",runId:"bad",dateAdded},
+            {id:"nine",runId:base+"-9",dateAdded},
+            {id:"ten",runId:base+"-10",dateAdded},
+            {id:"missing",dateAdded},
+            {id:"tomorrow",runId:"FF-2026-12-23-000001",dateAdded:"2026-12-23"}
+          ];
+          assert.deepEqual(selectWatchRows(rows,{...WATCH_DEFAULT_FILTERS,sort:"newest"}).matches.map(x=>x.id),
+            ["tomorrow","ten","nine","older","unknown","missing"]);
+          assert.deepEqual(selectWatchRows(rows,{...WATCH_DEFAULT_FILTERS,sort:"newest",sinceRun:base}).matches.map(x=>x.id),
+            ["tomorrow","ten","nine"]);
+          state.watchlist=rows;state.findings=[];state.scanHistory=[{runId:base,watch:0,coverage:null,attention:{}}];
+          const html=scanHistoryCard(state.scanHistory[0]);
+          assert.match(html,/data-history-watch-since href="[^"]*sort=newest/);
+        """)

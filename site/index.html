@@ -1516,6 +1516,7 @@
                   <div class="field">
                     <label for="watchSort">Order</label>
                     <select id="watchSort"><option value="">Watch type first</option><option value="newest">Newest added</option><option value="oldest-review">Oldest recorded review first</option></select>
+                    <p class="filter-hint">Newest added uses saved dates, then known first-added scan order within a day.</p>
                   </div>
                   <button class="btn" id="clearWatchFilters" type="button" hidden>Clear watch filters</button>
                 </div>
@@ -5145,9 +5146,18 @@
         if (categoryOK && priorityOK && radarOK && reviewOK) wireCounts.set(wireGroup, (wireCounts.get(wireGroup) || 0) + 1);
         if (categoryOK && priorityOK && radarOK && reviewOK && wireOK) matches.push(item);
       }
-      matches.sort((a, b) =>
+      if (sort === "newest") {
+        // Preserve saved calendar dates; within a date, use validated first-added scan order.
+        // Unknown scan IDs never imply a time and remain stable after known IDs.
+        matches.sort((a,b)=>{
+          const dayA=calendarParts(a.dateAdded)?a.dateAdded:"",dayB=calendarParts(b.dateAdded)?b.dateAdded:"";
+          const dateOrder=dayB.localeCompare(dayA);
+          if (dateOrder) return dateOrder;
+          return compareRunIds(scanRunId(b.runId),scanRunId(a.runId));
+        });
+      } else matches.sort((a, b) =>
         (sort === "oldest-review" ? (ages.get(b) ?? -1) - (ages.get(a) ?? -1) : 0) ||
-        (sort === "newest" ? 0 : (WATCH_RANK[a.category] ?? 9) - (WATCH_RANK[b.category] ?? 9)) ||
+        ((WATCH_RANK[a.category] ?? 9) - (WATCH_RANK[b.category] ?? 9)) ||
         String(b.dateAdded || "").localeCompare(String(a.dateAdded || "")));
       return { matches, categoryCounts, categoryTotal, priorityCounts, linkedCount, unlinkedCount, reviewCounts, wireCounts };
     }
@@ -6095,7 +6105,7 @@
           ${row.retainedRadar > 0 && scanRunId(row.runId) ? `<a class="btn" data-history-radar href="${safeText(makeSharedFragment("radar",{runId:row.runId}))}">Radar last scored in this scan</a>` : ""}
           ${laterRadar > 0 ? `<a class="btn" data-history-radar-since href="${safeText(makeSharedFragment("radar",{sinceRun:row.runId}))}">${laterRadar} retained findings scored after</a>` : ""}
           ${watchRuns.exact>0?`<a class="btn" data-history-watch href="${safeText(makeSharedFragment("watchlist",{runId:row.runId,scope:"latest"}))}">${watchRuns.exact} retained watch item${watchRuns.exact===1?"":"s"} first added in this scan</a>`:""}
-          ${watchRuns.after>0?`<a class="btn" data-history-watch-since href="${safeText(makeSharedFragment("watchlist",{sinceRun:row.runId,scope:"latest"}))}">${watchRuns.after} retained watch item${watchRuns.after===1?"":"s"} first added after</a>`:""}
+          ${watchRuns.after>0?`<a class="btn" data-history-watch-since href="${safeText(makeSharedFragment("watchlist",{sinceRun:row.runId,scope:"latest",sort:"newest"}))}">${watchRuns.after} retained watch item${watchRuns.after===1?"":"s"} first added after</a>`:""}
           ${row.report ? `<a class="text-link" href="${safeText(row.report)}" target="_blank" rel="noopener noreferrer">Saved Radar memo ${ICON_OUT}</a>` : ""}
         </div>
       </li>`;
