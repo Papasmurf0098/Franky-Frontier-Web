@@ -1213,6 +1213,7 @@
         </div>
         <p class="section-note" id="wireEventTypeNote" hidden>Source channel or recorded event type, not confirmation of availability or publication time. Some release feeds supply modification dates only.</p>
         <p class="section-note" id="wireFamilyNote" hidden>Publisher family groups recorded sources, not the subject of a story.</p>
+        <button class="btn" id="wireFamilyHealth" type="button" hidden>Check this configured family’s sources</button>
         <div class="source-lookup" id="wireRunFilter" hidden>
           <p class="section-note" id="wireRunNote"></p>
           <button type="button" class="btn" id="clearWireRun">Clear scan filter</button>
@@ -1553,6 +1554,11 @@
               <option value="waiting">Waiting for cadence or retry</option><option value="paused">Paused / server wait</option>
               <option value="unknown">Timing unavailable</option>
             </select>
+          </div>
+          <div class="field">
+            <label for="sourceFamilyFilter">Configured publisher family</label>
+            <select id="sourceFamilyFilter" aria-describedby="sourceFamilyHint"><option value="">All configured sources</option></select>
+            <p class="filter-hint" id="sourceFamilyHint">Groups with multiple currently configured feeds; not a historical identity claim.</p>
           </div>
           <div class="field">
             <label for="sourceCoverageFilter">Recorded Wire coverage</label>
@@ -2129,7 +2135,7 @@
         scanHistory: normalizeScanHistory(payload.scanHistory, payload.schema_version, payload.generated_at),
         watchlist: normalizeWatchlist(payload.watchlist),
         tools: normalizeTools(payload.foundationalTools),
-        sources: payload.schema_version === 3 ? payload.sources : payload.sources.map(({ eligibility, recent_checks, retained_wire_count, ...source }) => source),
+        sources: payload.schema_version === 3 ? payload.sources : payload.sources.map(({ eligibility, recent_checks, retained_wire_count, configured_family, ...source }) => source),
         meta: {
           schemaVersion: payload.schema_version,
           generatedAt: pick(payload, "generated_at"),
@@ -3927,6 +3933,11 @@
       if (eventNote) eventNote.hidden=!eventType;
       const familyNote=byId("wireFamilyNote");
       if (familyNote) familyNote.hidden=!family;
+      const familyHealth=byId("wireFamilyHealth");
+      if (familyHealth) {
+        familyHealth.hidden=configuredFamilySize(family)<2;
+        familyHealth.dataset.sourceFamilyHealth=family;
+      }
       const deskId = byId("wireDesk").value;
       const onlyScored = byId("wireScored").getAttribute("aria-pressed") === "true";
       const onlyWatched = byId("wireWatched").getAttribute("aria-pressed") === "true";
@@ -4101,8 +4112,13 @@
       return `<button class="btn" type="button" data-radar-family="${safeText(name)}">Browse ${safeText(name)} publisher family</button>`;
     }
 
+    function radarFamilyHealthAction(item) {
+      const family=recordedPublisherFamily(item);
+      return configuredFamilySize(family)>=2 ? `<button class="btn" type="button" data-source-family-health="${safeText(family)}">Check ${safeText(family)} configured sources</button>` : "";
+    }
+
     function radarPublisherAction(item) {
-      return item.sourceName ? `<div class="mention-actions"><button class="btn" type="button" data-radar-source="${safeText(item.sourceName)}">Find all from this publisher</button>${radarFamilyAction(item)}${radarHealthAction(item)}</div>` : "";
+      return item.sourceName ? `<div class="mention-actions"><button class="btn" type="button" data-radar-source="${safeText(item.sourceName)}">Find all from this publisher</button>${radarFamilyAction(item)}${radarFamilyHealthAction(item)}${radarHealthAction(item)}</div>` : "";
     }
 
     function radarHealthAction(item) {
@@ -5007,6 +5023,28 @@
       return result;
     }
 
+    function sourceConfiguredFamily(source) {
+      return recordedPublisherFamily({company:source?.configured_family});
+    }
+    function configuredFamilySize(family) {
+      return family ? state.sources.filter(row=>sourceConfiguredFamily(row)===family).length : 0;
+    }
+    function sourceFamilyChoices(rows,matching,current) {
+      const totals=new Map(),counts=new Map();
+      for (const row of rows) {
+        const family=sourceConfiguredFamily(row);
+        if (family) totals.set(family,(totals.get(family)||0)+1);
+      }
+      for (const row of matching) {
+        const family=sourceConfiguredFamily(row);
+        if (family) counts.set(family,(counts.get(family)||0)+1);
+      }
+      const names=[...totals.keys()].filter(name=>totals.get(name)>1 || name===current).sort((a,b)=>a.localeCompare(b));
+      const choices=[[`All configured sources (${matching.length})`,""],...names.map(name=>[`${name} (${counts.get(name)||0})`,name])];
+      if (current && !totals.has(current)) choices.push([`${current} (not configured)`,current]);
+      return choices;
+    }
+
     const SOURCE_COVERAGE_LABELS = {"mixed":"Latest and older retained","archive-only":"Older retained only","latest":"All retained in latest","none":"No retained headlines","unknown":"Retained count unavailable"};
     function sourceCoverageEvidence(source, latest, archiveCount=undefined) {
       const retained=sourceRetainedCount(source,latest,archiveCount), base=scanCount(latest);
@@ -5020,7 +5058,7 @@
       return counts;
     }
 
-    function selectSourceHealth(rows, query, onlyIssues, exact = false, eligibility = "", now = Date.now(), order = "health", coverage = "", coverageMap = null) {
+    function selectSourceHealth(rows, query, onlyIssues, exact = false, eligibility = "", now = Date.now(), order = "health", coverage = "", coverageMap = null, family = "") {
       const terms = String(query || "").toLowerCase().trim().split(/\s+/).filter(Boolean);
       const byHealth = (a, b) => TONE_ORDER[sourceInfo(a).tone] - TONE_ORDER[sourceInfo(b).tone] ||
         String(a.name).localeCompare(String(b.name));
@@ -5038,6 +5076,7 @@
         if (onlyIssues && sourceInfo(source).tone === "good") return false;
         if (eligibility && sourceEligibility(source, now).kind !== eligibility) return false;
         if (coverage && (coverageMap?.get(source.name)?.group||"unknown")!==coverage) return false;
+        if (family && sourceConfiguredFamily(source)!==family) return false;
         if (exact && query) return source.name === query;
         const name = String(source.name || "").toLowerCase();
         return terms.every(term => name.includes(term));
@@ -5058,6 +5097,7 @@
       setSourceHealthQuery(name, true);
       byId("sourceEligibilityFilter").value = "";
       if (byId("sourceCoverageFilter")) byId("sourceCoverageFilter").value="";
+      if (byId("sourceFamilyFilter")) byId("sourceFamilyFilter").value="";
       byId("allSources").click();
       go("sources");
       requestAnimationFrame(() => {
@@ -5080,6 +5120,20 @@
       const label = date.toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric",
         hour: "numeric", minute: "2-digit", ...(date.getUTCSeconds() ? { second: "2-digit" } : {}), timeZoneName: "short" });
       return `<time datetime="${safeText(date.toISOString())}" title="${safeText(date.toISOString())}">${safeText(label)}</time>`;
+    }
+
+    function openSourceFamilyHealth(family) {
+      if (configuredFamilySize(family)<2) return;
+      const dialog=byId("findingDialog");
+      if (dialog.open) dialog.close();
+      setSourceHealthQuery();
+      byId("sourceEligibilityFilter").value="";
+      byId("sourceCoverageFilter").value="";
+      const field=byId("sourceFamilyFilter");
+      renderCountedOptions(field,sourceFamilyChoices(state.sources,state.sources,family),family);
+      byId("allSources").click();
+      go("sources");
+      requestAnimationFrame(()=>field.focus({preventScroll:true}));
     }
 
     function sourceEligibilityMarkup(source, now) {
@@ -5201,6 +5255,7 @@
       return `
         <li class="tone-${info.tone}">
           <p class="source-name"><span class="dot" aria-hidden="true"></span>${safeText(source.name)}</p>
+          ${configuredFamilySize(sourceConfiguredFamily(source))>1 ? `<p class="source-history">Configured family: ${safeText(sourceConfiguredFamily(source))}</p>` : ""}
           <p class="source-state">${safeText(info.label)}, checked ${checked}</p>
           ${source.detail ? `<p class="source-state">${safeText(source.detail)}</p>` : ""}
           ${sourceEligibilityMarkup(source, now)}
@@ -5417,8 +5472,8 @@
     function renderSources() {
       const now = Date.now(), nextSlot = nextScanAt(now).getTime();
       const summary = byId("sourceEligibilitySummary"), next = byId("sourceNextSlot");
-      const filter = byId("sourceEligibilityFilter"), order = byId("sourceOrder"), coverageFilter=byId("sourceCoverageFilter");
-      const coverage=coverageFilter?.value||"";
+      const filter = byId("sourceEligibilityFilter"), order = byId("sourceOrder"), coverageFilter=byId("sourceCoverageFilter"), familyFilter=byId("sourceFamilyFilter");
+      const coverage=coverageFilter?.value||"", family=familyFilter?.value||"";
       if (!state.sources.length) {
         els.sourcesSummary.textContent = "No sources checked yet";
         summary.textContent = "Eligibility evidence unavailable.";
@@ -5444,7 +5499,7 @@
       const retainedCounts = state.wireAll===null ? null : new Map();
       if (retainedCounts) state.wireAll.forEach(item=>retainedCounts.set(item.sourceName,(retainedCounts.get(item.sourceName)||0)+1));
       const coverageMap=new Map(state.sources.map(source=>[source.name,sourceCoverageEvidence(source,counts.get(source.name)||0,retainedCounts?retainedCounts.get(source.name)||0:undefined)]));
-      const matching = selectSourceHealth(state.sources, query, onlyIssues, state.sourceHealthExact, "", now,"health",coverage,coverageMap);
+      const matching = selectSourceHealth(state.sources, query, onlyIssues, state.sourceHealthExact, "", now,"health",coverage,coverageMap,family);
       const prospective = sourceEligibilityCounts(matching, now);
       const labels = { "": "Any eligibility", eligible: "Eligible", waiting: "Waiting for cadence or retry",
         paused: "Paused / server wait", unknown: "Timing unavailable" };
@@ -5454,9 +5509,17 @@
         if (option.textContent !== label) option.textContent = label;
       }
       if (coverageFilter) {
-        const withoutCoverage=selectSourceHealth(state.sources,query,onlyIssues,state.sourceHealthExact,filter.value,now);
+        const withoutCoverage=selectSourceHealth(state.sources,query,onlyIssues,state.sourceHealthExact,filter.value,now,"health","",coverageMap,family);
         const groups=sourceCoverageCounts(withoutCoverage,coverageMap);
         renderCountedOptions(coverageFilter,[[`Any coverage (${withoutCoverage.length})`,""],...Object.entries(SOURCE_COVERAGE_LABELS).map(([key,label])=>[`${label} (${groups[key]})`,key])],coverage);
+      }
+      if (familyFilter) {
+        const withoutFamily=selectSourceHealth(state.sources,query,onlyIssues,state.sourceHealthExact,filter.value,now,"health",coverage,coverageMap);
+        renderCountedOptions(familyFilter,sourceFamilyChoices(state.sources,withoutFamily,family),family);
+        const unavailable=!state.sources.some(row=>sourceConfiguredFamily(row));
+        familyFilter.disabled=unavailable && !family;
+        const familyHint=byId("sourceFamilyHint");
+        if (familyHint) familyHint.textContent=unavailable?"Configured family evidence unavailable in this older edition.":"Groups with multiple currently configured feeds; not a historical identity claim.";
       }
       const unknownCount=sourceCoverageCounts(state.sources,coverageMap).unknown;
       const archive=byId("sourceCoverageArchive"), archiveButton=byId("checkSourceCoverage");
@@ -5469,13 +5532,13 @@
         const message=watchArchiveMessage || `${unknownCount} recorded publisher counts unavailable until full Wire loads.`;
         if (note.textContent!==message) note.textContent=message;
       }
-      const list = selectSourceHealth(state.sources, query, onlyIssues, state.sourceHealthExact, filter.value, now, order.value,coverage,coverageMap);
-      const filtered = onlyIssues || Boolean(query.trim()) || Boolean(filter.value) || Boolean(coverage);
+      const list = selectSourceHealth(state.sources, query, onlyIssues, state.sourceHealthExact, filter.value, now, order.value,coverage,coverageMap,family);
+      const filtered = onlyIssues || Boolean(query.trim()) || Boolean(filter.value) || Boolean(coverage) || Boolean(family);
       byId("sourceResults").textContent = (filtered ? `Showing ${list.length} of ${state.sources.length} sources${state.sourceHealthExact ? " (exact publisher)" : ""}` : "") + (order.value === "history" ? " Sorted by recorded issues/deferrals, including name-only evidence; no recorded outcomes sort last." : order.value==="older"?" Sorted by older retained headline count (recorded publisher name); unavailable counts last.":"");
       const radarCounts = new Map();
       state.findings.forEach(item => radarCounts.set(item.sourceName, (radarCounts.get(item.sourceName) || 0) + 1));
       const markup = list.map(source => sourceCard(source, counts.get(source.name), radarCounts.get(source.name), now, retainedCounts ? retainedCounts.get(source.name)||0 : undefined)).join("") ||
-        (filter.value || coverage || query.trim() ? "<li>No source matches these filters. Try another name, eligibility or coverage option.</li>" : "<li>All sources have a successful latest check.</li>");
+        (filter.value || coverage || family || query.trim() ? "<li>No source matches these filters. Try another name, family, eligibility or coverage option.</li>" : "<li>All sources have a successful latest check.</li>");
       if (markup !== previousSourceMarkup) {
         const focused = els.sourceGrid.contains(document.activeElement) ? document.activeElement : null;
         const summaryName = focused?.closest("details[data-source-recent]")?.dataset.sourceRecent;
@@ -6324,6 +6387,8 @@
           openSourceHealth(target.dataset.historySource, true);
         } else if (target.dataset.sourceHealth) {
           openSourceHealth(target.dataset.sourceHealth);
+        } else if (target.dataset.sourceFamilyHealth) {
+          openSourceFamilyHealth(target.dataset.sourceFamilyHealth);
         } else if (target.dataset.radarSource) {
           openRadarPublisher(target.dataset.radarSource);
         } else if (target.dataset.radarFamily) {
@@ -6415,6 +6480,7 @@
       });
       byId("sourceEligibilityFilter").addEventListener("change", renderSources);
       byId("sourceCoverageFilter").addEventListener("change",renderSources);
+      byId("sourceFamilyFilter").addEventListener("change",renderSources);
       byId("checkSourceCoverage").addEventListener("click",()=>{
         if (wireController) useLatestWire();
         else void expandWire(false);

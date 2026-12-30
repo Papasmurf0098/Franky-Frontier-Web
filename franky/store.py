@@ -388,6 +388,10 @@ class Store:
                     item = dict(row, name=config["name"], eligibility=eligibility(config, row, waits))
                     if url in source_history:
                         item["recent_checks"] = source_history[url]
+                    family = config.get("company")
+                    if (isinstance(family, str) and family and family == family.strip()
+                            and len(family) <= 160 and not any(ord(ch)<32 or ord(ch)==127 for ch in family)):
+                        item["configured_family"] = family
                     if active_names[config["name"].casefold()] == 1 and active_urls[url] == 1:
                         item["retained_wire_count"] = retained[config["name"]]
                     active.append(item)
