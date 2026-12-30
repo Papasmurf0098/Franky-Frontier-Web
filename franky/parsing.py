@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import xml.etree.ElementTree as ET
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html import unescape
 from html.parser import HTMLParser
@@ -53,13 +53,33 @@ def strip_tags(text: Optional[str]) -> str:
     return normalize_space(unescape(TAG.sub(" ", text or "")))
 
 
+def web_url_parts(url: str):
+    """Parse an ordinary credential-free HTTP(S) URL without echoing untrusted text."""
+    if not isinstance(url, str):
+        raise ValueError("not a web address")
+    value = url.strip()
+    if re.search(r"[\x00-\x1f\x7f]", value):
+        raise ValueError("invalid web address")
+    try:
+        parts = urlsplit(value)
+        # urlsplit alone is not validation: reading port checks its syntax/range.
+        _ = parts.port
+        if (parts.scheme.lower() not in ("http", "https") or not parts.hostname
+                or parts.username is not None or parts.password is not None
+                or re.search(r"[\s\\%]", parts.netloc)):
+            raise ValueError("invalid or credentialed web address")
+    except ValueError:
+        raise ValueError("invalid or credentialed web address") from None
+    return parts
+
+
 def canonical_url(url: str) -> str:
     """Drop query and fragment so the same article is one record however it is linked.
 
     The path is percent-encoded, because this URL is also fetched and shown as a link.
     The trailing slash stays as the site wrote it, which saves a redirect on every fetch.
     """
-    parts = urlsplit(url.strip())
+    parts = web_url_parts(url)
     path = quote(parts.path, safe=URL_PATH_SAFE) or "/"
     return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), path, "", ""))
 
@@ -71,9 +91,7 @@ def external_url(url: str) -> str:
     on the web, where it often names the page (youtube.com/watch?v=..., item?id=...).
     Only tracking parameters are removed.
     """
-    parts = urlsplit(url.strip())
-    if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
-        raise ValueError("not a web address: %s" % url)
+    parts = web_url_parts(url)
     query = "&".join(
         pair for pair in parts.query.split("&")
         if pair and not TRACKING_PARAM.match(pair.split("=", 1)[0].lower())
@@ -219,7 +237,26 @@ def _refuse_dtd(text: str) -> None:
         raise FeedError("feed is not valid XML: %s" % exc) from exc
 
 
-def parse_feed(text: str, feed_url: str, max_items: int = 8) -> List[Dict[str, str]]:
+def _single_feed_category(node) -> str:
+    """Return one unambiguous bounded RSS/Atom category, never nested markup."""
+    values = set()
+    for child in node:
+        if _local(node.tag) == "item" and child.tag == "category":
+            raw = child.text or ""
+        elif node.tag == "{http://www.w3.org/2005/Atom}entry" and child.tag == "{http://www.w3.org/2005/Atom}category":
+            raw = child.attrib.get("term", "")
+        else:
+            continue
+        value = raw.strip()
+        if len(child) or not value or len(value) > 64 or any(ord(c) < 32 or ord(c) == 127 for c in value):
+            return ""
+        values.add(value)
+        if len(values) > 1:
+            return ""
+    return next(iter(values)) if values else ""
+
+
+def parse_feed(text: str, feed_url: str, max_items: int = 8, today: Optional[date] = None) -> List[Dict[str, str]]:
     """Parse RSS, Atom, or RDF into entries, newest first."""
     text = text.lstrip("﻿ \r\n\t")
     _refuse_dtd(text)
@@ -229,6 +266,7 @@ def parse_feed(text: str, feed_url: str, max_items: int = 8) -> List[Dict[str, s
         raise FeedError("feed is not valid XML: %s" % exc) from exc
 
     entries: List[Dict[str, str]] = []
+    latest_day = (today + timedelta(days=1)).isoformat() if today is not None else None
     for node in root.iter():
         if _local(node.tag) not in ("item", "entry"):
             continue
@@ -241,20 +279,49 @@ def parse_feed(text: str, feed_url: str, max_items: int = 8) -> List[Dict[str, s
         except ValueError:
             # One malformed link only costs that entry.
             continue
-        raw_date = _child_text(node, "pubdate", "published", "date", "updated")
+        # Atom's updated indicates a publisher-selected significant modification,
+        # not initial availability (RFC 4287 sections 4.2.9 and 4.2.15).
+        raw_date = _child_text(node, "pubdate", "published", "date")
+        # Do not mistake e.g. the Atom threading extension's updated timestamp
+        # for a modification of this entry.
+        raw_updated = node.findtext("{http://www.w3.org/2005/Atom}updated") or node.findtext("updated") or ""
+        published = parse_date(raw_date) or ""
+        updated = parse_date(raw_updated) or ""
+        # Apply the scanner's existing one-day timezone allowance *before*
+        # sorting and bounding candidates. Implausible dates become unknown, so
+        # they cannot push genuine dated stories out of a limited feed read.
+        if latest_day:
+            if published > latest_day:
+                published = ""
+            if updated > latest_day:
+                updated = ""
         entries.append(
             {
                 "id": normalize_space(_child_text(node, "guid", "id")) or link,
                 "title": title,
                 "link": link,
-                "published": parse_date(raw_date) or "",
-                "published_at": parse_timestamp(raw_date),
+                "published": published,
+                "published_at": parse_timestamp(raw_date) if published else "",
+                "feed_updated": updated,
+                "feed_updated_at": parse_timestamp(raw_updated) if updated else "",
                 "summary": strip_tags(
                     _child_text(node, "description", "summary", "encoded", "content")
                 ),
             }
         )
-    entries.sort(key=lambda entry: entry["published"], reverse=True)
+        category = _single_feed_category(node)
+        if category:
+            entries[-1]["feed_category"] = category
+    # The feed can be out of order within a day. Compare normalized instants
+    # before applying the cap so morning stories cannot displace later ones.
+    # Date-only entries follow timed entries on the same day, stably in feed
+    # order; their stored timestamp remains empty.
+    # If publication is unknown, an explicit modification time is useful only
+    # for selecting entries from the feed, not as publication evidence.
+    entries.sort(key=lambda entry: (
+        entry["published"] or entry["feed_updated"],
+        entry["published_at"] if entry["published"] else entry["feed_updated_at"],
+    ), reverse=True)
     return entries[: max(0, max_items)]
 
 

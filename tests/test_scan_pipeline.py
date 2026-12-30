@@ -195,11 +195,59 @@ class Pipeline(unittest.TestCase):
         hits = self.site.hits("/gone")
         paused = scan(self.store, [broken], now=moment)
         self.assertEqual(paused["sources"][0]["status"], "circuit_open")
+        self.assertEqual(paused["status"], "nothing_due")
+        self.assertIn("coverage incomplete", paused["summary"])
+        self.assertIsNone(paused["run_id"])
         self.assertEqual(self.site.hits("/gone"), hits)
         self.site.routes["/gone"] = (200, rss(item_tuple(self.site, "/one")), FEED_HEADERS)
         later = scan(self.store, [broken], now=moment + timedelta(hours=25))
         self.assertEqual(later["sources"][0]["status"], "ok")
         self.assertEqual(self.store.source_state(broken["url"])["consecutive_failures"], 0)
+
+    def test_paused_source_is_disclosed_in_summary_and_report_without_another_fetch(self):
+        broken = source_for(self.site.base + "/gone", name="Paused source")
+        self.set_feed(item_tuple(self.site, "/one"))
+        healthy = source_for(self.site.base + "/feed", name="Healthy", cadence_hours=1)
+        moment = FIXED_NOW
+        for _ in range(3):
+            scan(self.store, [broken], now=moment)
+            moment += timedelta(hours=2)
+        hits = self.site.hits("/gone")
+        result = scan(self.store, [broken, healthy], now=moment)
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["findings"], 1)
+        self.assertEqual(self.site.hits("/gone"), hits)
+        self.assertIn("Checked 1 sources.", result["summary"])
+        self.assertIn("1 source paused after repeated failures (not checked); coverage incomplete.", result["summary"])
+        self.assertIn("coverage incomplete", self.store.dashboard_data()["summaries"][0]["summary"])
+        with open(result["report"], encoding="utf-8") as report:
+            text = report.read()
+        self.assertIn("Paused after repeated failures and not checked: Paused source.", text)
+        self.assertNotIn("could not be checked this run, so coverage is incomplete: Paused source", text)
+
+    def test_paused_source_preserves_the_previous_error_without_repeating_it(self):
+        broken = source_for(self.site.base + "/gone", name="Paused source")
+        self.set_feed(item_tuple(self.site, "/one"))
+        healthy = source_for(self.site.base + "/feed", name="Healthy", cadence_hours=1)
+        moment = FIXED_NOW
+        for _ in range(3):
+            scan(self.store, [broken], now=moment)
+            moment += timedelta(hours=2)
+        state_before = self.store.source_state(broken["url"])
+        hits = self.site.hits("/gone")
+        first = scan(self.store, [broken, healthy], now=moment)
+        paused = next(source for source in first["sources"] if source["name"] == "Paused source")
+        self.assertEqual(paused["status"], "circuit_open")
+        self.assertIn(state_before["detail"], paused["detail"])
+        self.assertIn("Previous check:", paused["detail"])
+        state_after = self.store.source_state(broken["url"])
+        self.assertEqual(state_after["detail"], paused["detail"])
+        self.assertEqual(state_after["last_checked"], state_before["last_checked"])
+        self.assertEqual(state_after["circuit_open_until"], state_before["circuit_open_until"])
+        second = scan(self.store, [broken, healthy], now=moment + timedelta(hours=2))
+        repeated = next(source for source in second["sources"] if source["name"] == "Paused source")
+        self.assertEqual(repeated["detail"], paused["detail"])
+        self.assertEqual(self.site.hits("/gone"), hits)
 
     def test_force_overrides_an_open_circuit(self):
         broken = source_for(self.site.base + "/gone")
