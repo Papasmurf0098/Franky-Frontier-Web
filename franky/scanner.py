@@ -674,12 +674,12 @@ def _tidy_item(item: Dict, today: date) -> None:
         item["published_at"] = ""
 
 
-def _write_report(store: Store, run_row: Dict, findings: List[Dict], watch: List[Dict], failed: List[Dict]) -> Tuple[Optional[Path], str]:
+def _write_report(store: Store, run_row: Dict, findings: List[Dict], watch: List[Dict], failed: List[Dict], paused: List[Dict]) -> Tuple[Optional[Path], str]:
     """A report problem must never undo a scan whose findings are already saved."""
     name = "%s.md" % run_row["run_id"]
     path = store.reports_dir / name
     try:
-        path.write_text(render_report(run_row, findings, watch, failed), encoding="utf-8")
+        path.write_text(render_report(run_row, findings, watch, failed, paused), encoding="utf-8")
     except OSError as exc:
         return None, "Could not write the report: %s" % exc
     return path, ""
@@ -710,7 +710,15 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
     for source in enabled:
         state = states[source["url"]]
         if not force and circuit_open(state, moment):
-            skipped.append({"name": source["name"], "url": source["url"], "status": "circuit_open", "detail": "Paused after repeated failures until %s." % state.get("circuit_open_until")})
+            pause = "Paused after repeated failures until %s." % state.get("circuit_open_until")
+            previous = state.get("detail") or ""
+            # Keep the diagnostic from the last actual check; don't append the
+            # same pause message on each intervening scan.
+            if state.get("status") == "circuit_open":
+                detail = previous if previous.startswith(pause) else pause
+            else:
+                detail = pause + (" Previous check: " + previous if previous else "")
+            skipped.append({"name": source["name"], "url": source["url"], "status": "circuit_open", "detail": detail})
             continue
         due, reason = source_due(source, state, moment)
         if not due and not force:
@@ -718,8 +726,12 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
             continue
         to_check.append(source)
 
+    paused = [item for item in skipped if item["status"] == "circuit_open"]
+    paused_note = (" %d source%s paused after repeated failures (not checked); coverage incomplete."
+                   % (len(paused), "" if len(paused) == 1 else "s")) if paused else ""
     if not to_check:
-        return {"run_id": None, "status": "nothing_due", "sources": skipped, "findings": 0, "updated": 0, "watchlist": 0, "headlines": 0}
+        return {"run_id": None, "status": "nothing_due", "summary": "No sources due." + paused_note,
+                "sources": skipped, "findings": 0, "updated": 0, "watchlist": 0, "headlines": 0}
 
     run_date = local_day.isoformat()
     with store.transaction() as conn:
@@ -826,6 +838,7 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
                 summary += " %d new on the news wire." % new_headlines
             if offline:
                 summary = "Couldn't reach any of the %d sources. The scan itself looks offline, so nothing was checked." % checked
+            summary += paused_note
             start_day = previous["run_date"] if previous else (local_day - timedelta(days=60)).isoformat()
             status = "offline" if offline else "failed" if len(failed) == checked else "completed_with_errors" if failed else "completed"
             conn.execute(
@@ -855,7 +868,7 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
         if new_findings or updated_findings or new_watch:
             run_row = {"run_id": run_id, "time_range": "%s to %s" % (start_day, run_date), "summary": summary}
             failed_names = [{"name": r["source"]["name"]} for r in failed]
-            report_path, report_warning = _write_report(store, run_row, new_findings + updated_findings, new_watch, failed_names)
+            report_path, report_warning = _write_report(store, run_row, new_findings + updated_findings, new_watch, failed_names, paused)
             if report_path:
                 with store.transaction() as conn:
                     conn.execute("UPDATE runs SET report_name = ? WHERE run_id = ?", (report_path.name, run_id))
