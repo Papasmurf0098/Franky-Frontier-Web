@@ -1129,7 +1129,8 @@
       <section class="section" aria-labelledby="radarTitle">
         <div class="section-head is-page">
           <h2 id="radarTitle">The radar</h2>
-          <p class="section-note">The headlines scored highest for something you can use at home.</p>
+          <p class="section-note">The headlines scored highest for something you can use at home. Local-use labels are leads, not verified device compatibility.</p>
+          <p class="section-note" id="radarHistoryNote" hidden></p>
         </div>
 
         <nav class="radar-jumps" aria-label="On the radar">
@@ -1154,7 +1155,7 @@
                   <button class="tab" type="button" data-view="high" aria-pressed="false">High priority</button>
                   <button class="tab" type="button" data-view="latest" aria-pressed="false">Latest findings</button>
                   <button class="tab" type="button" data-view="frontier" aria-pressed="false">Frontier</button>
-                  <button class="tab" type="button" data-view="local" aria-pressed="false">Runs locally</button>
+                  <button class="tab" type="button" data-view="local" aria-pressed="false">Local-use leads</button>
                 </div>
                 <div class="toggles">
                   <div class="toggle-group" role="group" aria-label="Sort order">
@@ -1187,7 +1188,7 @@
                       <option value="Phone">Phone</option>
                       <option value="Laptop">Laptop</option>
                       <option value="Both">Both</option>
-                      <option value="Runs locally">Runs locally</option>
+                      <option value="Runs locally">Local-use leads</option>
                     </select>
                   </div>
                   <div class="field">
@@ -1202,6 +1203,15 @@
                   <div class="field">
                     <label for="categoryFilter">Category</label>
                     <select id="categoryFilter"><option value="">All categories</option></select>
+                  </div>
+                  <div class="field">
+                    <label for="radarPeriod">Finding date</label>
+                    <select id="radarPeriod">
+                      <option value="">All dates</option>
+                      <option value="7">Last 7 calendar days</option>
+                      <option value="30">Last 30 calendar days</option>
+                      <option value="60">Last 60 calendar days</option>
+                    </select>
                   </div>
                   <div class="field">
                     <label for="repeatFilter">Repeat coverage</label>
@@ -1299,7 +1309,9 @@
     const DAY_MS = 24 * HOUR_MS;
     const PRIORITY_RANK = { High: 0, Medium: 1, Low: 2 };
     const WATCH_RANK = { "Frontier Watch": 0, Momentum: 1, "Confirmation Gap": 2 };
-    const FLAG_LABELS = { publish_date_unknown: "Publish date unknown", speculative: "Speculative", corporate_news: "Corporate news" };
+    const FLAG_LABELS = { publish_date_unknown: "Publish date unknown", speculative: "Speculative", corporate_news: "Corporate news",
+      local_inference_unverified: "Local AI processing unverified", availability_unverified: "Availability unverified",
+      discussion_only: "Discussion lead" };
 
     // The sections of the hub. The ids match "desk" in config/sources.json.
     const DESKS = [
@@ -1347,7 +1359,7 @@
       activityDays: 1,
       range: null,
       statsCounted: false,
-      filters: { view: "all", runId: "", priority: "", access: "", barrier: "", category: "", repeat: "", search: "" },
+      filters: { view: "all", runId: "", priority: "", access: "", barrier: "", category: "", period: "", repeat: "", search: "" },
       sort: "top",
       layout: "cards"
     };
@@ -1384,6 +1396,7 @@
       deviceFilter: byId("deviceFilter"),
       barrierFilter: byId("barrierFilter"),
       categoryFilter: byId("categoryFilter"),
+      radarPeriod: byId("radarPeriod"),
       repeatFilter: byId("repeatFilter"),
       searchFilter: byId("searchFilter"),
       clearFilters: byId("clearFilters"),
@@ -1657,8 +1670,24 @@
 
     const searchText = () => state.filters.search.toLowerCase();
 
+    function findingInPeriod(item, days, asOf = state.asOf) {
+      // Finding dates are calendar days (publisher date, or scanner's recorded day
+      // when that was unknown), not UTC instants. Include today and the previous
+      // days, never invent a missing date or accidentally normalize an invalid day.
+      const raw = String(item.date || "");
+      const day = parseDay(raw);
+      const count = Number(days);
+      if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(raw) || !Number.isInteger(count) || count < 1) return false;
+      const dateParts = raw.split("-").map(Number);
+      if (day.getFullYear() !== dateParts[0] || day.getMonth() + 1 !== dateParts[1] || day.getDate() !== dateParts[2]) return false;
+      const now = new Date(asOf);
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const first = new Date(today.getFullYear(), today.getMonth(), today.getDate() - count + 1);
+      return day >= first && day <= today;
+    }
+
     function matchesFilters(item, latestRunId) {
-      const { view, runId, priority, access, barrier, category, repeat } = state.filters;
+      const { view, runId, priority, access, barrier, category, period, repeat } = state.filters;
       const parts = accessParts(item).map(part => part.toLowerCase());
       if (view === "high" && item.priority !== "High") return false;
       if (view === "latest" && (!latestRunId || item.runId !== latestRunId)) return false;
@@ -1668,6 +1697,7 @@
       if (priority && item.priority !== priority) return false;
       if (barrier && !parts.includes(barrier.toLowerCase())) return false;
       if (category && item.category !== category) return false;
+      if (period && !findingInPeriod(item, period)) return false;
       if (repeat === "repeat" && !item.repeat) return false;
       if (access) {
         // Whole values only: "Code" must not match "No-code" or "Low-code".
@@ -1691,8 +1721,8 @@
 
     const isSearching = () => Boolean(state.filters.search);
     const isFilteringRadar = () => {
-      const { view, runId, priority, access, barrier, category, repeat, search } = state.filters;
-      return view !== "all" || Boolean(runId || priority || access || barrier || category || repeat || search);
+      const { view, runId, priority, access, barrier, category, period, repeat, search } = state.filters;
+      return view !== "all" || Boolean(runId || priority || access || barrier || category || period || repeat || search);
     };
 
     const radarTop = () => [...state.findings].sort(byTop);
@@ -2108,7 +2138,7 @@
         { label: "Sources", icon: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>', value: state.sources.length, go: "sources" },
         { label: "On radar", icon: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.7 9.5A10 10 0 1 1 14.5 2.3M17.9 11A6 6 0 1 1 13 6.1M12 12 21 3M13 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0"/></svg>', value: state.findings.length, go: "radar" },
         { label: "High priority", icon: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7M5 19l7-7 7 7"/></svg>', value: high, view: "high" },
-        { label: "Runs locally", icon: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14a1 1 0 0 1 1 1v11H4V5a1 1 0 0 1 1-1ZM2 19h20"/></svg>', value: local, view: "local" },
+        { label: "Local-use leads", icon: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14a1 1 0 0 1 1 1v11H4V5a1 1 0 0 1 1-1ZM2 19h20"/></svg>', value: local, view: "local" },
         { label: "Watchlist", icon: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12C7 2 17 2 22 12 17 22 7 22 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></svg>', value: state.watchlist.length, go: "watchlist" }
       ];
       els.stats.innerHTML = tiles.map(tile => `
@@ -2514,10 +2544,29 @@
 
     function chips(item) {
       const parts = accessParts(item).map(part =>
-        `<span class="chip ${part === "Runs locally" ? "is-local" : ""}">${safeText(part)}</span>`).join("");
+        `<span class="chip ${part === "Runs locally" ? "is-local" : ""}">${safeText(part === "Runs locally" ? "Local-use lead" : part)}</span>`).join("");
       const repeat = item.repeat ? `<span class="chip">Seen ${safeText(String(item.repeat).replace("R", ""))}x</span>` : "";
       const updated = item.status === "Updated" ? `<span class="chip">Updated</span>` : "";
-      return `<div class="chips"><span class="chip ${priorityClass(item.priority)}">${safeText(item.priority || "Unrated")}</span>${updated}${parts}${repeat}</div>`;
+      const discussion = isAskDiscussion(item) ? '<span class="chip">Discussion lead</span>' : "";
+      return `<div class="chips"><span class="chip ${priorityClass(item.priority)}">${safeText(item.priority || "Unrated")}</span>${updated}${parts}${discussion}${repeat}</div>`;
+    }
+
+    function isAskDiscussion(item) {
+      return /^Hacker News(?::|$)/i.test(item.sourceName || "") && /^Ask HN:/i.test(String(item.headline || "").trim());
+    }
+
+    function practicalGuidance(item) {
+      // Older scan rows used a single laptop recommendation for every local-use lead.
+      // Adjust generated guidance at display time; preserve recorded source summaries,
+      // findings, scores, and scan history.
+      if (isAskDiscussion(item))
+        return "Read the discussion for ideas; verify any concrete suggestion before trying it.";
+      const parts = accessParts(item);
+      if (item.atHomeUse !== "Try running it locally on your laptop." || !parts.includes("Runs locally"))
+        return item.atHomeUse;
+      const target = parts.includes("Both") ? "phone or laptop" : parts.includes("Phone") ? "phone"
+        : parts.includes("Laptop") ? "laptop" : "device";
+      return `Check whether processing runs on your ${target} or uses a provider; verify runtime and memory requirements.`;
     }
 
     function friendlyNotes(notes) {
@@ -2550,7 +2599,7 @@
         ${metaLine(item)}
         ${chips(item)}
         ${item.summary ? `<p>${safeText(item.summary)}</p>` : ""}
-        ${item.atHomeUse ? `<p class="use"><b>At home</b> · ${safeText(item.atHomeUse)}</p>` : ""}
+        ${practicalGuidance(item) ? `<p class="use"><b>At home</b> · ${safeText(practicalGuidance(item))}</p>` : ""}
         ${item.notes ? `<p class="card-note">${safeText(friendlyNotes(item.notes))}</p>` : ""}
         <h3>Radar score <span>${item.score.toFixed(2)}</span></h3>
         ${rows ? `<dl>${rows}</dl>` : ""}
@@ -2582,7 +2631,7 @@
           ${metaLine(item)}
           <h4>${storyTitle(item)}</h4>
           ${item.summary ? `<p class="card-summary">${safeText(item.summary)}</p>` : ""}
-          ${item.atHomeUse ? `<p class="use"><b>At home:</b> ${safeText(item.atHomeUse)}</p>` : ""}
+          ${practicalGuidance(item) ? `<p class="use"><b>At home:</b> ${safeText(practicalGuidance(item))}</p>` : ""}
           ${note ? `<p class="card-note">${safeText(note)}</p>` : ""}
           ${chips(item)}
           ${scoreButton(item)}
@@ -2649,8 +2698,8 @@
     }
 
     function renderControls() {
-      const { priority, access, barrier, category, repeat, runId } = state.filters;
-      const active = [priority, access, barrier, category, repeat, runId].filter(Boolean).length;
+      const { priority, access, barrier, category, period, repeat, runId } = state.filters;
+      const active = [priority, access, barrier, category, period, repeat, runId].filter(Boolean).length;
       byId("activeFilters").textContent = active ? `(${active})` : "";
       els.clearFilters.hidden = !isFilteringRadar() && !byId("moreFilters").open;
       document.querySelectorAll("[data-view]").forEach(button => {
@@ -2841,6 +2890,10 @@
       state.headlines = data.headlines;
       renderWireOptions();
       state.findings = data.findings;
+      const outside = state.findings.filter(item => !findingInPeriod(item, 60)).length;
+      const historyNote = byId("radarHistoryNote");
+      historyNote.hidden = !outside;
+      historyNote.textContent = outside ? `${outside} finding${outside === 1 ? " is" : "s are"} outside the last 60 calendar days. Use More filters to focus on recent findings.` : "";
       state.findingsByUrl = indexFindings(data.findings);
       state.summaries = data.summaries;
       state.watchlist = data.watchlist;
@@ -3017,12 +3070,13 @@
     }
 
     function clearFilters(view = "all") {
-      state.filters = { view, runId: "", priority: "", access: "", barrier: "", category: "", repeat: "", search: "" };
+      state.filters = { view, runId: "", priority: "", access: "", barrier: "", category: "", period: "", repeat: "", search: "" };
       els.runFilter.value = "";
       els.priorityFilter.value = "";
       els.deviceFilter.value = "";
       els.barrierFilter.value = "";
       els.categoryFilter.value = "";
+      els.radarPeriod.value = "";
       els.repeatFilter.value = "";
       els.searchFilter.value = "";
       renderFilteredViews();
@@ -3074,7 +3128,7 @@
           renderFilteredViews(false);
         }
       });
-      [[els.runFilter, "runId"], [els.priorityFilter, "priority"], [els.deviceFilter, "access"], [els.barrierFilter, "barrier"], [els.categoryFilter, "category"], [els.repeatFilter, "repeat"]].forEach(([element, key]) => {
+      [[els.runFilter, "runId"], [els.priorityFilter, "priority"], [els.deviceFilter, "access"], [els.barrierFilter, "barrier"], [els.categoryFilter, "category"], [els.radarPeriod, "period"], [els.repeatFilter, "repeat"]].forEach(([element, key]) => {
         element.addEventListener("change", () => {
           state.filters[key] = element.value;
           renderFilteredViews();
