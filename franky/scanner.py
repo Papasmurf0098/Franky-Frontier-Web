@@ -27,6 +27,7 @@ from .report import render_report
 from .scoring import assess, has_any, similarity
 from .store import Store
 from .timeutil import iso, now_utc, parse_ts
+from .timing_safety import aware_time, invalid_time, invalid_timing_note, retry_boundaries, retry_deferral_note, timing_issue
 
 CLUSTER_THRESHOLD = 0.55
 CIRCUIT_FAILURE_LIMIT = 3
@@ -141,7 +142,10 @@ def _shorten(text: str, limit: int = SUMMARY_LIMIT) -> str:
 
 
 def source_due(source: Dict, state: Dict, now: datetime) -> Tuple[bool, str]:
-    retry_at = parse_ts(state.get("retry_not_before"))
+    issue = timing_issue(state, source.get("cadence_hours", 24))
+    if issue:
+        return False, "Invalid saved timing (%s); source not checked" % issue
+    retry_at = aware_time(state.get("retry_not_before"))
     if retry_at and retry_at > now:
         return False, "Server Retry-After until %s" % iso(retry_at)
     last_checked = parse_ts(state.get("last_checked"))
@@ -155,8 +159,9 @@ def source_due(source: Dict, state: Dict, now: datetime) -> Tuple[bool, str]:
 
 
 def circuit_open(state: Dict, now: datetime) -> bool:
-    until = parse_ts(state.get("circuit_open_until"))
-    return bool(until and until > now)
+    value = state.get("circuit_open_until")
+    until = aware_time(value)
+    return invalid_time(value) or bool(until and until > now)
 
 
 def _description(info: Dict, source: Dict, listing_description: str = "") -> str:
@@ -718,7 +723,12 @@ def run_scan(
     moment = now or now_utc()
     local_day = today or moment.astimezone().date()
     with _ScanLock(store.lock_path):
-        return _run_locked(store, sources, fetcher, trigger, force, moment, local_day)
+        result = _run_locked(store, sources, fetcher, trigger, force, moment, local_day)
+        if result["status"] == "nothing_due":
+            note = invalid_timing_note(result.get("sources", [])) + retry_deferral_note(result.get("sources", []))
+            if note:
+                result["summary"] = result.get("summary", "No sources due.") + note
+        return result
 
 
 def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> Dict:
@@ -728,21 +738,22 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
     # Retry-After is a server boundary, not a preference. Preserve it across
     # runs, even when the owner requests a forced scan, and honor recorded
     # waits for other configured feeds on the same authority.
-    retry_hosts: Dict[str, datetime] = {}
     with store.reader() as conn:
-        deadlines = conn.execute("SELECT url, retry_not_before FROM source_state WHERE retry_not_before IS NOT NULL")
-        for row in deadlines:
-            until = parse_ts(row["retry_not_before"])
-            if until and until > moment:
-                host = urlsplit(row["url"]).netloc.lower()
-                if host not in retry_hosts or until > retry_hosts[host]:
-                    retry_hosts[host] = until
+        deadlines = [dict(row) for row in conn.execute(
+            "SELECT url, retry_not_before FROM source_state WHERE retry_not_before IS NOT NULL")]
+    retry_hosts, invalid_retry_hosts = retry_boundaries(deadlines, moment)
 
     to_check: List[Dict] = []
     skipped: List[Dict] = []
     for source in enabled:
         state = states[source["url"]]
-        retry_at = retry_hosts.get(urlsplit(source["url"]).netloc.lower())
+        authority = urlsplit(source["url"]).netloc.lower()
+        issue = "server retry deadline for this authority" if authority in invalid_retry_hosts else timing_issue(state, source.get("cadence_hours", 24))
+        if issue:
+            skipped.append({"name": source["name"], "url": source["url"], "status": "not_due", "timing_invalid": True,
+                            "detail": "Invalid saved timing (%s); no request was made." % issue})
+            continue
+        retry_at = retry_hosts.get(authority)
         if retry_at:
             skipped.append({"name": source["name"], "url": source["url"], "status": "not_due", "retry_deferred": True,
                             "detail": "Server Retry-After until %s" % iso(retry_at)})
@@ -866,10 +877,8 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
                 summary = "Couldn't reach any of the %d sources. The scan itself looks offline, so nothing was checked." % checked
             start_day = previous["run_date"] if previous else (local_day - timedelta(days=60)).isoformat()
             status = "offline" if offline else "failed" if len(failed) == checked else "completed_with_errors" if failed else "completed"
-            retry_deferred = sum(bool(item.get("retry_deferred")) for item in skipped)
-            if retry_deferred:
-                summary += " %d source%s deferred by server Retry-After; coverage incomplete." % (
-                    retry_deferred, "" if retry_deferred == 1 else "s")
+            summary += invalid_timing_note(skipped)
+            summary += retry_deferral_note(skipped)
             conn.execute(
                 """
                 UPDATE runs SET status = ?, finished_at = ?, time_range = ?, summary = ?, top_takeaway = ?,
