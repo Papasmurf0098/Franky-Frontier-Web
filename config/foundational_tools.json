@@ -225,6 +225,30 @@
       "core_use_case": "Transcribe compatible audio locally using the C/C++ implementation of Whisper",
       "accessibility": "Laptop | Code | Runs locally",
       "why_foundational": "Distinct from the original Python Whisper implementation: C/C++ local automatic speech recognition with supported CPU/GPU builds, including Apple Silicon Metal and optional Core ML. Obtain supported model files and check the installed CLI's audio format and dependencies; quantization and language/model choices can affect accuracy. A local server or recording integration needs appropriate access controls. No measured speed, accuracy or hardware-fit claim.\nOfficial source: https://github.com/ggml-org/whisper.cpp"
+    },
+    {
+      "tool_id": "jan-desktop",
+      "tool_name": "Jan Desktop",
+      "category": "Assistant",
+      "core_use_case": "Chat with downloaded GGUF or MLX language models and use a local compatible API server",
+      "accessibility": "Laptop | No-code | Runs locally",
+      "why_foundational": "Desktop chat and model management with llama.cpp/GGUF and MLX on Apple Silicon. Current desktop local inference on Mac requires Apple Silicon; MLX requires macOS 14+ per its engine guide. Model weights and memory/context choices vary. For scripts, Jan offers a local OpenAI-compatible server; keep it on localhost, restrict CORS and tool permissions, and review provider selection. Remote providers, web search and model downloads use network access and can have costs. No verified hardware fit or offline setup.\nOfficial source: https://docs.jan.ai/desktop"
+    },
+    {
+      "tool_id": "draw-things",
+      "tool_name": "Draw Things",
+      "category": "Visual AI",
+      "core_use_case": "Generate and edit images locally on compatible iPhone, iPad or Mac using downloaded diffusion models",
+      "accessibility": "Both | No-code | Runs locally | Apple Silicon-focused",
+      "why_foundational": "Apple-device image and supported video diffusion app, distinct from Local Code. Local generation uses downloaded compatible models; model downloads need connectivity, and model support, available memory, storage and output size depend on the device. Optional cloud compute and server offload send work outside the device and may require an account or payment; choose on-device compute for local work. Review model licenses and imported weights.\nOfficial source: https://drawthings.ai/"
+    },
+    {
+      "tool_id": "local-code",
+      "tool_name": "Local Code by Draw Things",
+      "category": "Agent tools",
+      "core_use_case": "Use downloaded local language models with a built-in agent runtime for permitted files, documents and coding",
+      "accessibility": "Both | No-code | Runs locally | Apple Silicon-focused",
+      "why_foundational": "Separate from Draw Things image-generation app. Official downloads cover Mac, iPad and iPhone; Mac requires Apple Silicon, macOS 26.0+ and at least 8 GB, with actual model memory/storage needs varying substantially. Built-in Python, Node.js and shell run within the app sandbox and allowed workspace. Review permitted folders and personal-data access; optional cloud inference, search and network tools can send data outward. Local model selection is not a promise of offline workflows or safe unrestricted automation. Check device listing and model fit before download.\nOfficial source: https://getlocalcode.app/about/"
     }
   ]
 }

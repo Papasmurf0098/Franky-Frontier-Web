@@ -5912,7 +5912,7 @@
       ["chatgpt","ChatGPT"], ["claude","Claude"], ["gemini","Gemini"], ["zapier","Zapier"],
       ["hugging-face","Hugging Face"], ["ollama","Ollama"], ["lm-studio","LM Studio"], ["whisper","Whisper"],
       ["fish-speech","Fish Audio"], ["mlx-audio","MLX Audio"], ["transformers-js","Transformers.js"], ["n8n","n8n"],
-      ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"], ["llm-cli","LLM CLI"], ["open-interpreter-rust","Open Interpreter"], ["omlx","oMLX"], ["mlx-vlm","MLX-VLM"], ["docling","Docling"], ["qwen-code","Qwen Code"], ["llama-cpp","llama.cpp"], ["open-webui","Open WebUI"], ["comfyui","ComfyUI"], ["mlx-lm","MLX-LM"], ["whisper-cpp","whisper.cpp"]
+      ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"], ["llm-cli","LLM CLI"], ["open-interpreter-rust","Open Interpreter"], ["omlx","oMLX"], ["mlx-vlm","MLX-VLM"], ["docling","Docling"], ["qwen-code","Qwen Code"], ["llama-cpp","llama.cpp"], ["open-webui","Open WebUI"], ["comfyui","ComfyUI"], ["mlx-lm","MLX-LM"], ["whisper-cpp","whisper.cpp"], ["jan-desktop","Jan Desktop"], ["draw-things","Draw Things"], ["local-code","Local Code"]
     ]);
     const TOOL_RELEASE_SOURCES = new Map([["piper","Piper Releases"],["mcp-inspector","MCP Inspector Releases"],["mlx-audio","MLX Audio Releases"],["hermes-agent","Hermes Agent Stable Releases"],["pocketpal","PocketPal AI Releases"],["anythingllm","AnythingLLM Releases"],["ollama","Ollama Releases"],["llm-cli","LLM CLI Releases"],["open-interpreter-rust","Open Interpreter Rust Releases"],["omlx","oMLX Releases"],["mlx-vlm","MLX-VLM Releases"],["docling","Docling Releases"],["qwen-code","Qwen Code Releases"],["open-webui","Open WebUI Releases"],["comfyui","ComfyUI Releases"]]);
 
@@ -5936,6 +5936,18 @@
       const archiveCount = state.wireAll === null ? undefined : state.wireAll.filter(row=>row.sourceName===source).length;
       const retained = sourceRetainedCount(configured, wire, archiveCount);
       return { source, wire, ...(retained === null ? {} : {retained}) };
+    }
+
+    // Shared publisher coverage is explicitly separate from exact release channels.
+    const TOOL_ANNOUNCEMENT_SOURCES=new Map([["draw-things","Draw Things Announcements"],["local-code","Draw Things Announcements"]]);
+    function toolAnnouncementPreview(tool) {
+      if(!exactTool(tool.id))return null;
+      const source=TOOL_ANNOUNCEMENT_SOURCES.get(tool.id),configured=state.sources.find(row=>row.name===source);
+      if(!source||!configured)return null;
+      const wire=state.headlines.filter(row=>row.sourceName===source).length;
+      const archiveCount=state.wireAll===null?undefined:state.wireAll.filter(row=>row.sourceName===source).length;
+      const retained=sourceRetainedCount(configured,wire,archiveCount);
+      return {source,wire,...(retained===null?{}:{retained})};
     }
 
     function toolReleaseLead(tool) {
@@ -5977,7 +5989,10 @@
       {client:"open-interpreter-rust",provider:"llama-cpp",detail:"Rust 0.0.71 standard archive excludes llama-server and GGUF weights; supply a compatible engine and model. Check release-specific requirements.",docs:"https://github.com/openinterpreter/openinterpreter/releases/tag/rust-v0.0.71"},
       {client:"open-webui",provider:"ollama",detail:"Configure a reachable Ollama server and downloaded compatible model; document and other providers are configured separately.",docs:"https://docs.openwebui.com/getting-started/quick-start/connect-a-provider/starting-with-ollama/"},
       {client:"open-webui",provider:"llama-cpp",detail:"Connect to the compatible llama-server endpoint with separately obtained GGUF weights; review server access and supported model features.",docs:"https://docs.openwebui.com/getting-started/quick-start/connect-a-provider/starting-with-llama-cpp/"},
-      {client:"open-webui",provider:"lm-studio",detail:"Start LM Studio’s local server and add its documented OpenAI-compatible connection; check permissions and provider settings.",docs:"https://docs.openwebui.com/getting-started/quick-start/connect-a-provider/starting-with-openai-compatible/"}
+      {client:"open-webui",provider:"lm-studio",detail:"Start LM Studio’s local server and add its documented OpenAI-compatible connection; check permissions and provider settings.",docs:"https://docs.openwebui.com/getting-started/quick-start/connect-a-provider/starting-with-openai-compatible/"},
+      {client:"jan-desktop",provider:"ollama",detail:"Jan documents connecting a separate local Ollama server using a compatible custom endpoint. Select a supported model; review tool and server access settings.",docs:"https://docs.jan.ai/desktop/remote-models/custom-endpoint"},
+      {client:"jan-desktop",provider:"llama-cpp",detail:"Jan documents a separately run llama-server via its compatible custom endpoint; this is distinct from Jan's bundled engine. Review binding and model requirements.",docs:"https://docs.jan.ai/desktop/remote-models/custom-endpoint"},
+      {client:"comfyui",provider:"draw-things",detail:"Official extension sends ComfyUI requests to the Draw Things gRPC server or CLI; install the extension, select local execution and compatible model, and restrict server access. Cloud bridge mode is separate.",docs:"https://github.com/drawthingsai/draw-things-comfyui"}
     ];
 
     function toolConnectionRows(tool) {
@@ -6176,7 +6191,7 @@
     }
 
     function toolCard(tool) {
-      const news = toolNewsPreview(tool), releases = toolReleasePreview(tool), connections=toolConnectionMarkup(tool), connectionCount=toolConnectionRows(tool).length;
+      const news = toolNewsPreview(tool), releases = toolReleasePreview(tool), announcements=toolAnnouncementPreview(tool), connections=toolConnectionMarkup(tool), connectionCount=toolConnectionRows(tool).length;
       const shareable=Boolean(exactTool(tool.id)),ambiguous=toolIdCount(tool.id)>1;
       return `<li data-tool-card="${safeText(tool.id)}">
         <p class="tool-name">${tool.officialUrl ? `<a class="text-link tool-link" href="${safeText(tool.officialUrl)}" target="_blank" rel="noopener noreferrer" aria-label="${safeText(tool.name)} official documentation">${safeText(tool.name)} ${ICON_OUT}</a>` : safeText(tool.name)}</p>
@@ -6185,7 +6200,7 @@
         ${ambiguous?`<p class="tool-access">Ambiguous tool ID; exact guide actions unavailable in this edition.</p>`:""}
         ${connectionCount ? `<p class="tool-access">${connectionCount} documented local connection${connectionCount===1?"":"s"}</p>` : ""}
         ${toolCompareButtons(tool)}
-        ${tool.why || news || releases || connections || shareable ? `<details class="tool-detail" data-tool-id="${safeText(tool.id)}"><summary>Why this tool / news</summary>
+        ${tool.why || news || releases || announcements || connections || shareable ? `<details class="tool-detail" data-tool-id="${safeText(tool.id)}"><summary>Why this tool / news</summary>
           ${tool.why ? `<p class="tool-use">${safeText(tool.why)}</p>` : ""}
           ${connections}
           ${news ? `<p class="tool-access">${news.wire} latest Wire · ${news.radar} Radar (all), literal search ${safeText(news.query)}</p>
@@ -6194,6 +6209,9 @@
             ${toolReleaseLeadMarkup(tool)}
             <button class="btn tool-news-action" type="button" data-tool-releases="${safeText(tool.id)}">Browse official releases</button>
             <button class="btn tool-news-action" type="button" data-source-health="${safeText(releases.source)}">Check release source health</button>` : ""}
+          ${announcements ? `<p class="tool-access">${announcements.wire} latest Wire · ${announcements.retained===undefined?"retained count unavailable":announcements.retained+" retained"} · shared publisher announcements, not product-specific releases.</p>
+            <button class="btn tool-news-action" type="button" data-tool-announcements="${safeText(tool.id)}">Browse retained publisher announcements</button>
+            <button class="btn tool-news-action" type="button" data-source-health="${safeText(announcements.source)}">Check publisher source health</button>`:""}
           ${shareable ? `<button class="btn tool-news-action" type="button" data-tool-share="${safeText(tool.id)}" aria-label="Copy link to ${safeText(tool.name)} guide">Copy tool link</button>` : ""}
         </details>` : ""}
       </li>`;
@@ -6202,7 +6220,7 @@
     function toolFocusKey(element) {
       const card=element?.closest?.("li[data-tool-card]");
       if (!card || !["SUMMARY","A","BUTTON"].includes(element.tagName)) return null;
-      const attribute=["data-tool-news","data-tool-releases","data-tool-related","data-tool-connection-guide","data-tool-share","data-tool-compare","data-tool-compare-jump","data-source-health","href"].find(name=>element.getAttribute(name)!==null)||"";
+      const attribute=["data-tool-news","data-tool-releases","data-tool-announcements","data-tool-related","data-tool-connection-guide","data-tool-share","data-tool-compare","data-tool-compare-jump","data-source-health","href"].find(name=>element.getAttribute(name)!==null)||"";
       return {id:card.dataset.toolCard,tag:element.tagName,attribute,value:attribute?element.getAttribute(attribute):""};
     }
 
@@ -8229,6 +8247,9 @@
         } else if (target.hasAttribute("data-tool-releases")) {
           const releases = toolReleasePreview({id:target.dataset.toolReleases});
           if (releases) openWire({ retained: true, source: releases.source });
+        } else if (target.hasAttribute("data-tool-announcements")) {
+          const announcements=toolAnnouncementPreview({id:target.dataset.toolAnnouncements});
+          if(announcements)openWire({source:announcements.source,retained:true});
         } else if (target.hasAttribute("data-tool-news")) {
           const term = TOOL_NEWS_TERMS.get(target.dataset.toolNews);
           if (term) openWire({ retained: true, search: `"${term}"` });
