@@ -1518,6 +1518,26 @@
       "negative_keywords": [],
       "title_prefix": "MCP Inspector ",
       "exclude_title_pattern": "(?i)(rc\\d+|alpha|beta|nightly|\\.dev\\d*)"
+    },
+    {
+      "name": "Piper Releases",
+      "company": "Piper",
+      "url": "https://github.com/OHF-Voice/piper1-gpl/releases.atom",
+      "kind": "feed",
+      "enabled": true,
+      "trust_tier": "Tier 1",
+      "desk": "Releases",
+      "wire_only": true,
+      "read_articles": false,
+      "category": "Releases",
+      "cadence_hours": 24,
+      "max_items": 6,
+      "device_access": "Laptop",
+      "technical_barrier": "Code",
+      "positive_keywords": [],
+      "negative_keywords": [],
+      "title_prefix": "Piper ",
+      "exclude_title_pattern": "(?i)(rc\\d+|alpha|beta|nightly|\\.dev\\d*)"
     }
   ]
 }
