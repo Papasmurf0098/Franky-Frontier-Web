@@ -737,7 +737,7 @@
     .tool-filter { margin: 8px 0; }
     .tool-filter select { width: 100%; min-width: 0; min-height: 44px; }
     .tool-link { min-height: 32px; }
-    .tool-news-action { min-height: 44px; width: fit-content; max-width: 100%; margin-top: 4px; }
+    .tool-news-action { min-height: 44px; width: fit-content; max-width: 100%; margin-top: 4px; white-space: normal; overflow-wrap: anywhere; }
     .tool-detail summary { font-size: .78rem; color: var(--turquoise-400); min-height: 32px; padding-block: 7px; cursor: pointer; }
     @media (max-width: 760px) { .tool-link, .tool-detail summary { min-height: 44px; } }
     .show-more { width: 100%; }
@@ -4538,8 +4538,15 @@
       ["chatgpt","ChatGPT"], ["claude","Claude"], ["gemini","Gemini"], ["zapier","Zapier"],
       ["hugging-face","Hugging Face"], ["ollama","Ollama"], ["lm-studio","LM Studio"], ["whisper","Whisper"],
       ["fish-speech","Fish Audio"], ["mlx-audio","MLX Audio"], ["transformers-js","Transformers.js"], ["n8n","n8n"],
-      ["mcp-inspector","MCP Inspector"]
+      ["mcp-inspector","MCP Inspector"], ["piper","Piper"]
     ]);
+    const TOOL_RELEASE_SOURCES = new Map([["piper","Piper Releases"],["mcp-inspector","MCP Inspector Releases"],["mlx-audio","MLX Audio Releases"]]);
+
+    function toolReleasePreview(tool) {
+      const source = TOOL_RELEASE_SOURCES.get(tool.id);
+      if (!source || !state.sources.some(row => row.name === source)) return null;
+      return { source, wire: state.headlines.filter(row => row.sourceName === source).length };
+    }
 
     function toolNewsPreview(tool) {
       const term = TOOL_NEWS_TERMS.get(tool.id);
@@ -4551,15 +4558,17 @@
     }
 
     function toolCard(tool) {
-      const news = toolNewsPreview(tool);
+      const news = toolNewsPreview(tool), releases = toolReleasePreview(tool);
       return `<li>
         <p class="tool-name">${tool.officialUrl ? `<a class="text-link tool-link" href="${safeText(tool.officialUrl)}" target="_blank" rel="noopener noreferrer" aria-label="${safeText(tool.name)} official documentation">${safeText(tool.name)} ${ICON_OUT}</a>` : safeText(tool.name)}</p>
         ${tool.useCase ? `<p class="tool-use">${safeText(tool.useCase)}</p>` : ""}
         ${tool.access ? `<p class="tool-access">${safeText(tool.access)}</p>` : ""}
-        ${tool.why || news ? `<details class="tool-detail" data-tool-id="${safeText(tool.id)}"><summary>Why this tool / news</summary>
+        ${tool.why || news || releases ? `<details class="tool-detail" data-tool-id="${safeText(tool.id)}"><summary>Why this tool / news</summary>
           ${tool.why ? `<p class="tool-use">${safeText(tool.why)}</p>` : ""}
           ${news ? `<p class="tool-access">${news.wire} latest Wire · ${news.radar} Radar (all), literal search ${safeText(news.query)}</p>
             <button class="btn tool-news-action" type="button" data-tool-news="${safeText(tool.id)}">Search retained Wire</button>` : ""}
+          ${releases ? `<p class="tool-access">${releases.wire} latest official release headline${releases.wire === 1 ? "" : "s"} (exact source, not verified availability)</p>
+            <button class="btn tool-news-action" type="button" data-tool-releases="${safeText(tool.id)}">Browse official releases</button>` : ""}
         </details>` : ""}
       </li>`;
     }
@@ -5761,6 +5770,9 @@
         if (!target) return;
         if (target.dataset.shareView === "wire" || target.dataset.shareView === "radar") {
           void copySharedView(target.dataset.shareView);
+        } else if (target.hasAttribute("data-tool-releases")) {
+          const releases = toolReleasePreview({id:target.dataset.toolReleases});
+          if (releases) openWire({ retained: true, source: releases.source });
         } else if (target.hasAttribute("data-tool-news")) {
           const term = TOOL_NEWS_TERMS.get(target.dataset.toolNews);
           if (term) openWire({ retained: true, search: `"${term}"` });

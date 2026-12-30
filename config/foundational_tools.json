@@ -105,6 +105,14 @@
       "core_use_case": "Inspect and test Model Context Protocol servers and tools",
       "accessibility": "Laptop | Code | Runs locally",
       "why_foundational": "Use the official Inspector to test your MCP server and understand its exposed tools before connecting it to an agent. Configured services can access network resources or require credentials; check permissions and server behavior.\nOfficial source: https://github.com/modelcontextprotocol/inspector"
+    },
+    {
+      "tool_id": "piper",
+      "tool_name": "Piper",
+      "category": "Speech",
+      "core_use_case": "Generate speech from text with a local voice model",
+      "accessibility": "Laptop | Code | Runs locally",
+      "why_foundational": "Local neural text-to-speech engine. Check release-specific setup, platform, voice availability and voice-model license terms; use voices with permission.\nOfficial source: https://github.com/OHF-Voice/piper1-gpl"
     }
   ]
 }

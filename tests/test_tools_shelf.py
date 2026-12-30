@@ -13,7 +13,7 @@ class ToolsShelfConfig(unittest.TestCase):
         ids={t["tool_id"] for t in tools}
         old={"chatgpt","claude","gemini","zapier","hugging-face","ollama","lm-studio","whisper"}
         self.assertTrue(old <= ids)
-        self.assertTrue({"fish-speech","mlx-audio","transformers-js","n8n","mcp-inspector"} <= ids)
+        self.assertTrue({"fish-speech","mlx-audio","transformers-js","n8n","mcp-inspector","piper"} <= ids)
         self.assertEqual(len(ids),len(tools))
         self.assertTrue(all("\nOfficial source: https://" in t["why_foundational"] for t in tools))
         store=temp_store(self)
@@ -21,10 +21,14 @@ class ToolsShelfConfig(unittest.TestCase):
         first=store.dashboard_data()["foundationalTools"]
         store.seed_tools(tools,"2026-12-31")
         self.assertEqual(store.dashboard_data()["foundationalTools"],first)
-        self.assertEqual(len(first),13)
+        self.assertEqual(len(first),14)
         inspector=next(t for t in first if t["tool_id"]=="mcp-inspector")
         self.assertIn("https://github.com/modelcontextprotocol/inspector",inspector["why_foundational"])
         self.assertIn("Configured services",inspector["why_foundational"])
+        piper=next(t for t in first if t["tool_id"]=="piper")
+        self.assertEqual(piper["category"],"Speech")
+        self.assertIn("https://github.com/OHF-Voice/piper1-gpl",piper["why_foundational"])
+        self.assertIn("voice",piper["why_foundational"].lower())
         self.assertTrue(all(t["date_added"]=="2026-12-30" for t in first))
 
 
@@ -85,4 +89,18 @@ class ToolsShelfUI(unittest.TestCase):
             assert.match(markup,/data-tool-news="ollama"/);
             assert.match(markup,/1 latest Wire · 2 Radar/);
             assert.match(markup,/Search retained Wire/);
+        """)
+
+    def test_exact_release_source_actions_only_when_configured(self):
+        self.check("""
+            const tool={id:"piper",name:"Piper"};state.sources=[];
+            assert.equal(toolReleasePreview(tool),null);
+            state.sources=[{name:"Piper Releases"},{name:"MCP Inspector Releases"},{name:"MLX Audio Releases"}];
+            state.headlines=[{sourceName:"Piper Releases",headline:"Piper v1.9.3"},{sourceName:"Other",headline:"Piper release"}];
+            assert.deepEqual(toolReleasePreview(tool),{source:"Piper Releases",wire:1});
+            assert.deepEqual(toolReleasePreview({id:"mcp-inspector"}),{source:"MCP Inspector Releases",wire:0});
+            assert.equal(toolReleasePreview({id:"unknown",name:"Piper"}),null);
+            assert.match(toolCard(tool),/data-tool-releases="piper"/);
+            assert.match(toolCard(tool),/1 latest official release headline/);
+            assert.equal(toolNewsPreview(tool).query,'"Piper"');
         """)
