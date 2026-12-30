@@ -498,6 +498,11 @@
     .wire-scope { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-block: 0 14px; }
     .wire-scope .btn { min-height: 44px; max-width: 100%; white-space: normal; }
     .wire-scope .section-note { margin: 0; flex: 1 1 230px; }
+    .share-view { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-block: 10px 14px; }
+    .share-view .btn { min-height: 44px; max-width: 100%; white-space: normal; }
+    .share-view .section-note { margin: 0; overflow-wrap: anywhere; }
+    .share-view input { flex: 1 1 100%; min-width: 0; max-width: 100%; color: var(--text); background: var(--glass-card); border: 0; box-shadow: var(--edge); padding: 10px 12px; border-radius: 9px; min-height: 44px; font-size: 16px; }
+    .share-view [role="status"] { flex-basis: 100%; }
     .wire-options.field { grid-template-columns: minmax(140px, 190px) minmax(130px, 180px) minmax(145px, 300px) auto auto; justify-content: start; align-items: center; gap: 10px; }
     .wire-options.field select { min-width: 0; font-size: .9rem; border-radius: 10px; }
     .wire-options .btn { min-height: 42px; border-radius: 10px; }
@@ -543,6 +548,11 @@
     .filter-actions .btn { font-size: .8rem; }
     .filter-actions:has(details[open]) { flex-wrap: wrap; }
     .filter-actions details[open] { flex-basis: 100%; }
+    .active-facets { display: flex; flex-wrap: wrap; gap: 6px; }
+    .active-facets .facet-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; max-width: 100%; background: var(--glass-card); box-shadow: var(--edge); padding: 6px 10px; border: 0; border-radius: 9px; white-space: normal; text-align: left; font-size: .8rem; overflow-wrap: anywhere; }
+    .facet-chip span:first-child { min-width: 0; overflow-wrap: anywhere; }
+    .facet-chip span:last-child { color: var(--turquoise-400); flex: none; }
+    @media (pointer: coarse) { .active-facets .facet-chip { min-height: 44px; } }
     main:has(.load-error:not([hidden])) .page { display: none; }
     .load-error { margin: 40px auto; max-width: 620px; }
     .load-error p { margin: 12px auto 20px; }
@@ -1126,6 +1136,12 @@
           </button>
           <button class="btn" id="resetWire" type="button" hidden>Clear filters</button>
         </div>
+        <div class="share-view">
+          <button class="btn" type="button" data-share-view="wire" aria-describedby="wireShareHint">Copy view link</button>
+          <span class="section-note" id="wireShareHint">Includes current filters and search.</span>
+          <p class="section-note" id="wireShareStatus" role="status" hidden></p>
+          <input id="wireShareLink" type="text" readonly aria-label="Wire view link" hidden>
+        </div>
         <nav class="desk-nav" id="deskLinks" aria-label="Desks"></nav>
         <div class="timeline-tools" id="timelineTools" hidden>
           <span class="section-note" id="timelineCount" role="status"></span>
@@ -1244,8 +1260,15 @@
               </details>
               <button class="btn" id="clearFilters" type="button" hidden>Clear all filters</button>
               </div>
+              <div class="active-facets" id="activeFacetStrip" role="group" aria-label="Active Radar filters" hidden></div>
             </div>
 
+            <div class="share-view">
+              <button class="btn" type="button" data-share-view="radar" aria-describedby="radarShareHint">Copy view link</button>
+              <span class="section-note" id="radarShareHint">Includes current filters and search.</span>
+              <p class="section-note" id="radarShareStatus" role="status" hidden></p>
+              <input id="radarShareLink" type="text" readonly aria-label="Radar view link" hidden>
+            </div>
             <div class="feed" id="findingsGrid"></div>
             <button class="btn show-more" type="button" id="radarMore" hidden></button>
           </div>
@@ -1377,6 +1400,7 @@
       activityDays: 1,
       range: null,
       statsCounted: false,
+      sharedSelection: {},
       filters: { view: "all", runId: "", priority: "", access: "", barrier: "", category: "", mention: "", period: "", repeat: "", search: "" },
       sort: "top",
       layout: "cards"
@@ -3027,10 +3051,52 @@
         </section>`).join("");
     }
 
-    function renderControls() {
+    function activeRadarFacets() {
       const { priority, access, barrier, category, mention, period, repeat, runId } = state.filters;
-      const active = [priority, access, barrier, category, mention, period, repeat, runId].filter(Boolean).length;
-      byId("activeFilters").textContent = active ? `(${active})` : "";
+      const mentionLabel = MENTION_GROUPS.find(group => group.id === mention)?.label;
+      return [
+        ["priority", priority && `Priority: ${priority}`],
+        ["access", access && `Device: ${access === "Runs locally" ? "Local-use leads" : access}`],
+        ["barrier", barrier && `Level: ${barrier}`],
+        ["category", category && `Category: ${category}`],
+        ["mention", mention && (mention === "any" ? "Any source mention" : `Mentions: ${mentionLabel || mention}`)],
+        ["period", period && `Last ${period} days`],
+        ["repeat", repeat && "Repeat coverage"],
+        ["runId", runId && `Scan: ${runId}`]
+      ].filter(([, label]) => Boolean(label)).map(([key, label]) => ({ key, label }));
+    }
+
+    function activeFacetMarkup(facets = activeRadarFacets()) {
+      return facets.map(({ key, label }) =>
+        `<button type="button" class="facet-chip" data-remove-facet="${key}" aria-label="Remove ${safeText(label[0].toLowerCase() + label.slice(1))}"><span>${safeText(label)}</span><span aria-hidden="true">×</span></button>`).join("");
+    }
+
+    function renderActiveFacets(facets) {
+      const strip = byId("activeFacetStrip");
+      strip.hidden = !facets.length || byId("moreFilters").open;
+      const signature = JSON.stringify(facets);
+      if (strip.dataset.signature !== signature) {
+        strip.dataset.signature = signature;
+        strip.innerHTML = activeFacetMarkup(facets);
+      }
+    }
+
+    function clearRadarFacet(key) {
+      const controls = { priority: els.priorityFilter, access: els.deviceFilter, barrier: els.barrierFilter,
+        category: els.categoryFilter, mention: els.mentionFilter, period: els.radarPeriod,
+        repeat: els.repeatFilter, runId: els.runFilter };
+      if (!Object.hasOwn(controls, key) || !state.filters[key]) return false;
+      state.filters[key] = "";
+      controls[key].value = "";
+      if (key === "category" || key === "runId") delete state.sharedSelection[key];
+      renderFilteredViews();
+      return true;
+    }
+
+    function renderControls() {
+      const facets = activeRadarFacets();
+      byId("activeFilters").textContent = facets.length ? `(${facets.length})` : "";
+      renderActiveFacets(facets);
       els.clearFilters.hidden = !isFilteringRadar() && !byId("moreFilters").open;
       document.querySelectorAll("[data-view]").forEach(button => {
         button.setAttribute("aria-pressed", String(button.dataset.view === state.filters.view));
@@ -3050,17 +3116,21 @@
         const run = state.summaries.find(summary => summary.runId === id);
         return run ? `${shortDay(run.runDate) || id} (${id})` : id;
       };
-      els.runFilter.innerHTML = `<option value="">All scans</option>${runIds.map(id => `<option value="${safeText(id)}">${safeText(label(id))}</option>`).join("")}`;
-      els.runFilter.value = runIds.includes(current) ? current : "";
+      const missing = current && !runIds.includes(current) && state.sharedSelection.runId === current;
+      els.runFilter.innerHTML = `<option value="">All scans</option>${runIds.map(id => `<option value="${safeText(id)}">${safeText(label(id))}</option>`).join("")}${missing ? `<option value="${safeText(current)}">${safeText(current)} (not in this edition)</option>` : ""}`;
+      els.runFilter.value = runIds.includes(current) || missing ? current : "";
       state.filters.runId = els.runFilter.value;
     }
 
     function populateCategoryFilter() {
       const categories = [...new Set(state.findings.map(item => item.category).filter(Boolean))]
         .sort((a, b) => a.localeCompare(b));
-      els.categoryFilter.replaceChildren(new Option("All categories", ""),
-        ...categories.map(category => new Option(category, category)));
-      els.categoryFilter.value = categories.includes(state.filters.category) ? state.filters.category : "";
+      const current = state.filters.category;
+      const missing = current && !categories.includes(current) && state.sharedSelection.category === current;
+      const choices = categories.map(category => new Option(category, category));
+      if (missing) choices.push(new Option(`${current} (not in this edition)`, current));
+      els.categoryFilter.replaceChildren(new Option("All categories", ""), ...choices);
+      els.categoryFilter.value = categories.includes(current) || missing ? current : "";
       state.filters.category = els.categoryFilter.value;
     }
 
@@ -3356,17 +3426,106 @@
 
     /* ---------- Pages ---------- */
 
-    // The site is one file, so its pages are sections switched by the part of the address after "#".
-    function readHash() {
+    // Versioned snapshots are explicit, copyable fragments. The hash remains
+    // client-side; editing a search does not automatically add it to history.
+    const SHARE_MAX_HASH = 4096;
+    const SHARE_MAX_SEARCH = 256;
+    const SHARE_RADAR_ENUMS = {
+      view: ["all", "high", "latest", "frontier", "local"],
+      priority: ["High", "Medium", "Low"],
+      access: ["Phone", "Laptop", "Both", "Runs locally"],
+      barrier: ["No-code", "Low-code", "Code"],
+      mention: ["any", ...MENTION_GROUPS.map(group => group.id)],
+      period: ["7", "30", "60"],
+      repeat: ["repeat"],
+      sort: ["top", "newest"],
+      layout: ["cards", "list"]
+    };
+    const SHARE_WIRE_ENUMS = {
+      period: ["1", "7", "30", "slot"], desk: DESK_IDS,
+      scope: ["all"], scored: ["1"], summaries: ["0"], precise: ["1"]
+    };
+
+    function validShareText(value, max) {
+      return typeof value === "string" && value.length > 0 && value.length <= max &&
+        !/[\u0000-\u001f\u007f]/.test(value);
+    }
+
+    function sharedRange(values) {
+      const start = Number(values.start), end = Number(values.end);
+      const hourly = values.precise === "1";
+      if (!/^\d{12,13}$/.test(values.start || "") || !/^\d{12,13}$/.test(values.end || "") ||
+          !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
+          start < Date.UTC(2000, 0, 1) || end > Date.UTC(2100, 0, 1) ||
+          end <= start || end - start > (hourly ? HOUR_MS + 1 : 26 * HOUR_MS + 1)) return null;
+      const format = value => new Date(value).toLocaleString(undefined, {
+        month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short"
+      });
+      return { start, end, hourly, label: `Shared interval: ${format(start)} – ${format(end)}` };
+    }
+
+    function parseViewHash(rawHash) {
+      const raw = String(rawHash || "").replace(/^#/, "");
+      const question = raw.indexOf("?");
       let hash;
-      try { hash = decodeURIComponent(window.location.hash.slice(1)); }
+      try { hash = decodeURIComponent(question < 0 ? raw : raw.slice(0, question)); }
       catch { return null; }
-      if (PAGES.includes(hash)) return { page: hash, anchor: "" };
-      if (hash.startsWith("desk-") && DESK_IDS.includes(hash.slice(5))) return { page: "wire", anchor: hash };
-      if (hash === "timeline") return { page: "wire", anchor: "", timeline: true };
-      if (["findings", "scan-memo", "watchlist", "tools"].includes(hash)) return { page: "radar", anchor: hash };
-      // Anything else, like the skip link's #main, leaves the current page showing.
-      return null;
+      const place = PAGES.includes(hash) ? { page: hash, anchor: "" } :
+        hash.startsWith("desk-") && DESK_IDS.includes(hash.slice(5)) ? { page: "wire", anchor: hash } :
+        hash === "timeline" ? { page: "wire", anchor: "", timeline: true } :
+        ["findings", "scan-memo", "watchlist", "tools"].includes(hash) ? { page: "radar", anchor: hash } : null;
+      if (question < 0) return place;
+      if (!["radar", "wire", "timeline"].includes(hash)) return null;
+      const invalid = { ...place, invalidView: true };
+      if (raw.length > SHARE_MAX_HASH) return invalid;
+      const query = raw.slice(question + 1);
+      try { decodeURIComponent(query.replace(/\+/g, " ")); }
+      catch { return invalid; }
+      const params = new URLSearchParams(query);
+      if (params.get("v") !== "1") return invalid;
+      const keys = new Set();
+      const values = {};
+      const radar = hash === "radar";
+      const enums = radar ? SHARE_RADAR_ENUMS : SHARE_WIRE_ENUMS;
+      for (const [key, value] of params) {
+        if (keys.has(key)) return invalid;
+        keys.add(key);
+        if (key === "v") continue;
+        if (Object.hasOwn(enums, key)) {
+          if (!enums[key].includes(value)) return invalid;
+        } else if (key === "search") {
+          if (!validShareText(value, SHARE_MAX_SEARCH)) return invalid;
+        } else if ((radar && key === "category") || (!radar && key === "source")) {
+          if (!validShareText(value, 160)) return invalid;
+        } else if (radar && key === "runId") {
+          if (!/^FF-\d{4}-\d{2}-\d{2}-\d{6}(?:-\d{1,5})?$/.test(value)) return invalid;
+        } else if (!radar && (key === "start" || key === "end")) {
+          if (!/^\d{12,13}$/.test(value)) return invalid;
+        } else return invalid;
+        values[key] = value;
+      }
+      if (!radar) {
+        if (values.period === "slot") {
+          if (!sharedRange(values)) return invalid;
+        } else if (values.start || values.end || values.precise) return invalid;
+        if (hash !== "timeline" && values.summaries) return invalid;
+      }
+      return { ...place, anchor: radar ? "findings" : "", shared: values };
+    }
+
+    function makeSharedFragment(page, values) {
+      const params = new URLSearchParams({ v: "1" });
+      for (const [key, value] of Object.entries(values)) {
+        if (value !== "" && value != null) params.set(key, String(value));
+      }
+      const hash = `#${page}?${params}`;
+      if (!parseViewHash(hash)?.shared) throw new Error("These filters cannot be encoded in a valid view link.");
+      return hash;
+    }
+
+    // The site is one file and existing bare hash routes continue to work.
+    function readHash() {
+      return parseViewHash(window.location.hash);
     }
 
     function showPage(page, anchor) {
@@ -3386,6 +3545,17 @@
     function route() {
       const place = readHash();
       if (place) {
+        if (place.invalidView || place.shared) {
+          if (place.invalidView) {
+            setShareStatus(place.page, "This view link is invalid or unsupported. Filters were not changed.");
+          } else if (!hasData) {
+            setShareStatus(place.page, "Waiting for scan data before opening the shared view.");
+          } else {
+            applySharedView(place);
+          }
+          showPage(place.page, place.anchor);
+          return;
+        }
         if (place.page === "wire" && state.timeline !== Boolean(place.timeline)) {
           state.timeline = Boolean(place.timeline);
           renderDesks();
@@ -3412,24 +3582,117 @@
       renderFilteredViews();
     }
 
+    function assignRadarFilters(values = {}, shared = false) {
+      state.filters = { view: "all", runId: "", priority: "", access: "", barrier: "", category: "", mention: "", period: "", repeat: "", search: "" };
+      for (const key of Object.keys(state.filters)) {
+        if (Object.hasOwn(values, key)) state.filters[key] = values[key];
+      }
+      state.sharedSelection = shared ? { category: state.filters.category, runId: state.filters.runId } : {};
+      if (shared) {
+        populateRunFilter();
+        populateCategoryFilter();
+      } else {
+        els.runFilter.value = state.filters.runId;
+        els.categoryFilter.value = state.filters.category;
+      }
+      els.priorityFilter.value = state.filters.priority;
+      els.deviceFilter.value = state.filters.access;
+      els.barrierFilter.value = state.filters.barrier;
+      els.mentionFilter.value = state.filters.mention;
+      els.radarPeriod.value = state.filters.period;
+      els.repeatFilter.value = state.filters.repeat;
+      els.searchFilter.value = state.filters.search;
+    }
+
     function clearFilters(view = "all", mention = "") {
-      state.filters = { view, runId: "", priority: "", access: "", barrier: "", category: "", mention, period: "", repeat: "", search: "" };
-      els.runFilter.value = "";
-      els.priorityFilter.value = "";
-      els.deviceFilter.value = "";
-      els.barrierFilter.value = "";
-      els.categoryFilter.value = "";
-      els.mentionFilter.value = mention;
-      els.radarPeriod.value = "";
-      els.repeatFilter.value = "";
-      els.searchFilter.value = "";
+      assignRadarFilters({ view, mention });
       renderFilteredViews();
     }
 
-    function clearMention() {
-      state.filters.mention = "";
-      els.mentionFilter.value = "";
+    function setShareStatus(page, message, fallback = "") {
+      const status = byId(`${page}ShareStatus`);
+      const input = byId(`${page}ShareLink`);
+      status.textContent = message;
+      status.hidden = !message;
+      input.value = fallback;
+      input.hidden = !fallback;
+    }
+
+    function currentSharedValues(page) {
+      if (page === "radar") return { ...state.filters, sort: state.sort, layout: state.layout };
+      const period = byId("wirePeriod").value;
+      const values = {
+        period, desk: byId("wireDesk").value, source: byId("wireSource").value,
+        scored: byId("wireScored").getAttribute("aria-pressed") === "true" ? "1" : "",
+        scope: state.wireFull ? "all" : "", search: state.filters.search
+      };
+      if (state.timeline && !byId("showSummaries").checked) values.summaries = "0";
+      if (period === "slot" && state.range) {
+        values.start = String(state.range.start);
+        values.end = String(state.range.end);
+        if (state.range.hourly) values.precise = "1";
+      }
+      return values;
+    }
+
+    async function copySharedView(page) {
+      const routeName = page === "wire" && state.timeline ? "timeline" : page;
+      let link;
+      try {
+        const fragment = makeSharedFragment(routeName, currentSharedValues(page));
+        const url = new URL(window.location.href);
+        url.search = "";
+        url.hash = fragment;
+        link = url.href;
+      } catch {
+        setShareStatus(page, "This view cannot be linked. Try a shorter search or clear an unsupported filter.");
+        return;
+      }
+      try {
+        if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") throw new Error("Clipboard unavailable");
+        await navigator.clipboard.writeText(link);
+        setShareStatus(page, "View link copied. The copied link includes the selected filters and search.");
+      } catch {
+        setShareStatus(page, "Copy the selected view link manually. It includes the selected filters and search.", link);
+        const input = byId(`${page}ShareLink`);
+        input.focus();
+        input.select();
+      }
+    }
+
+    function applySharedView(place) {
+      const values = place.shared;
+      if (place.page === "radar") {
+        assignRadarFilters(values, true);
+        state.sort = values.sort || "top";
+        state.layout = values.layout || "cards";
+        byId("moreFilters").open = Boolean(values.priority || values.access || values.barrier ||
+          values.category || values.mention || values.period || values.repeat || values.runId);
+      } else {
+        resetWire();
+        if (values.scope !== "all" && (state.wireFull || wireController)) useLatestWire();
+        assignRadarFilters({ search: values.search || "" });
+        state.timeline = Boolean(place.timeline);
+        if (values.period === "slot") {
+          state.range = sharedRange(values);
+          const option = new Option(state.range.label, "slot");
+          option.id = "wireSlot";
+          byId("wirePeriod").add(option);
+        }
+        byId("wirePeriod").value = values.period || "";
+        byId("wireDesk").value = values.desk || "";
+        chooseWireSource(values.source);
+        byId("wireScored").setAttribute("aria-pressed", String(values.scored === "1"));
+        byId("showSummaries").checked = values.summaries !== "0";
+        els.deskGrid.classList.toggle("hide-summaries", values.summaries === "0");
+      }
+      setShareStatus(place.page, "Opened shared view. Results use the current scan and relative dates are recalculated.");
       renderFilteredViews();
+      if (place.page === "wire" && values.scope === "all") void expandWire();
+    }
+
+    function clearMention() {
+      clearRadarFacet("mention");
     }
 
     function openMention(id) {
@@ -3452,9 +3715,18 @@
         }
         const target = event.target.closest("button");
         if (!target) return;
-        if (target.hasAttribute("data-finding")) {
+        if (target.dataset.shareView === "wire" || target.dataset.shareView === "radar") {
+          void copySharedView(target.dataset.shareView);
+        } else if (target.hasAttribute("data-finding")) {
           const item = state.findings.find(row => row.id === target.dataset.finding);
           if (item) showFinding(item);
+        } else if (target.dataset.removeFacet) {
+          const strip = byId("activeFacetStrip");
+          const previous = Array.from(strip.querySelectorAll("button")).indexOf(target);
+          if (clearRadarFacet(target.dataset.removeFacet)) {
+            const remaining = strip.querySelectorAll("button");
+            (remaining[Math.min(previous, remaining.length - 1)] || byId("moreFilters").querySelector("summary")).focus({ preventScroll: true });
+          }
         } else if (target.dataset.mentionJump) {
           openMention(target.dataset.mentionJump);
         } else if (target.hasAttribute("data-clear-mention")) {
@@ -3498,6 +3770,7 @@
       [[els.runFilter, "runId"], [els.priorityFilter, "priority"], [els.deviceFilter, "access"], [els.barrierFilter, "barrier"], [els.categoryFilter, "category"], [els.mentionFilter, "mention"], [els.radarPeriod, "period"], [els.repeatFilter, "repeat"]].forEach(([element, key]) => {
         element.addEventListener("change", () => {
           state.filters[key] = element.value;
+          if (key === "category" || key === "runId") delete state.sharedSelection[key];
           renderFilteredViews();
         });
       });
