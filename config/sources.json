@@ -1498,6 +1498,26 @@
       "negative_keywords": [],
       "caution": "Community catalog metadata, not verified compatibility. Check the license, model card, supported runtime and memory requirements; gated access may require approval",
       "desk": "Releases"
+    },
+    {
+      "name": "MCP Inspector Releases",
+      "company": "MCP Inspector",
+      "url": "https://github.com/modelcontextprotocol/inspector/releases.atom",
+      "kind": "feed",
+      "enabled": true,
+      "trust_tier": "Tier 1",
+      "desk": "Releases",
+      "wire_only": true,
+      "read_articles": false,
+      "category": "Releases",
+      "cadence_hours": 24,
+      "max_items": 6,
+      "device_access": "Laptop",
+      "technical_barrier": "Code",
+      "positive_keywords": [],
+      "negative_keywords": [],
+      "title_prefix": "MCP Inspector ",
+      "exclude_title_pattern": "(?i)(rc\\d+|alpha|beta|nightly|\\.dev\\d*)"
     }
   ]
 }
