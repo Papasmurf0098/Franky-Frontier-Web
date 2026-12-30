@@ -109,7 +109,7 @@ GitHub Actions, every 3 hours (.github/workflows/scan.yml)
 
 ## Sources
 
-All are in `config/sources.json`, and none needs an account. There are 70. Every source has a `desk`. A source with `wire_only: true` supplies headlines only: nothing from it is scored, and its article pages are never read.
+All are in `config/sources.json`, and none needs an account. There are 71. Every source has a `desk`. A source with `wire_only: true` supplies headlines only: nothing from it is scored, and its article pages are never read.
 
 **The radar sources** are the table below, plus Mistral AI News, Google Developers Blog, Ollama Blog and n8n Blog, added November 13, 2026.
 
@@ -121,6 +121,7 @@ All are in `config/sources.json`, and none needs an account. There are 70. Every
 | Hacker News: Show HN | JSON API, `hacker_news` | New AI tools people built | Tier 3. Shows a caution |
 | GitHub: New local AI | JSON API, `github_repositories` | New LLM repos gaining stars | Tier 3. Unauthenticated search is rate limited and may be shared with other Actions users. Stars can be faked, so it shows a caution |
 | Hugging Face: Trending GGUF | JSON API, `hugging_face_models` | Models that run on a laptop | Tier 3. Shows a caution |
+| Hugging Face: Trending MLX | JSON API, `hugging_face_mlx_models` | Explicit MLX tag/library catalog leads | Tier 3. Community uploads, not verified compatibility or memory fit |
 | OpenRouter: Free models | JSON API, `openrouter_free_models` | Free hosted models | Listing needs no account, but calling a model does, and cards say so |
 | DEV: Top AI posts | JSON API, `dev_articles` | How-to posts | Tier 3. Weakest source so far, so it's the first to cut |
 
@@ -138,6 +139,8 @@ All are in `config/sources.json`, and none needs an account. There are 70. Every
 General feeds (NVIDIA, Meta, CNBC, Engadget, Tom's Hardware, 404 Media) use `require_keywords` to stay on AI. Check a new general feed's real results, because a keyword list lets some off-topic stories through.
 
 **December 30, 2026:** Added the official [MLX Audio releases](https://github.com/Neywa-Labs/mlx-audio/releases) Atom feed as a Wire-only Releases source for practical Apple silicon speech tooling. The project fetcher accepted robots and parsed ten same-repository release entries, five within 30 days; all ten were dated and had summaries. The 24-hour cadence, ten-entry cap, prerelease title filter, and no article reads preserve coverage without changing Radar scores. The [MLX LM release feed](https://github.com/ml-explore/mlx-lm/releases) also parsed, but its newest recorded release was October 16, so it was not added during this audit. GitHub runner access is unverified until a normal scheduled scan after merge.
+
+**December 30, 2026:** Added targeted [MLX Hub catalog](https://huggingface.co/docs/hub/mlx) discovery. A single no-account project-fetcher request with tag filter and 20-result limit returned 20 public rows with explicit MLX tag/library metadata; 16 had repo-creation dates within 60 days and 14 were absent from the current published Wire/Radar snapshot (not proof they are new to retained history). Tasks included text generation, multimodal, speech and image generation. A separate adapter preserves existing generic model fingerprints and confirms metadata on each row. Daily cadence, eight-item cap, Tier 3 and device/memory/license caution; never fetch model pages or imply actual support. Jan and AnythingLLM Atom candidates returned zero and one modification-date signals within 30 days respectively, so were not added on this pass. Normal GitHub runner verification remains pending review and merge.
 
 **Removed on November 14, 2026:** Gizmodo AI and Towards Data Science. Both read fine from a laptop, but on the first GitHub run their `robots.txt` blocked the scanner. Rule 13 says to leave them out.
 
@@ -206,7 +209,7 @@ The notes below describe earlier releases.
 
 **First GitHub run of the news hub, November 14, 2026 (UTC):** a push-triggered run passed every step in about 80 seconds. It restored the real `scan-state` history saved before the wire existed, and published 455 headlines, 127 findings and 33 watchlist items. 67 of 71 sources were read or unchanged. Gizmodo AI and Towards Data Science were blocked by `robots.txt` from GitHub's cloud, and have been removed.
 
-The notes below are from the first release and still hold, except that there are now 70 sources and scans run every 3 hours.
+The notes below are from the first release and still hold, except that there are now 71 sources and scans run every 3 hours.
 
 **Live at <https://papasmurf0098.github.io/Franky-Frontier-Web/>.**
 

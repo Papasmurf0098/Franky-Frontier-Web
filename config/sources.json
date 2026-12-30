@@ -1478,6 +1478,26 @@
       "negative_keywords": [],
       "title_prefix": "MLX Audio ",
       "exclude_title_pattern": "(?i)(rc\\d+|alpha|beta|nightly|\\.dev\\d*)"
+    },
+    {
+      "name": "Hugging Face: Trending MLX",
+      "company": "Hugging Face",
+      "url": "https://huggingface.co/api/models?filter=mlx&sort=trendingScore&direction=-1&limit=20",
+      "kind": "api",
+      "adapter": "hugging_face_mlx_models",
+      "enabled": true,
+      "trust_tier": "Tier 3",
+      "category": "Local Models",
+      "cadence_hours": 24,
+      "max_items": 8,
+      "device_access": "Laptop",
+      "technical_barrier": "Code",
+      "positive_keywords": [
+        "mlx"
+      ],
+      "negative_keywords": [],
+      "caution": "Community catalog metadata, not verified compatibility. Check the license, model card, supported runtime and memory requirements; gated access may require approval",
+      "desk": "Releases"
     }
   ]
 }

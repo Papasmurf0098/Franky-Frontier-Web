@@ -221,10 +221,45 @@ def hugging_face_papers(data: object) -> List[Dict]:
     return entries
 
 
+def hugging_face_mlx_models(data: object) -> List[Dict]:
+    """Public Hub catalog leads with explicit MLX tag or library metadata."""
+    entries = []
+    for model in _rows(data):
+        tags = [tag for tag in model.get("tags", []) if isinstance(tag, str)] if isinstance(model.get("tags"), list) else []
+        if "mlx" not in tags and model.get("library_name") != "mlx":
+            continue
+        if model.get("private") is True or model.get("disabled") is True:
+            continue
+        for entry in hugging_face_models([model]):
+            licence = next((tag.split(":", 1)[1] for tag in tags if tag.startswith("license:")), "")
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", licence):
+                licence = ""
+            # Stable source-specific wording: do not alter the generic Hub
+            # adapter's existing title/summary fingerprints.
+            entry["summary"] = "Trending MLX catalog model on Hugging Face%s." % (", license %s" % licence if licence else "")
+            signal = entry["signal"]
+            for key, label in (("pipeline_tag", "task tag"), ("library_name", "library tag")):
+                value = model.get(key)
+                if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", value) and label + ":" not in signal:
+                    signal += "; %s: %s" % (label, value)
+            gated = model.get("gated")
+            if "gated access" not in signal:
+                if gated == "manual":
+                    signal += "; gated access (manual approval)"
+                elif gated == "auto":
+                    signal += "; gated access (automatic approval mode)"
+                elif gated is True:
+                    signal += "; gated access (account and request required)"
+            entry["signal"] = signal + "; MLX catalog metadata, not verified compatibility or memory fit"
+            entries.append(entry)
+    return entries
+
+
 ADAPTERS: Dict[str, Callable[[object], List[Dict]]] = {
     "hacker_news": hacker_news,
     "github_repositories": github_repositories,
     "hugging_face_models": hugging_face_models,
+    "hugging_face_mlx_models": hugging_face_mlx_models,
     "hugging_face_papers": hugging_face_papers,
     "openrouter_free_models": openrouter_free_models,
     "dev_articles": dev_articles,
