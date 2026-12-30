@@ -1231,6 +1231,7 @@
           </select>
           <select id="wireDesk" aria-label="Filter by desk"><option value="">All desks</option></select>
           <select id="wireEventType" aria-label="Filter by recorded source event type"><option value="">All event types</option></select>
+          <select id="wireTask" aria-label="Filter by recorded task leads" aria-describedby="wireTaskNote"><option value="">All headlines</option></select>
           <select id="wireFamily" aria-label="Filter by recorded publisher family, not story subject" title="Recorded publisher family (not story subject)"><option value="">All publisher families</option></select>
           <select id="wireSource" aria-label="Filter by source, with matching headline counts"><option value="">All sources</option></select>
           <button type="button" class="btn" id="wireScored" aria-pressed="false">
@@ -1241,6 +1242,7 @@
           <button type="button" class="btn" id="wireObserved" aria-pressed="false" aria-describedby="wireObservationNote">Observed again <span id="wireObservedCount"></span></button>
           <button class="btn" id="resetWire" type="button" hidden>Clear filters</button>
         </div>
+        <p class="section-note" id="wireTaskNote" hidden>Task leads are recorded source mentions or exact catalog tags, including comparisons or limitations. They are not scores or confirmed capabilities.</p>
         <p class="section-note" id="wireEventTypeNote" hidden>Source channel or recorded publisher format, not confirmation of availability or publication time. Some release feeds supply modification dates only.</p>
         <p class="section-note" id="wireFamilyNote" hidden>Publisher family groups recorded sources, not the subject of a story.</p>
         <button class="btn" id="wireFamilyHealth" type="button" hidden>Check this configured family’s sources</button>
@@ -1447,6 +1449,10 @@
               </div>
               <p class="section-note" id="radarSortNote" hidden>Recorded at-home usefulness first: one saved heuristic component, not a benchmark or verified compatibility.</p>
               <div class="active-facets" id="activeFacetStrip" role="group" aria-label="Active Radar filters" hidden></div>
+              <div class="share-view" id="radarTaskWireAction" hidden>
+                <button class="btn" type="button" id="radarTaskWire" aria-describedby="radarTaskWireHint">Browse retained Wire for this task</button>
+                <span class="section-note" id="radarTaskWireHint">Keeps your search; excludes Radar-only filters.</span>
+              </div>
             </div>
 
             <div class="share-view">
@@ -2463,6 +2469,12 @@
       const ids = new Set(taskEvidence(item).map(match => match.id));
       return ids.size ? `<div class="mention-actions">${TASK_GROUPS.filter(group => ids.has(group.id)).map(group =>
         `<button class="btn" type="button" data-task-jump="${group.id}">Find all ${safeText(group.label)} leads</button>`).join("")}</div>` : "";
+    }
+
+    function wireTaskLeadMarkup(item, choice=byId("wireTask")?.value||"") {
+      if (!choice) return "";
+      const evidence=taskEvidence(item).filter(match=>choice==="any"||match.id===choice);
+      return evidence.length?`<p class="mention-note"><b>Task leads</b> · ${taskEvidenceLabels(evidence)}</p>`:"";
     }
 
     function activeTaskNote(item) {
@@ -3829,6 +3841,7 @@
               <h4>${wireTitle(item)}</h4>
               ${item.summary ? `<p class="timeline-summary">${captureSummaryMarkup(item)}</p>` : ""}
               ${wireCatalogNote(item)}
+              ${wireTaskLeadMarkup(item)}
               ${item.signal ? `<p class="card-note">${captureSignalMarkup(item)}</p>` : ""}
             </div>
             <div class="timeline-source">
@@ -3970,10 +3983,11 @@
 
     // Count what each source would show under every filter except the source itself.
     // This also provides the exact result pool, so the selector and results cannot disagree.
-    function selectWireRows(items, { source, family, eventType, desk, range, onlyScored, onlyWatched, onlyObserved, runId, sinceRun, recordUrl, recordSource }) {
+    function selectWireRows(items, { source, family, eventType, task, desk, range, onlyScored, onlyWatched, onlyObserved, runId, sinceRun, recordUrl, recordSource }) {
       const pool = [];
       const sourceCounts = new Map(), familyCounts = new Map(), eventCounts = new Map(Object.keys(WIRE_EVENT_LABELS).map(key=>[key,0]));
-      let scoredCount = 0, watchedCount = 0, observedCount = 0, potentialTotal = 0, familyTotal = 0, eventTotal = 0;
+      const taskCounts=new Map(TASK_GROUPS.map(group=>[group.id,0]));
+      let scoredCount = 0, watchedCount = 0, observedCount = 0, potentialTotal = 0, familyTotal = 0, eventTotal = 0, taskTotal=0, taskAny=0;
       for (const item of items) {
         const name = item.sourceName, familyName = recordedPublisherFamily(item);
         if (name && !sourceCounts.has(name)) sourceCounts.set(name, 0);
@@ -3986,10 +4000,18 @@
         const sourceMatches = !source || name === source;
         const familyMatches = !family || familyName === family;
         const event = wireEventType(item), eventMatches = !eventType || eventType===event;
-        if (eventMatches && familyMatches && sourceMatches && isScored && (!onlyWatched || isWatched) && (!onlyObserved || isObserved)) scoredCount++;
-        if (eventMatches && familyMatches && sourceMatches && isWatched && (!onlyScored || isScored) && (!onlyObserved || isObserved)) watchedCount++;
-        if (eventMatches && familyMatches && sourceMatches && isObserved && (!onlyScored || isScored) && (!onlyWatched || isWatched)) observedCount++;
+        const taskIds=new Set(taskEvidence(item).map(match=>match.id));
+        const taskMatches=!task || (task==="any"?taskIds.size>0:taskIds.has(task));
+        if (taskMatches && eventMatches && familyMatches && sourceMatches && isScored && (!onlyWatched || isWatched) && (!onlyObserved || isObserved)) scoredCount++;
+        if (taskMatches && eventMatches && familyMatches && sourceMatches && isWatched && (!onlyScored || isScored) && (!onlyObserved || isObserved)) watchedCount++;
+        if (taskMatches && eventMatches && familyMatches && sourceMatches && isObserved && (!onlyScored || isScored) && (!onlyWatched || isWatched)) observedCount++;
         if ((onlyScored && !isScored) || (onlyWatched && !isWatched) || (onlyObserved && !isObserved)) continue;
+        if (sourceMatches && familyMatches && eventMatches) {
+          taskTotal++;
+          if(taskIds.size) taskAny++;
+          for(const id of taskIds) taskCounts.set(id,(taskCounts.get(id)||0)+1);
+        }
+        if (!taskMatches) continue;
         if (eventMatches && familyMatches) {
           potentialTotal++;
           if (name) sourceCounts.set(name, sourceCounts.get(name) + 1);
@@ -4004,10 +4026,10 @@
           if (eventMatches) pool.push(item);
         }
       }
-      return { pool, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal, familyCounts, familyTotal,eventCounts,eventTotal };
+      return { pool, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal, familyCounts, familyTotal,eventCounts,eventTotal,taskCounts,taskTotal,taskAny };
     }
 
-    function renderWireOptions(sourceCounts, potentialTotal, familyCounts = new Map(), familyTotal = 0, eventCounts=new Map(),eventTotal=0) {
+    function renderWireOptions(sourceCounts, potentialTotal, familyCounts = new Map(), familyTotal = 0, eventCounts=new Map(),eventTotal=0,taskCounts=new Map(),taskTotal=0,taskAny=0) {
       const select = byId("wireSource");
       const current = select.value;
       const choices = [["All sources (" + potentialTotal + ")", ""]];
@@ -4027,6 +4049,12 @@
         [`All event types (${eventTotal})`,""],
         ...Object.entries(WIRE_EVENT_LABELS).map(([key,label])=>[`${label} (${eventCounts.get(key)||0})`,key])
       ],eventSelect.value);
+      const taskSelect=byId("wireTask");
+      if (taskSelect) renderCountedOptions(taskSelect,[
+        [`All headlines (${taskTotal})`,""],
+        [`Any recorded task (${taskAny})`,"any"],
+        ...TASK_GROUPS.map(group=>[`${group.label} (${taskCounts.get(group.id)||0})`,group.id])
+      ],taskSelect.value);
       const familySelect = byId("wireFamily");
       if (familySelect) {
         const currentFamily=familySelect.value;
@@ -4056,6 +4084,7 @@
       byId("wireSource").value = "";
       if (byId("wireFamily")) byId("wireFamily").value="";
       if (byId("wireEventType")) byId("wireEventType").value="";
+      if (byId("wireTask")) byId("wireTask").value="";
     }
 
     function chooseWireSource(source) {
@@ -4073,11 +4102,11 @@
       select.value=family||"";
     }
 
-    function openWire({ days, desk, source, family, eventType, range, anchor, retained = false, search = "", runId = "" } = {}) {
+    function openWire({ days, desk, source, family, eventType, task, range, anchor, retained = false, search = "", runId = "" } = {}) {
       resetWire();
       state.wireRun = scanRunId(runId);
       // Home charts and source counts describe the fast latest view, not the full archive.
-      if (!retained && (days || desk || source || family || eventType || range || state.page === "home") && (state.wireFull || wireController)) useLatestWire();
+      if (!retained && (days || desk || source || family || eventType || task || range || state.page === "home") && (state.wireFull || wireController)) useLatestWire();
       els.searchFilter.value = state.filters.search = search;
       if (range) {
         const option = new Option(range.label, "slot");
@@ -4090,6 +4119,7 @@
       chooseWireSource(source);
       chooseWireFamily(family);
       if (byId("wireEventType")) byId("wireEventType").value=eventType||"";
+      if (byId("wireTask")) byId("wireTask").value=task||"";
       renderFilteredViews();
       go(anchor || "wire");
       if (retained) void expandWire();
@@ -4106,6 +4136,7 @@
           <h4>${wireTitle(item)}</h4>
           ${first && item.summary ? `<p class="desk-summary">${captureSummaryMarkup(item)}</p>` : ""}
           ${wireCatalogNote(item)}
+          ${wireTaskLeadMarkup(item)}
           <p class="wire-meta"><span class="wire-source">${safeText(item.sourceName)}</span>${whenTag(item)}${wireObservationMarkup(item)}${item.signal ? `<span>${captureSignalMarkup(item)}</span>` : ""}${hnDiscussionAction(item)}${wireScore(item)}</p>
         </li>`;
     }
@@ -4145,7 +4176,9 @@
       const searching = isSearching();
       const period = byId("wirePeriod").value;
       const range = period === "slot" ? state.range : period ? periodRange(Number(period)) : null;
-      const source = byId("wireSource").value, family = byId("wireFamily")?.value || "", eventType=byId("wireEventType")?.value||"";
+      const source = byId("wireSource").value, family = byId("wireFamily")?.value || "", eventType=byId("wireEventType")?.value||"",task=byId("wireTask")?.value||"";
+      const taskNote=byId("wireTaskNote");
+      if (taskNote) taskNote.hidden=!task;
       const eventNote=byId("wireEventTypeNote");
       if (eventNote) eventNote.hidden=!eventType;
       const familyNote=byId("wireFamilyNote");
@@ -4169,9 +4202,9 @@
       const onlyObserved = observedButton.getAttribute("aria-pressed") === "true";
       const observationAvailable = state.meta.schemaVersion === DATA_SCHEMA_VERSION;
       const runId = state.wireRun, sinceRun = state.wireSince, recordUrl = state.wireRecordUrl, recordSource = state.wireRecordSource;
-      const filtered = Boolean(searching || range || source || family || eventType || deskId || onlyScored || onlyWatched || onlyObserved || runId || sinceRun || recordUrl);
+      const filtered = Boolean(searching || range || source || family || eventType || task || deskId || onlyScored || onlyWatched || onlyObserved || runId || sinceRun || recordUrl);
       const items = wireHeadlines();
-      const { pool: matchedPool, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal, familyCounts, familyTotal,eventCounts,eventTotal } = selectWireRows(items, { source, family, eventType, desk: deskId, range, onlyScored, onlyWatched, onlyObserved, runId, sinceRun, recordUrl, recordSource });
+      const { pool: matchedPool, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal, familyCounts, familyTotal,eventCounts,eventTotal,taskCounts,taskTotal,taskAny } = selectWireRows(items, { source, family, eventType, task, desk: deskId, range, onlyScored, onlyWatched, onlyObserved, runId, sinceRun, recordUrl, recordSource });
       const captureAvailable=state.timeline && Boolean(sinceRun), observationOrderAvailable=onlyObserved && observationAvailable;
       const byCapture=captureAvailable && state.wireObservationOrder==="capture";
       const byObservation = observationOrderAvailable && state.wireObservationOrder === "latest";
@@ -4204,7 +4237,7 @@
         byId("wireRecordNote").textContent = recordUrl
           ? `Exact saved headline URL and recorded publisher: ${recordSource}. ${state.wireFull ? "Full retained Wire loaded." : "Latest view only; older matches may require loading the full Wire."}` : "";
       }
-      renderWireOptions(sourceCounts, potentialTotal, familyCounts, familyTotal,eventCounts,eventTotal);
+      renderWireOptions(sourceCounts, potentialTotal, familyCounts, familyTotal,eventCounts,eventTotal,taskCounts,taskTotal,taskAny);
       const total = items.length;
       const sources = new Set(pool.map(item => item.sourceName).filter(Boolean)).size;
       const desks = DESKS.filter(desk => !filtered || pool.some(item => item.desk === desk.id));
@@ -4938,6 +4971,8 @@
       const facets = activeRadarFacets();
       byId("activeFilters").textContent = facets.length ? `(${facets.length})` : "";
       renderActiveFacets(facets);
+      const taskWireAction=byId("radarTaskWireAction");
+      if (taskWireAction) taskWireAction.hidden=!state.filters.task;
       els.clearFilters.hidden = !isFilteringRadar() && !byId("moreFilters").open;
       document.querySelectorAll("[data-view]").forEach(button => {
         button.setAttribute("aria-pressed", String(button.dataset.view === state.filters.view));
@@ -6659,7 +6694,7 @@
       wire:["linked","unlinked","unknown"],review:["recent","month","older","unknown"],
       sort:["newest","oldest-review"],scope:["all","latest"],expanded:["1"]};
     const SHARE_WIRE_ENUMS = {
-      period: ["1", "7", "30", "slot"], desk: DESK_IDS, eventType: Object.keys(WIRE_EVENT_LABELS),
+      period: ["1", "7", "30", "slot"], desk: DESK_IDS, eventType: Object.keys(WIRE_EVENT_LABELS), task:["any",...TASK_GROUPS.map(group=>group.id)],
       scope: ["all"], scored: ["1"], watched: ["1"], observed: ["1"], observationOrder: ["latest","capture"], summaries: ["0"], precise: ["1"]
     };
 
@@ -6946,7 +6981,7 @@
       if (page === "radar") return { ...state.filters, sort: state.sort, layout: state.layout };
       const period = byId("wirePeriod").value;
       const values = {
-        period, desk: byId("wireDesk").value, source: byId("wireSource").value, family: byId("wireFamily")?.value||"", eventType: byId("wireEventType")?.value||"",
+        period, desk: byId("wireDesk").value, source: byId("wireSource").value, family: byId("wireFamily")?.value||"", eventType: byId("wireEventType")?.value||"", task:byId("wireTask")?.value||"",
         scored: byId("wireScored").getAttribute("aria-pressed") === "true" ? "1" : "",
         watched: byId("wireWatched").getAttribute("aria-pressed") === "true" ? "1" : "",
         observed: byId("wireObserved").getAttribute("aria-pressed") === "true" ? "1" : "",
@@ -7185,6 +7220,7 @@
         chooseWireSource(values.source);
         chooseWireFamily(values.family);
         if (byId("wireEventType")) byId("wireEventType").value=values.eventType||"";
+        if (byId("wireTask")) byId("wireTask").value=values.task||"";
         byId("wireScored").setAttribute("aria-pressed", String(values.scored === "1"));
         byId("wireWatched").setAttribute("aria-pressed", String(values.watched === "1"));
         byId("wireObserved").setAttribute("aria-pressed", String(values.observed === "1"));
@@ -7530,6 +7566,12 @@
         state.radarShown += RADAR_STEP;
         renderFeed();
         els.findingsGrid.querySelectorAll(".card h4 a")[previous]?.focus({ preventScroll: true });
+      });
+      byId("radarTaskWire").addEventListener("click",()=>{
+        const task=state.filters.task;
+        if (task!=="any" && !TASK_GROUPS.some(group=>group.id===task)) return;
+        openWire({task,search:state.filters.search,retained:true,anchor:"timeline"});
+        requestAnimationFrame(()=>byId("desksTitle").focus({preventScroll:true}));
       });
       document.querySelector(".wire-options").addEventListener("change", () => {
         resetWireCount();
