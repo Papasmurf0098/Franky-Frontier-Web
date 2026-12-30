@@ -664,6 +664,19 @@
     .more-filters summary { display: inline-flex; align-items: center; gap: 10px; min-height: 36px; font-size: 0.86rem; font-weight: 500; color: var(--text-faint); }
     .more-filters summary:hover { color: var(--text); }
     .quick-view-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 8px; margin: 8px 0; }
+    .compare-panel { display: grid; gap: 12px; padding: 12px; border-radius: var(--radius-s); background: rgba(255,255,255,.035); }
+    .compare-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .compare-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); gap: 10px; }
+    .compare-card { min-width: 0; padding: 12px; display: grid; gap: 9px; border-radius: var(--radius-s); box-shadow: inset 0 0 0 1px var(--line); overflow-wrap: anywhere; }
+    .compare-card h4 { font-size: .95rem; line-height: 1.35; }
+    .compare-card dl { display: grid; gap: 4px; margin: 0; font-size: .8rem; }
+    .compare-card dt { color: var(--text-faint); font-weight: 600; }
+    .compare-card dd { margin: 0 0 5px; color: var(--text-soft); }
+    .compare-actions .btn, .compare-card .btn, .compare-choice-group .btn { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+    .compare-choice[aria-disabled="true"] { opacity: .65; }
+    .compare-choice-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+    .top-item .compare-choice-group { grid-column: 2 / -1; }
+    .compare-choice[aria-pressed="true"] { color: var(--turquoise-200); }
     .quick-view-grid .btn { justify-content: space-between; align-items: center; min-height: 44px; text-align: left; border-radius: var(--radius-s); gap: 8px; white-space: normal; overflow-wrap: anywhere; }
     .quick-view-count { flex: none; color: var(--text-faint); font-size: .77rem; }
     .more-filters .quick-view-summary { min-height: 44px; }
@@ -1384,12 +1397,24 @@
             <div class="share-view">
               <button class="btn" type="button" data-share-view="radar" aria-describedby="radarShareHint">Copy view link</button>
               <button class="btn" id="copyRadarShortlist" type="button" disabled aria-describedby="radarShareHint">Copy shortlist</button>
+              <button class="btn" id="compareToggle" type="button" aria-expanded="false" aria-controls="comparePanel">Compare findings</button>
               <span class="section-note" id="radarShareHint">Link includes filters and search; shortlist includes up to 10 findings but omits search text.</span>
               <p class="section-note" id="radarShareStatus" role="status" hidden></p>
               <input id="radarShareLink" type="text" readonly aria-label="Radar view link" hidden>
               <p class="section-note" id="radarShortlistStatus" role="status" hidden></p>
               <textarea id="radarShortlistText" readonly aria-label="Radar shortlist text" hidden></textarea>
             </div>
+            <section class="compare-panel" id="comparePanel" aria-labelledby="compareTitle" hidden>
+              <h3 id="compareTitle" tabindex="-1">Compare up to three findings</h3>
+              <p class="section-note">Choose findings from any Radar filter. Recorded evidence is a lead, not a benchmark or verified compatibility. Selections last only on this page.</p>
+              <div class="compare-actions">
+                <button class="btn" id="clearCompared" type="button">Clear selections</button>
+                <button class="btn" id="copyCompared" type="button">Copy selected</button>
+                <button class="btn" id="returnCompareResult" type="button" hidden>Back to finding</button>
+              </div>
+              <p class="section-note" id="compareStatus" role="status"></p>
+              <div class="compare-grid" id="compareGrid"></div>
+            </section>
             <div class="feed" id="findingsGrid"></div>
             <button class="btn show-more" type="button" id="radarMore" hidden></button>
           </div>
@@ -1627,6 +1652,10 @@
       findingsByUrl: new Map(),
       watchByUrl: new Map(),
       radarShown: RADAR_STEP,
+      compareMode: false,
+      compareKeys: [],
+      compareNotice: "",
+      compareReturnKey: "",
       asOf: Date.now(),
       activityDays: 1,
       range: null,
@@ -4029,6 +4058,129 @@
       return radarTop().slice(0, TOP_STORIES);
     }
 
+    const COMPARE_LIMIT = 3;
+
+    function compareKey(item) {
+      return typeof item?.id === "string" && item.id && safeUrl(item.sourceUrl) &&
+        typeof item.sourceName === "string" && item.sourceName.trim()
+        ? JSON.stringify([item.id,item.sourceUrl,item.sourceName]) : "";
+    }
+
+    function comparedRows() {
+      if (!state.compareKeys.length) return [];
+      const byKey = new Map();
+      for (const item of state.findings) {
+        const key = compareKey(item);
+        if (key) byKey.set(key,byKey.has(key) ? null : item);
+      }
+      return state.compareKeys.map(key=>byKey.get(key)).filter(Boolean);
+    }
+
+    function pruneCompared() {
+      const keep = new Set(comparedRows().map(compareKey));
+      const removed = state.compareKeys.length - keep.size;
+      if (removed) {
+        state.compareKeys = state.compareKeys.filter(key=>keep.has(key));
+        state.compareNotice = removed === 1 ? "1 selection was removed because its exact identity is no longer retained." : `${removed} selections were removed because their exact identities are no longer retained.`;
+      }
+      return removed;
+    }
+
+    function toggleCompare(key) {
+      if (!state.compareMode || !key) return false;
+      const selected = state.compareKeys.indexOf(key);
+      if (selected >= 0) {
+        state.compareKeys.splice(selected,1);
+        state.compareNotice = "Removed selection.";
+        return true;
+      }
+      if (state.findings.filter(item=>compareKey(item)===key).length !== 1) return false;
+      if (state.compareKeys.length >= COMPARE_LIMIT) {
+        state.compareNotice = "Three selected. Remove one before adding another.";
+        return false;
+      }
+      state.compareKeys.push(key);
+      state.compareNotice = "Added selection.";
+      return true;
+    }
+
+    function compareButton(item) {
+      const key = compareKey(item);
+      if (!state.compareMode || !key) return "";
+      const selected = state.compareKeys.includes(key);
+      return `<div class="compare-choice-group">
+        <button class="btn compare-choice" type="button" data-compare-key="${safeText(key)}" aria-pressed="${selected}" aria-disabled="${!selected && state.compareKeys.length>=COMPARE_LIMIT}" aria-label="${safeText("Compare "+displayHeadline(item))}">Compare</button>
+        <button class="btn" type="button" data-compare-jump="${safeText(key)}"${selected && state.compareKeys.length>=2 ? "" : " hidden"}>View comparison</button>
+      </div>`;
+    }
+
+    function compareCard(item) {
+      const hub = effectiveHubEvidence(item), tasks = taskEvidence(item), mentions = sourceMentions(item), watch = watchRowsFor(item.sourceUrl);
+      const field = (label,value) => `<dt>${safeText(label)}</dt><dd>${safeText(value || "Not recorded")}</dd>`;
+      const taskText = tasks.map(row=>`${row.term} (${row.field})`).slice(0,3).join(" · ");
+      const sourceText = mentions.map(row=>row.term).slice(0,3).join(" · ");
+      const needs = watch.map(row=>row.needs).filter(Boolean);
+      const license = hub ? `${hubLicenseLabel(hub.license,hub.licenseConflict)} · access gate: ${hub.gating || "not recorded"}${hub.isLater ? " · observed "+hub.observedAt : " · at capture"} (not verified rights or access)` : "No scoped Hub evidence recorded";
+      return `<article class="compare-card">
+        <h4>${storyTitle(item)}</h4>
+        <dl>
+          ${field("Saved heuristic score", `${Number.isFinite(item.score)?item.score:"Unknown"} · ${item.priority||"Unrated"} (not a benchmark)`)}
+          ${field("Source", [item.sourceName,item.sourceTier].filter(Boolean).join(" · "))}
+          ${field(findingDateKind(item)||"Recorded date",item.date)}
+          ${field("Recorded access",item.access)}
+          ${field("Recorded summary",shortlistLine(displaySummary(item),160))}
+          ${field("At home",practicalGuidance(item))}
+          ${field("Task leads",taskText ? taskText+" (not verified capability)" : "No recorded task lead")}
+          ${field("Source mentions",sourceText ? sourceText+" (not verified support)" : "No recorded platform mention")}
+          ${field("Hub catalog evidence",license)}
+          ${field("Needs confirmation",needs.length ? needs.slice(0,2).join(" · ")+(needs.length>2?" · More in details":"") : "No recorded confirmation need; not verification")}
+        </dl>
+        ${scoreButton(item)}
+        <button class="btn" type="button" data-remove-compare="${safeText(compareKey(item))}" aria-label="${safeText("Remove "+displayHeadline(item)+" from comparison")}">Remove selection</button>
+      </article>`;
+    }
+
+    let compareVisible = new Set(), previousCompareMarkup = null;
+    function renderComparison(matches) {
+      const panel = byId("comparePanel");
+      if (!panel) return;
+      if (matches) compareVisible = new Set(matches.map(compareKey));
+      const rows = comparedRows(), toggle = byId("compareToggle");
+      toggle.setAttribute("aria-expanded",String(state.compareMode));
+      toggle.textContent = state.compareMode ? "Hide comparison" : `Compare findings${rows.length ? " ("+rows.length+")" : ""}`;
+      toggle.disabled = !state.findings.length && !rows.length && !state.compareMode;
+      panel.hidden = !state.compareMode;
+      if (!state.compareMode) return;
+      byId("clearCompared").disabled = !rows.length;
+      byId("copyCompared").disabled = !rows.length;
+      byId("returnCompareResult").hidden = !state.compareReturnKey;
+      const outside = rows.filter(item=>!compareVisible.has(compareKey(item))).length;
+      const message = `${rows.length} of 3 selected.${outside ? " "+outside+" outside current filters." : ""}${rows.length<2 ? " Choose at least two to compare." : ""}${state.compareNotice ? " "+state.compareNotice : ""}`;
+      const status = byId("compareStatus");
+      if (status.textContent !== message) status.textContent = message;
+      const grid = byId("compareGrid"), markup = rows.map(compareCard).join("");
+      if (previousCompareMarkup !== markup) {
+        const focused = document.activeElement;
+        const removeKey = grid.contains(focused) ? focused.getAttribute("data-remove-compare") : null;
+        grid.innerHTML = markup;
+        previousCompareMarkup = markup;
+        if (removeKey) {
+          const buttons = [...grid.querySelectorAll("[data-remove-compare]")];
+          (buttons.find(button=>button.dataset.removeCompare===removeKey) || buttons[0] || byId("compareToggle")).focus({preventScroll:true});
+        }
+      }
+    }
+
+    function syncCompareButtons() {
+      document.querySelectorAll("[data-compare-key]").forEach(button=>{
+        const selected = state.compareKeys.includes(button.dataset.compareKey);
+        button.setAttribute("aria-pressed",String(selected));
+        button.setAttribute("aria-disabled",String(!selected && state.compareKeys.length>=COMPARE_LIMIT));
+        const jump = button.parentElement.querySelector("[data-compare-jump]");
+        if (jump) jump.hidden = !selected || state.compareKeys.length<2;
+      });
+    }
+
     function renderTopStories() {
       const stories = isFilteringRadar() || state.sort === "newest" ? [] : topStories();
       els.topStories.hidden = !stories.length;
@@ -4038,6 +4190,7 @@
           <h3>${storyTitle(item)}</h3>
           ${metaLine(item)}
           ${scoreButton(item)}
+          ${compareButton(item)}
         </li>`).join("");
     }
 
@@ -4064,6 +4217,7 @@
           ${note ? `<p class="card-note">${captureNotesMarkup(item, note)}</p>` : ""}
           ${chips(item)}
           ${scoreButton(item)}
+          ${compareButton(item)}
         </article>`;
     }
 
@@ -4145,6 +4299,7 @@
       renderRadarSourceOptions(selection);
       renderQuickViews();
       const matches = selection.matches.sort(sorter);
+      renderComparison(matches);
       const shortlistButton = byId("copyRadarShortlist");
       shortlistButton.disabled = !matches.length;
       shortlistButton.textContent = matches.length ? `Copy shortlist (${Math.min(10, matches.length)})` : "Copy shortlist";
@@ -5061,12 +5216,21 @@
       renderTiles();
     }
 
+    function renderRadarResults() {
+      const focusedKey = document.activeElement?.getAttribute?.("data-compare-key");
+      renderTopStories();
+      renderFeed();
+      if (focusedKey) {
+        const exact = [...document.querySelectorAll("[data-compare-key]")].find(button=>button.dataset.compareKey===focusedKey);
+        (exact || byId("compareToggle")).focus({preventScroll:true});
+      }
+    }
+
     function renderFilteredViews(reset = true) {
       if (reset) state.radarShown = RADAR_STEP;
       renderControls();
       renderDesks();
-      renderTopStories();
-      renderFeed();
+      renderRadarResults();
     }
 
     function renderAll() {
@@ -5094,6 +5258,7 @@
       state.wireFull = false;
       state.headlines = data.headlines;
       state.findings = data.findings;
+      pruneCompared();
       quickCountCache = null;
       updateRadarHistoryNote();
       state.findingsByUrl = indexFindings(data.findings);
@@ -5243,8 +5408,7 @@
           state.asOf = now;
           if (dayChanged) {
             updateRadarHistoryNote();
-            renderTopStories();
-            renderFeed();
+            renderRadarResults();
             renderWatchlist();
           }
           // Nothing new, but "3h ago" and the 24-hour counts keep aging.
@@ -5575,20 +5739,20 @@
       return chars.length > limit ? chars.slice(0, limit - 1).join("") + "…" : clean;
     }
 
-    function buildRadarShortlist() {
-      const selection = selectRadarRows(state.findings, getLatestFindingRunId());
-      const matches = selection.matches.sort(state.sort === "newest" ? byNewest : byTop);
-      const items = matches.slice(0, 10);
+    function buildRadarShortlist(selected = null) {
+      const explicit = Array.isArray(selected);
+      const matches = explicit ? selected : selectRadarRows(state.findings, getLatestFindingRunId()).matches.sort(state.sort === "newest" ? byNewest : byTop);
+      const items = matches.slice(0, explicit ? COMPARE_LIMIT : 10);
       if (!items.length) return { count: 0, total: 0, text: "" };
       const viewLabels = { high: "High priority", latest: "Latest findings", frontier: "Frontier", local: "Local-use leads" };
       const facets = activeRadarFacets().map(facet => shortlistLine(facet.label));
       if (viewLabels[state.filters.view]) facets.unshift(viewLabels[state.filters.view]);
       if (state.filters.search) facets.push("Search applied (query omitted)");
       const lines = [
-        "Franky Frontier — Radar shortlist",
+        explicit ? "Franky Frontier — Selected findings" : "Franky Frontier — Radar shortlist",
         `Snapshot: ${shortlistLine(state.meta.generatedAt) || "Unknown"}`,
-        `First ${items.length} of ${matches.length} matching findings · ${state.sort === "newest" ? "Newest first" : "Top ranked"}`,
-        `Filters: ${facets.length ? facets.join(" · ") : "None"}`,
+        explicit ? `${items.length} explicitly selected findings · selection order (not ranked)` : `First ${items.length} of ${matches.length} matching findings · ${state.sort === "newest" ? "Newest first" : "Top ranked"}`,
+        explicit ? "Selections may include findings outside current filters; search omitted." : `Filters: ${facets.length ? facets.join(" · ") : "None"}`,
         "Source statements and scanner guidance are leads, not verified compatibility or availability. Recheck the original sources."
       ];
       items.forEach((item, index) => {
@@ -5598,6 +5762,10 @@
         if (summary) lines.push(`   Recorded summary: ${summary}`);
         const guidance = shortlistLine(practicalGuidance(item), 180);
         if (guidance) lines.push(`   At home: ${guidance}`);
+        if (explicit) {
+          lines.push(`   Recorded access: ${shortlistLine(item.access)||"Not recorded"}`);
+          lines.push(`   Saved heuristic score: ${Number.isFinite(item.score)?item.score:"Unknown"} (not a benchmark)`);
+        }
         if (RADAR_STATUSES.includes(item.status)) lines.push(`   Saved status: ${item.status}`);
         if (item.repeat) lines.push(`   ${repeatTitleLabel(item)} among prior saved headlines at capture (not independent confirmation).`);
         const watchRows = watchRowsFor(item.sourceUrl);
@@ -5629,8 +5797,9 @@
       return { count: items.length, total: matches.length, text: lines.join("\n") };
     }
 
-    async function copyRadarShortlist() {
-      const { count, total, text } = buildRadarShortlist();
+    async function copyRadarShortlist(selected = null) {
+      const explicit = Array.isArray(selected);
+      const { count, total, text } = buildRadarShortlist(selected);
       const status = byId("radarShortlistStatus");
       const field = byId("radarShortlistText");
       status.hidden = false;
@@ -5643,9 +5812,9 @@
       try {
         if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") throw new Error("Clipboard unavailable");
         await navigator.clipboard.writeText(text);
-        status.textContent = `Copied ${count} of ${total} matching findings.`;
+        status.textContent = explicit ? `Copied ${count} selected findings.` : `Copied ${count} of ${total} matching findings.`;
       } catch {
-        status.textContent = `Select and copy the shortlist of ${count} of ${total} matching findings manually.`;
+        status.textContent = explicit ? `Select and copy the ${count} selected findings manually.` : `Select and copy the shortlist of ${count} of ${total} matching findings manually.`;
         field.value = text;
         field.hidden = false;
         field.focus();
@@ -5740,7 +5909,28 @@
       byId("closeFinding").addEventListener("click", () => byId("findingDialog").close());
       byId("refreshFinding").addEventListener("click", refreshActiveDetail);
       byId("findingDialog").addEventListener("close", closeDetailState);
-      byId("copyRadarShortlist").addEventListener("click", copyRadarShortlist);
+      byId("copyRadarShortlist").addEventListener("click", () => void copyRadarShortlist());
+      byId("compareToggle").addEventListener("click", () => {
+        state.compareMode = !state.compareMode;
+        state.compareNotice = "";
+        renderFilteredViews(false);
+      });
+      byId("clearCompared").addEventListener("click", () => {
+        state.compareKeys = [];
+        state.compareNotice = "Selections cleared.";
+        state.compareReturnKey = "";
+        renderComparison();
+        syncCompareButtons();
+        byId("compareToggle").focus({preventScroll:true});
+      });
+      byId("copyCompared").addEventListener("click", () => void copyRadarShortlist(comparedRows()));
+      byId("returnCompareResult").addEventListener("click", () => {
+        const key = state.compareReturnKey; state.compareReturnKey = "";
+        const target = [...document.querySelectorAll("[data-compare-key]")].find(button=>button.dataset.compareKey===key);
+        renderComparison();
+        (target || els.feedTitle).focus();
+        (target || els.feedTitle).scrollIntoView({block:"center"});
+      });
       document.addEventListener("click", event => {
         const watchLink = event.target.closest("a[data-watch-wire]");
         if (watchLink && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
@@ -5768,7 +5958,16 @@
         }
         const target = event.target.closest("button");
         if (!target) return;
-        if (target.dataset.shareView === "wire" || target.dataset.shareView === "radar") {
+        if (target.hasAttribute("data-compare-jump")) {
+          state.compareReturnKey = target.dataset.compareJump;
+          renderComparison();
+          byId("compareTitle").focus({preventScroll:true});
+          byId("compareTitle").scrollIntoView({block:"start"});
+        } else if (target.hasAttribute("data-compare-key") || target.hasAttribute("data-remove-compare")) {
+          toggleCompare(target.dataset.compareKey || target.dataset.removeCompare);
+          renderComparison();
+          syncCompareButtons();
+        } else if (target.dataset.shareView === "wire" || target.dataset.shareView === "radar") {
           void copySharedView(target.dataset.shareView);
         } else if (target.hasAttribute("data-tool-releases")) {
           const releases = toolReleasePreview({id:target.dataset.toolReleases});
