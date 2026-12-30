@@ -1767,26 +1767,63 @@
 
     /* ---------- Dates ---------- */
 
-    // Dates arrive as YYYY-MM-DD. new Date() would read that as UTC midnight, which shows as
-    // the previous day anywhere west of Greenwich, so build it as a local date instead.
-    function parseDay(value) {
-      const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || ""));
-      return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : null;
+    // Calendar dates must be exact days, not browser-normalized invalid values.
+    function calendarParts(value) {
+      const match = typeof value === "string" && /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+      if (!match) return null;
+      const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
+      const leap = year%4===0 && (year%100!==0 || year%400===0);
+      const limit = month===2 ? (leap?29:28) : [4,6,9,11].includes(month) ? 30 : 31;
+      return month>=1 && month<=12 && day>=1 && day<=limit ? [year,month,day] : null;
     }
 
+    function utcCalendarDay(value) {
+      return calendarParts(value) ? new Date(value+"T00:00:00Z") : null;
+    }
+
+    // A local calendar day is not UTC midnight: preserve the displayed date.
+    function parseDay(value) {
+      const parts = calendarParts(value);
+      if (!parts) return null;
+      const [year,month,date] = parts;
+      const day = new Date(year,month-1,date);
+      if (year<100) day.setFullYear(year,month-1,date);
+      return day.getFullYear()===year && day.getMonth()===month-1 && day.getDate()===date ? day : null;
+    }
+
+    // Timestamp strings can be parsed several times while rendering the Wire.
+    // Remember only bounded numeric results in memory; callers get a fresh
+    // Date so a mutation cannot affect another call.
+    const MOMENT_CACHE_LIMIT = 8192;
+    const momentCache = new Map();
     function parseMoment(value) {
-      // Full timestamps only. A bare date goes through parseDay.
-      if (!/^\d{4}-\d{2}-\d{2}T/.test(String(value || ""))) return null;
-      const when = new Date(value);
-      return Number.isNaN(when.getTime()) ? null : when;
+      // Require an explicit offset and a real calendar date/time. A timezone-less
+      // string would silently acquire the reader's time zone; a February 30
+      // timestamp would roll over and become a different claimed source event.
+      if (typeof value!=="string" || value.length<17 || value.length>64) return null;
+      if (momentCache.has(value)) {
+        const cached = momentCache.get(value);
+        return cached===null ? null : new Date(cached);
+      }
+      const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})$/.exec(value);
+      const ms = match && calendarParts(match[1]) && Number(match[2])<=23 &&
+        Number(match[3])<=59 && Number(match[4]||0)<=59 ? Date.parse(value) : NaN;
+      const result = Number.isFinite(ms) ? ms : null;
+      if (momentCache.size>=MOMENT_CACHE_LIMIT) momentCache.clear();
+      momentCache.set(value,result);
+      return result===null ? null : new Date(result);
+    }
+
+    function calendarDayAge(value, asOf = state.asOf) {
+      const day = utcCalendarDay(value), now = new Date(asOf);
+      if (!day || !Number.isFinite(now.getTime())) return null;
+      const today = new Date(0);
+      today.setUTCFullYear(now.getFullYear(),now.getMonth(),now.getDate());
+      return (today-day)/86400000;
     }
 
     function daysAgo(value) {
-      const day = parseDay(value);
-      if (!day) return null;
-      const now = new Date();
-      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      return Math.round((today - day) / 86400000);
+      return calendarDayAge(value);
     }
 
     function shortDay(value) {
@@ -1797,8 +1834,10 @@
     function relativeDay(value) {
       const days = daysAgo(value);
       if (days === null) return "";
-      // Feeds use UTC, so an evening article can be dated tomorrow.
-      if (days <= 0) return "Today";
+      // A source's calendar day can lead the reader's local day. Do not
+      // call tomorrow "Today" or infer an exact source time.
+      if (days < 0) return "Date ahead";
+      if (days === 0) return "Today";
       if (days === 1) return "Yesterday";
       if (days < 7) return `${days} days ago`;
       return shortDay(value);
@@ -2176,19 +2215,9 @@
     }
 
     function findingInPeriod(item, days, asOf = state.asOf) {
-      // Finding dates are calendar days (publisher date, or scanner's recorded day
-      // when that was unknown), not UTC instants. Include today and the previous
-      // days, never invent a missing date or accidentally normalize an invalid day.
-      const raw = String(item.date || "");
-      const day = parseDay(raw);
-      const count = Number(days);
-      if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(raw) || !Number.isInteger(count) || count < 1) return false;
-      const dateParts = raw.split("-").map(Number);
-      if (day.getFullYear() !== dateParts[0] || day.getMonth() + 1 !== dateParts[1] || day.getDate() !== dateParts[2]) return false;
-      const now = new Date(asOf);
-      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      const first = new Date(today.getFullYear(), today.getMonth(), today.getDate() - count + 1);
-      return day >= first && day <= today;
+      // All finding-day views use the same local clock and inclusive today.
+      const age = calendarDayAge(item.date,asOf), count = Number(days);
+      return age !== null && Number.isInteger(count) && count>0 && age>=0 && age<count;
     }
 
     // These are literal source mentions, not inferred compatibility. Keep categories
@@ -4126,7 +4155,7 @@
         <dl>
           ${field("Saved heuristic score", `${Number.isFinite(item.score)?item.score:"Unknown"} · ${item.priority||"Unrated"} (not a benchmark)`)}
           ${field("Source", [item.sourceName,item.sourceTier].filter(Boolean).join(" · "))}
-          ${field(findingDateKind(item)||"Recorded date",item.date)}
+          ${field(findingDateKind(item)||"Recorded date",parseDay(item.date)?item.date:"")}
           ${field("Recorded access",item.access)}
           ${field("Recorded summary",shortlistLine(displaySummary(item),160))}
           ${field("At home",practicalGuidance(item))}
@@ -4234,7 +4263,8 @@
         }
         const days = daysAgo(item.date);
         if (days === null) add("Date unknown", item);
-        else if (days <= 0) add("Today", item);
+        else if (days < 0) add("Date ahead", item);
+        else if (days === 0) add("Today", item);
         else if (days === 1) add("Yesterday", item);
         else if (days < 7) add("This week", item);
         else if (days < 30) add("This month", item);
@@ -4486,16 +4516,8 @@
     const WATCH_REVIEW_GROUPS = [["recent","0–7 days"],["month","8–30 days"],["older","Over 30 days"],["unknown","Date unavailable"]];
 
     function watchReviewAge(item, asOf = state.asOf) {
-      const raw = String(item.lastReviewed || "");
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null;
-      const day = new Date(raw + "T00:00:00Z");
-      if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0,10) !== raw) return null;
-      const now = new Date(asOf);
-      if (!Number.isFinite(now.getTime())) return null;
-      const today = new Date(0);
-      today.setUTCFullYear(now.getFullYear(),now.getMonth(),now.getDate());
-      const age = (today - day) / 86400000;
-      return age >= 0 ? age : null;
+      const age = calendarDayAge(item.lastReviewed,asOf);
+      return age !== null && age>=0 ? age : null;
     }
 
     function watchReviewGroup(age) {
@@ -5757,7 +5779,7 @@
       ];
       items.forEach((item, index) => {
         lines.push("", `${index + 1}. ${shortlistLine(displayHeadline(item), 230) || "Untitled finding"}`);
-        lines.push(`   ${shortlistLine(item.priority) || "Unrated"} priority · ${findingDateKind(item) || "Finding date"}: ${shortlistLine(item.date) || "Date unknown"} · ${shortlistLine(item.sourceName) || "Source unknown"}`);
+        lines.push(`   ${shortlistLine(item.priority) || "Unrated"} priority · ${findingDateKind(item) || "Finding date"}: ${parseDay(item.date) ? shortlistLine(item.date) : "Date unknown"} · ${shortlistLine(item.sourceName) || "Source unknown"}`);
         const summary = shortlistLine(hnAttentionText(displaySummary(item), item), 180);
         if (summary) lines.push(`   Recorded summary: ${summary}`);
         const guidance = shortlistLine(practicalGuidance(item), 180);
