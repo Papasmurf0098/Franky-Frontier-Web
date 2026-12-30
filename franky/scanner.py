@@ -287,9 +287,14 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
         seen = store.seen_item(url)
         if seen and seen["fingerprint"] == mark:
             continue
+        # A prefix gives bare titles meaning without duplicating an already
+        # publisher-labelled release title. The raw feed fingerprint is unchanged.
+        prefix = str(source.get("title_prefix") or "")
+        title = entry["title"]
+        if prefix and not title.casefold().startswith(prefix.casefold()):
+            title = prefix + title
         item = {
-            # A prefix gives bare titles meaning: a release feed's "v0.9" becomes "Ollama v0.9".
-            "title": "%s%s" % (source.get("title_prefix", ""), entry["title"]),
+            "title": title,
             "description": entry["summary"],
             "text": "",
             "url": url,

@@ -331,6 +331,27 @@
       "feed_link_pattern": "https://github\\.com/Mintplex-Labs/anything-llm/releases/tag/v\\d{1,6}\\.\\d{1,6}\\.\\d{1,6}"
     },
     {
+      "name": "Open Interpreter Rust Releases",
+      "company": "Open Interpreter",
+      "url": "https://github.com/openinterpreter/openinterpreter/releases.atom",
+      "kind": "feed",
+      "enabled": true,
+      "trust_tier": "Tier 1",
+      "desk": "Releases",
+      "wire_only": true,
+      "read_articles": false,
+      "category": "Releases",
+      "cadence_hours": 24,
+      "max_items": 6,
+      "device_access": "Laptop",
+      "technical_barrier": "Code",
+      "positive_keywords": [],
+      "negative_keywords": [],
+      "title_prefix": "Open Interpreter ",
+      "exclude_title_pattern": "(?i)^(?!(?:Open Interpreter |rust-v)\\d{1,6}\\.\\d{1,6}\\.\\d{1,6}$)",
+      "feed_link_pattern": "https://github\\.com/openinterpreter/openinterpreter/releases/tag/rust-v\\d{1,6}\\.\\d{1,6}\\.\\d{1,6}"
+    },
+    {
       "name": "Ollama Releases",
       "company": "Ollama",
       "url": "https://github.com/ollama/ollama/releases.atom",
