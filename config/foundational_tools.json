@@ -113,6 +113,14 @@
       "core_use_case": "Generate speech from text with a local voice model",
       "accessibility": "Laptop | Code | Runs locally",
       "why_foundational": "Local neural text-to-speech engine. Check release-specific setup, platform, voice availability and voice-model license terms; use voices with permission.\nOfficial source: https://github.com/OHF-Voice/piper1-gpl"
+    },
+    {
+      "tool_id": "hermes-agent",
+      "tool_name": "Hermes Agent",
+      "category": "Agent tools",
+      "core_use_case": "Run an agent with local or configured hosted models and tools",
+      "accessibility": "Laptop | Code | Runs locally",
+      "why_foundational": "Agent runtime can run on your machine and connect to a configured local or hosted model. Connected tools/providers can require network access, accounts or paid services; inspect tool permissions, model requirements and settings. No blanket offline or hardware-fit guarantee.\nOfficial source: https://github.com/NousResearch/hermes-agent"
     }
   ]
 }

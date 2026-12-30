@@ -79,3 +79,11 @@ class SourceDateLabels(unittest.TestCase):
             assert.equal(findingDateKind({sourceName:row.sourceName,date:row.date}),"Hub repo created");
             assert.equal(sourceEventLabel({sourceName:"Hugging Face: Trending MLX impostor"}),"");
         """)
+
+    def test_hermes_latest_api_uses_exact_stable_release_publication(self):
+        self.check("""
+            const [row]=normalizeHeadlines([{source_name:"Hermes Agent Stable Releases",date:"2026-11-03",published_at:"2026-11-03T12:00:00Z"}]);
+            assert.match(fixedLabel(row),/^Released /);
+            assert.match(timelineStamp(row).label,/^Released /);
+            assert.equal(sourceEventLabel({sourceName:"Hermes Agent canary"}),"");
+        """)
