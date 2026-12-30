@@ -739,6 +739,9 @@
     #findingContent dl div { display: flex; justify-content: space-between; }
     #findingContent dd { margin: 0; color: var(--text); }
     #findingContent .read-story { justify-self: start; }
+    #findingRefresh { display: grid; gap: 8px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-s); }
+    #findingRefresh[hidden] { display: none; }
+    #refreshFinding { justify-self: start; min-height: 44px; }
     .watch-context { border: 1px solid var(--line); border-radius: var(--radius-s); padding: 0 12px; }
     .watch-context > summary { cursor: pointer; min-height: 44px; padding: 10px 0; color: var(--text); }
     .watch-context-record { padding: 10px 0; }
@@ -1127,7 +1130,7 @@
       <section class="section" aria-labelledby="desksTitle">
         <div class="section-head is-page wire-heading">
           <div>
-            <h2 id="desksTitle">The wire</h2>
+            <h2 id="desksTitle" tabindex="-1">The wire</h2>
             <p class="section-note"><span id="wireStatus" role="status">Loading headlines...</span> <a class="text-link" id="radarHits" href="#radar" hidden></a> <span id="radarEmptyHits" hidden></span> <button class="text-link wire-radar-search" id="radarAllHits" type="button" data-open-radar-search title="Show all Radar matches and clear other Radar filters" hidden></button></p>
           </div>
           <nav class="wire-views" aria-label="Wire layout">
@@ -1408,6 +1411,10 @@
     <div class="section-head">
       <p class="kicker" id="findingKicker">Radar details</p>
       <button class="icon-btn" id="closeFinding" type="button" aria-label="Close details" autofocus>✕</button>
+    </div>
+    <div id="findingRefresh" hidden>
+      <p class="section-note" id="findingRefreshNote" role="status"></p>
+      <button class="btn" id="refreshFinding" type="button" hidden>Refresh details</button>
     </div>
     <div id="findingContent"></div>
   </dialog>
@@ -2937,6 +2944,31 @@
       return { date, label: seen ? `Seen ${time}` : day ? sourceEventTime(item, time || "Time unknown") : "Undated" };
     }
 
+    let previousWireMarkup = null;
+
+    function wireFocusKey(element) {
+      if (!element) return null;
+      for (const attr of ["data-finding", "data-watch-detail", "data-desk", "href"]) {
+        const value = element.getAttribute(attr);
+        if (value) return { attr, value };
+      }
+      return null;
+    }
+
+    function writeWireMarkup(markup) {
+      // Five-minute checks need not tear down an unchanged reading surface.
+      if (markup === previousWireMarkup) return;
+      const grid = els.deskGrid;
+      const active = document.activeElement;
+      const key = active && grid.contains(active) ? wireFocusKey(active) : null;
+      grid.innerHTML = markup;
+      previousWireMarkup = markup;
+      if (!key) return;
+      const matching = [...grid.querySelectorAll(`[${key.attr}]`)].find(node => node.getAttribute(key.attr) === key.value);
+      // Never send keyboard focus to another story merely because it is nearby.
+      (matching || byId("desksTitle")).focus({ preventScroll: true });
+    }
+
     function renderTimeline(pool) {
       const shown = pool.slice(0, state.timelineShown);
       const remaining = pool.length - shown.length;
@@ -2959,8 +2991,8 @@
             </div>
           </li>`);
       }
-      els.deskGrid.innerHTML = Array.from(groups, ([date, rows]) =>
-        `<h3 class="timeline-day">${safeText(date)}</h3><ol>${rows.join("")}</ol>`).join("");
+      writeWireMarkup(Array.from(groups, ([date, rows]) =>
+        `<h3 class="timeline-day">${safeText(date)}</h3><ol>${rows.join("")}</ol>`).join(""));
       byId("timelineCount").textContent = `Showing ${shown.length} of ${pool.length}`;
       byId("timelineMore").hidden = !remaining;
       byId("timelineMore").textContent = `Show ${Math.min(TIMELINE_STEP, remaining)} more headlines`;
@@ -3190,15 +3222,15 @@
       els.deskLinks.hidden = state.timeline || desks.length < 2 || !total;
 
       if (!total) {
-        els.deskGrid.innerHTML = `<div class="empty"><b>No headlines yet</b>The first scan hasn't finished. Scans run on GitHub every few hours.</div>`;
+        writeWireMarkup(`<div class="empty"><b>No headlines yet</b>The first scan hasn't finished. Scans run on GitHub every few hours.</div>`);
         return;
       }
       if (!pool.length) {
-        els.deskGrid.innerHTML = `<div class="empty"><b>No matching headlines</b>Try a wider date range, a different source, a shorter search or fewer filters.${state.wireFull ? "" : " Or load all retained headlines above."}</div>`;
+        writeWireMarkup(`<div class="empty"><b>No matching headlines</b>Try a wider date range, a different source, a shorter search or fewer filters.${state.wireFull ? "" : " Or load all retained headlines above."}</div>`);
         return;
       }
       if (state.timeline) return renderTimeline(pool);
-      els.deskGrid.innerHTML = desks.map(desk => {
+      writeWireMarkup(desks.map(desk => {
         const items = pool.filter(item => item.desk === desk.id);
         const limit = state.deskShown[desk.id] || DESK_PREVIEW;
         const shown = items.slice(0, limit);
@@ -3215,7 +3247,7 @@
               : `<p class="desk-empty">Nothing new on this desk yet.</p>`}
             ${left > 0 ? `<button class="btn desk-more" type="button" data-desk="${desk.id}">Show ${Math.min(DESK_STEP, left)} more of ${left}</button>` : ""}
           </section>`;
-      }).join("");
+      }).join(""));
     }
 
     /* ---------- Shared story parts ---------- */
@@ -3338,10 +3370,40 @@
         ${rows ? `<dl>${rows}</dl>` : ""}
         <p class="card-note">The scanner weighs freshness, trust, commercial relevance and usefulness twice as heavily as novelty and low hype. Dates, keywords, practicality, engagement and similar prior titles can adjust the score. Priority also depends on usability and source type.</p>
         ${url ? `<a class="read-story" href="${safeText(url)}" target="_blank" rel="noopener noreferrer">Read story ${ICON_OUT}</a>` : ""}`;
-      openDetailDialog("Radar details");
+      openDetailDialog("Radar details", "radar", item);
     }
 
-    function openDetailDialog(label) {
+    let activeDetail = null;
+
+    function detailRefreshStatus(detail) {
+      if (!detail || detail.edition === state.meta.generatedAt) return { status: "current" };
+      const rows = detail.kind === "watch" ? state.watchlist : state.findings;
+      const item = rows.find(row => row.id === detail.id && row.sourceUrl === detail.sourceUrl);
+      return item ? { status: "available", item } : { status: "missing" };
+    }
+
+    function updateDetailRefresh() {
+      if (!byId("findingDialog").open) return;
+      const result = detailRefreshStatus(activeDetail);
+      byId("findingRefresh").hidden = result.status === "current";
+      byId("refreshFinding").hidden = result.status !== "available";
+      byId("findingRefreshNote").textContent = result.status === "available"
+        ? "A newer edition is available. These details remain from the edition you opened."
+        : result.status === "missing" ? "This record is no longer in the new edition. You can still read the previous details here." : "";
+    }
+
+    function refreshActiveDetail() {
+      const result = detailRefreshStatus(activeDetail);
+      if (result.status !== "available") return;
+      if (activeDetail.kind === "watch") showWatchItem(result.item);
+      else showFinding(result.item);
+    }
+
+    function openDetailDialog(label, kind, item) {
+      activeDetail = { kind, id: item.id, sourceUrl: item.sourceUrl, edition: state.meta.generatedAt };
+      byId("findingRefresh").hidden = true;
+      byId("refreshFinding").hidden = true;
+      byId("findingRefreshNote").textContent = "";
       byId("findingKicker").textContent = label;
       const dialog = byId("findingDialog");
       if (dialog.open) {
@@ -3687,7 +3749,7 @@
 
     function showWatchItem(item) {
       byId("findingContent").innerHTML = watchDetailMarkup(item);
-      openDetailDialog("Watchlist");
+      openDetailDialog("Watchlist", "watch", item);
     }
 
     function watchCard(item) {
@@ -3888,6 +3950,7 @@
       state.meta = data.meta;
       showWireScope();
       renderAll();
+      updateDetailRefresh();
       if (reloadFull) void expandWire();
     }
 
@@ -4438,6 +4501,8 @@
 
     function bindEvents() {
       byId("closeFinding").addEventListener("click", () => byId("findingDialog").close());
+      byId("refreshFinding").addEventListener("click", refreshActiveDetail);
+      byId("findingDialog").addEventListener("close", () => { activeDetail = null; });
       byId("copyRadarShortlist").addEventListener("click", copyRadarShortlist);
       document.addEventListener("click", event => {
         const fullWire = event.target.closest('[data-page="home"] a[href="#wire"], [data-page="home"] a[href^="#desk-"]');
