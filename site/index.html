@@ -501,7 +501,8 @@
     .share-view { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-block: 10px 14px; }
     .share-view .btn { min-height: 44px; max-width: 100%; white-space: normal; }
     .share-view .section-note { margin: 0; overflow-wrap: anywhere; }
-    .share-view input { flex: 1 1 100%; min-width: 0; max-width: 100%; color: var(--text); background: var(--glass-card); border: 0; box-shadow: var(--edge); padding: 10px 12px; border-radius: 9px; min-height: 44px; font-size: 16px; }
+    .share-view input, .share-view textarea { flex: 1 1 100%; min-width: 0; max-width: 100%; color: var(--text); background: var(--glass-card); border: 0; box-shadow: var(--edge); padding: 10px 12px; border-radius: 9px; min-height: 44px; font-size: 16px; }
+    .share-view textarea { min-height: 140px; max-height: 36vh; resize: vertical; }
     .share-view [role="status"] { flex-basis: 100%; }
     .wire-options.field { grid-template-columns: minmax(140px, 190px) minmax(130px, 180px) minmax(145px, 300px) auto auto; justify-content: start; align-items: center; gap: 10px; }
     .wire-options.field select { min-width: 0; font-size: .9rem; border-radius: 10px; }
@@ -1265,9 +1266,12 @@
 
             <div class="share-view">
               <button class="btn" type="button" data-share-view="radar" aria-describedby="radarShareHint">Copy view link</button>
-              <span class="section-note" id="radarShareHint">Includes current filters and search.</span>
+              <button class="btn" id="copyRadarShortlist" type="button" disabled aria-describedby="radarShareHint">Copy shortlist</button>
+              <span class="section-note" id="radarShareHint">Link includes filters and search; shortlist includes up to 10 findings but omits search text.</span>
               <p class="section-note" id="radarShareStatus" role="status" hidden></p>
               <input id="radarShareLink" type="text" readonly aria-label="Radar view link" hidden>
+              <p class="section-note" id="radarShortlistStatus" role="status" hidden></p>
+              <textarea id="radarShortlistText" readonly aria-label="Radar shortlist text" hidden></textarea>
             </div>
             <div class="feed" id="findingsGrid"></div>
             <button class="btn show-more" type="button" id="radarMore" hidden></button>
@@ -3019,6 +3023,9 @@
       const selection = selectRadarRows(state.findings, latestRunId);
       renderMentionOptions(selection);
       const matches = selection.matches.sort(sorter);
+      const shortlistButton = byId("copyRadarShortlist");
+      shortlistButton.disabled = !matches.length;
+      shortlistButton.textContent = matches.length ? `Copy shortlist (${Math.min(10, matches.length)})` : "Copy shortlist";
       // The ranked strip is already on the page, so the feed starts after it.
       const shownUp = els.topStories.hidden ? new Set() : new Set(topStories().map(item => item.id));
       const items = matches.filter(item => !shownUp.has(item.id));
@@ -3660,6 +3667,71 @@
       }
     }
 
+    function shortlistLine(value, limit = 180) {
+      if (typeof value !== "string") return "";
+      const clean = value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, " ")
+        .replace(/</g, "‹").replace(/>/g, "›").replace(/\s+/g, " ").trim();
+      const chars = Array.from(clean);
+      return chars.length > limit ? chars.slice(0, limit - 1).join("") + "…" : clean;
+    }
+
+    function buildRadarShortlist() {
+      const selection = selectRadarRows(state.findings, getLatestFindingRunId());
+      const matches = selection.matches.sort(state.sort === "newest" ? byNewest : byTop);
+      const items = matches.slice(0, 10);
+      if (!items.length) return { count: 0, total: 0, text: "" };
+      const viewLabels = { high: "High priority", latest: "Latest findings", frontier: "Frontier", local: "Local-use leads" };
+      const facets = activeRadarFacets().map(facet => shortlistLine(facet.label));
+      if (viewLabels[state.filters.view]) facets.unshift(viewLabels[state.filters.view]);
+      if (state.filters.search) facets.push("Search applied (query omitted)");
+      const lines = [
+        "Franky Frontier — Radar shortlist",
+        `Snapshot: ${shortlistLine(state.meta.generatedAt) || "Unknown"}`,
+        `First ${items.length} of ${matches.length} matching findings · ${state.sort === "newest" ? "Newest first" : "Top ranked"}`,
+        `Filters: ${facets.length ? facets.join(" · ") : "None"}`,
+        "Source statements and scanner guidance are leads, not verified compatibility or availability. Recheck the original sources."
+      ];
+      items.forEach((item, index) => {
+        lines.push("", `${index + 1}. ${shortlistLine(displayHeadline(item), 230) || "Untitled finding"}`);
+        lines.push(`   ${shortlistLine(item.priority) || "Unrated"} priority · Finding date: ${shortlistLine(item.date) || "Date unknown"} · ${shortlistLine(item.sourceName) || "Source unknown"}`);
+        const summary = shortlistLine(displaySummary(item), 180);
+        if (summary) lines.push(`   Recorded summary: ${summary}`);
+        const guidance = shortlistLine(practicalGuidance(item), 180);
+        if (guidance) lines.push(`   At home: ${guidance}`);
+        const mentions = sourceMentions(item);
+        if (mentions.length) lines.push(`   Source mentions: ${mentions.slice(0, 3).map(match => shortlistLine(match.term)).join(", ")} (not verified support)`);
+        if (item.sourceTier === "Tier 3") lines.push("   Community/Tier 3 lead: verify the publisher, access and claims.");
+        if (openRouterCatalog(item)) lines.push("   Catalog rates at capture only; recheck current pricing and limits; paid add-ons or fallbacks may charge.");
+        const url = safeUrl(item.sourceUrl);
+        if (url) lines.push(`   Source URL: ${url}`);
+      });
+      return { count: items.length, total: matches.length, text: lines.join("\n") };
+    }
+
+    async function copyRadarShortlist() {
+      const { count, total, text } = buildRadarShortlist();
+      const status = byId("radarShortlistStatus");
+      const field = byId("radarShortlistText");
+      status.hidden = false;
+      field.hidden = true;
+      field.value = "";
+      if (!count) {
+        status.textContent = "No matching findings to copy.";
+        return;
+      }
+      try {
+        if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") throw new Error("Clipboard unavailable");
+        await navigator.clipboard.writeText(text);
+        status.textContent = `Copied ${count} of ${total} matching findings.`;
+      } catch {
+        status.textContent = `Select and copy the shortlist of ${count} of ${total} matching findings manually.`;
+        field.value = text;
+        field.hidden = false;
+        field.focus();
+        field.select();
+      }
+    }
+
     function applySharedView(place) {
       const values = place.shared;
       if (place.page === "radar") {
@@ -3706,6 +3778,7 @@
 
     function bindEvents() {
       byId("closeFinding").addEventListener("click", () => byId("findingDialog").close());
+      byId("copyRadarShortlist").addEventListener("click", copyRadarShortlist);
       document.addEventListener("click", event => {
         const fullWire = event.target.closest('[data-page="home"] a[href="#wire"], [data-page="home"] a[href^="#desk-"]');
         if (fullWire && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
