@@ -137,6 +137,22 @@
       "core_use_case": "Ask questions about your own documents with configured local models and retrieval",
       "accessibility": "Laptop | No-code | Runs locally",
       "why_foundational": "Desktop document workspaces can use local LLM, embedding and vector-store providers. Retrieval supplies selected excerpts, not guaranteed full-document understanding. Downloads, cloud providers or connectors can use the network or paid services; inspect settings and model terms. Desktop v1.21.0 and later require macOS 13.3+; model memory and storage vary.\nOfficial source: https://docs.anythingllm.com/installation-desktop/overview"
+    },
+    {
+      "tool_id": "llm-cli",
+      "tool_name": "LLM CLI",
+      "category": "Agent tools",
+      "core_use_case": "Script repeatable model prompts, structured outputs and local or hosted workflows",
+      "accessibility": "Laptop | Code | Runs locally",
+      "why_foundational": "Command-line and Python interface; local inference needs a compatible plugin or local endpoint and model. The default provider may be hosted and require a paid API key; explicitly select your provider. Prompts and responses are logged to local SQLite by default; review logs and plugin permissions before handling private text.\nOfficial source: https://llm.datasette.io/en/stable/"
+    },
+    {
+      "tool_id": "open-interpreter-rust",
+      "tool_name": "Open Interpreter (Rust)",
+      "category": "Agent tools",
+      "core_use_case": "Run a terminal agent with configured models and inspect tool and execution permissions",
+      "accessibility": "Laptop | Code | Runs locally",
+      "why_foundational": "Current Rust project is distinct from classic Python and the separate workstation application. Release 0.0.71 omits bundled llama-server and weights; local GGUF requires a compatible llama-server supplied separately. Hosted providers may require accounts, API usage or fees. Review platform setup, sandbox, tool permissions and model memory.\nOfficial source: https://github.com/openinterpreter/openinterpreter"
     }
   ]
 }

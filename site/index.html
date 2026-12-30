@@ -1213,7 +1213,7 @@
           <button type="button" class="btn" id="wireObserved" aria-pressed="false" aria-describedby="wireObservationNote">Observed again <span id="wireObservedCount"></span></button>
           <button class="btn" id="resetWire" type="button" hidden>Clear filters</button>
         </div>
-        <p class="section-note" id="wireEventTypeNote" hidden>Source channel or recorded event type, not confirmation of availability or publication time. Some release feeds supply modification dates only.</p>
+        <p class="section-note" id="wireEventTypeNote" hidden>Source channel or recorded publisher format, not confirmation of availability or publication time. Some release feeds supply modification dates only.</p>
         <p class="section-note" id="wireFamilyNote" hidden>Publisher family groups recorded sources, not the subject of a story.</p>
         <button class="btn" id="wireFamilyHealth" type="button" hidden>Check this configured family’s sources</button>
         <div class="source-lookup" id="wireRunFilter" hidden>
@@ -1359,7 +1359,7 @@
                   <div class="field">
                     <label for="radarContextFilter">Recorded context</label>
                     <select id="radarContextFilter" aria-describedby="radarContextHint"><option value="">All context types</option></select>
-                    <p class="filter-hint" id="radarContextHint">Exact publisher customer stories and Ask HN questions; other findings are not verified hands-on.</p>
+                    <p class="filter-hint" id="radarContextHint">Exact customer stories, recorded publisher webinars and Ask HN questions; other findings are not verified hands-on.</p>
                   </div>
                   <div class="field">
                     <label for="radarTierFilter">Saved source tier</label>
@@ -1642,7 +1642,8 @@
     const WATCH_RANK = { "Frontier Watch": 0, Momentum: 1, "Confirmation Gap": 2 };
     const FLAG_LABELS = { publish_date_unknown: "Publish date unknown", speculative: "Speculative", corporate_news: "Corporate news",
       local_inference_unverified: "Local AI processing unverified", availability_unverified: "Availability unverified",
-      discussion_only: "Discussion lead", publisher_case_study: "Publisher customer story" };
+      discussion_only: "Discussion lead", publisher_case_study: "Publisher customer story",
+      publisher_webinar: "Publisher webinar", publisher_demo: "Publisher demonstration", publisher_guide: "Publisher guide" };
 
     // The sections of the hub. The ids match "desk" in config/sources.json.
     const DESKS = [
@@ -2439,13 +2440,14 @@
     }
 
     const RADAR_CONTEXT_LABELS = {
-      "customer-story":"Publisher customer stories", "ask-hn":"Ask HN discussions",
+      "customer-story":"Publisher customer stories", "ask-hn":"Ask HN discussions", "webinar":"Publisher webinars",
       "other":"Other findings (exclude known context)"
     };
 
     function radarContextGroup(item) {
       if (isPublisherCaseStudy(item)) return "customer-story";
       if (isAskDiscussion(item)) return "ask-hn";
+      if (recordedPublisherLearningFormat(item)==="webinar") return "webinar";
       return "other";
     }
 
@@ -2585,7 +2587,7 @@
       }
       if (els.radarContextFilter) renderCountedOptions(els.radarContextFilter, [
         [`All context types (${selection.contextTotal})`, ""],
-        ...["other","customer-story","ask-hn"].map(key=>[`${RADAR_CONTEXT_LABELS[key]} (${selection.contextCounts.get(key)})`,key])
+        ...["other","customer-story","ask-hn","webinar"].map(key=>[`${RADAR_CONTEXT_LABELS[key]} (${selection.contextCounts.get(key)})`,key])
       ],state.filters.context);
       const choices = [[`All tiers (${selection.tierTotal})`, ""],
         ...RADAR_TIERS.map(tier => [`${tier} (${selection.tierCounts.get(tier)})`, tier])];
@@ -2927,16 +2929,18 @@
     const OFFICIAL_RELEASE_CHANNELS = new Set([
       "Ollama Releases","Open WebUI Releases","ComfyUI Releases","Transformers Releases",
       "Claude Code Releases","vLLM Releases","LLM CLI Releases","MLX Audio Releases",
-      "MCP Inspector Releases","Piper Releases","Hermes Agent Stable Releases","PocketPal AI Releases","AnythingLLM Releases"
+      "MCP Inspector Releases","Piper Releases","Hermes Agent Stable Releases","PocketPal AI Releases","AnythingLLM Releases","Open Interpreter Rust Releases"
     ]);
     const WIRE_EVENT_LABELS = {
       release: "Official release channels", catalog: "Model catalog listings",
       paper: "Featured research papers", discussion: "Hacker News posts",
-      repo: "GitHub repository creations", other: "Other recorded sources"
+      repo: "GitHub repository creations", webinar:"Publisher webinars", demo:"Publisher demonstrations", guide:"Publisher guides", other: "Other recorded sources"
     };
     function wireEventType(item) {
       const name=item?.sourceName;
       if (OFFICIAL_RELEASE_CHANNELS.has(name)) return "release";
+      const format=wirePublisherLearningFormat(item);
+      if (format) return format;
       const event=SOURCE_EVENT_LABELS.get(name);
       if (event==="Listed" || event==="Hub repo created") return "catalog";
       if (event==="Featured") return "paper";
@@ -4090,20 +4094,45 @@
       return flags.includes("publish_date_unknown") ? "Recorded" : sourceEventLabel(item);
     }
 
-    function isPublisherCaseStudy(item) {
-      if (item?.sourceName !== "OpenAI News") return false;
+    function openAiArticlePath(item) {
+      if (item?.sourceName !== "OpenAI News") return "";
       const raw = item.sourceUrl || item.url;
-      if (typeof raw !== "string" || /\s/.test(raw) || !safeUrl(raw)) return false;
+      if (typeof raw !== "string" || /\s/.test(raw) || !safeUrl(raw)) return "";
       const parts = raw.match(/^https:\/\/([^/?#]+)(\/[^?#]*)(?:[?#].*)?$/i);
-      return Boolean(parts && ["openai.com","www.openai.com"].includes(parts[1].toLowerCase()) &&
-        /^\/business\/customer-stories\/[a-z0-9][a-z0-9-]*\/?$/.test(parts[2]));
+      return parts && ["openai.com","www.openai.com"].includes(parts[1].toLowerCase()) ? parts[2] : "";
     }
+
+    function isPublisherCaseStudy(item) {
+      return /^\/business\/customer-stories\/[a-z0-9][a-z0-9-]*\/?$/.test(openAiArticlePath(item));
+    }
+
+    function isPublisherLearningPath(item) {
+      return /^\/business\/learn\/[a-z0-9][a-z0-9-]*\/?$/.test(openAiArticlePath(item));
+    }
+
+    const LEARNING_FORMAT_LABELS = {webinar:"Publisher webinar",demo:"Publisher demonstration",guide:"Publisher guide"};
+
+    function recordedPublisherLearningFormat(item) {
+      if (!isPublisherLearningPath(item)) return "";
+      const flags = String(item.notes || "").match(/^Flags: ([^.]*)/)?.[1]?.split(",").map(flag=>flag.trim()) || [];
+      const kinds=Object.keys(LEARNING_FORMAT_LABELS).filter(kind=>flags.includes("publisher_"+kind));
+      return kinds.length===1?kinds[0]:"";
+    }
+
+    function wirePublisherLearningFormat(item) {
+      if (!isPublisherLearningPath(item)) return "";
+      const labels={"Publisher RSS format: webinar":"webinar","Publisher RSS format: demonstration":"demo","Publisher RSS format: guide":"guide"};
+      const evidence=String(item.signal||"").split(" · ").filter(value=>Object.hasOwn(labels,value));
+      return evidence.length===1?labels[evidence[0]]:"";
+    }
+
 
     function metaLine(item) {
       const source = [item.sourceName || item.company, item.sourceTier].filter(Boolean).join(", ");
       const date = timeTag(item.date);
       const kind = findingDateKind(item);
-      return `<div class="meta"><span class="meta-source">${safeText(source || "Source not set")}</span>${date ? `<span>${kind ? safeText(kind) + " " : ""}${date}</span>` : ""}${isPublisherCaseStudy(item)?'<span class="chip">Publisher customer story</span>':""}</div>`;
+      const learning=LEARNING_FORMAT_LABELS[recordedPublisherLearningFormat(item)];
+      return `<div class="meta"><span class="meta-source">${safeText(source || "Source not set")}</span>${date ? `<span>${kind ? safeText(kind) + " " : ""}${date}</span>` : ""}${isPublisherCaseStudy(item)?'<span class="chip">Publisher customer story</span>':learning?`<span class="chip">${safeText(learning)}</span>`:""}</div>`;
     }
 
     function storyTitle(item) {
@@ -4153,6 +4182,11 @@
         return "Read the publisher's customer example for workflow ideas; check separately which tools and access are available to you.";
       if (isAskDiscussion(item))
         return "Read the discussion for ideas; verify any concrete suggestion before trying it.";
+      const format=recordedPublisherLearningFormat(item);
+      if (format==="webinar")
+        return "Read or watch the publisher's webinar for ideas; check separately which demonstrated tools and access are available to you.";
+      if (format==="demo")
+        return "Review the publisher's demonstration; verify the demonstrated tool, access and requirements separately.";
       const parts = accessParts(item);
       if (item.atHomeUse !== "Try running it locally on your laptop." || !parts.includes("Runs locally"))
         return item.atHomeUse;
@@ -5014,9 +5048,9 @@
       ["chatgpt","ChatGPT"], ["claude","Claude"], ["gemini","Gemini"], ["zapier","Zapier"],
       ["hugging-face","Hugging Face"], ["ollama","Ollama"], ["lm-studio","LM Studio"], ["whisper","Whisper"],
       ["fish-speech","Fish Audio"], ["mlx-audio","MLX Audio"], ["transformers-js","Transformers.js"], ["n8n","n8n"],
-      ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"]
+      ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"], ["llm-cli","LLM CLI"], ["open-interpreter-rust","Open Interpreter"]
     ]);
-    const TOOL_RELEASE_SOURCES = new Map([["piper","Piper Releases"],["mcp-inspector","MCP Inspector Releases"],["mlx-audio","MLX Audio Releases"],["hermes-agent","Hermes Agent Stable Releases"],["pocketpal","PocketPal AI Releases"],["anythingllm","AnythingLLM Releases"]]);
+    const TOOL_RELEASE_SOURCES = new Map([["piper","Piper Releases"],["mcp-inspector","MCP Inspector Releases"],["mlx-audio","MLX Audio Releases"],["hermes-agent","Hermes Agent Stable Releases"],["pocketpal","PocketPal AI Releases"],["anythingllm","AnythingLLM Releases"],["ollama","Ollama Releases"],["llm-cli","LLM CLI Releases"],["open-interpreter-rust","Open Interpreter Rust Releases"]]);
 
     function toolReleasePreview(tool) {
       const source = TOOL_RELEASE_SOURCES.get(tool.id);

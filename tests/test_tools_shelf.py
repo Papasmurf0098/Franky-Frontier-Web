@@ -13,7 +13,7 @@ class ToolsShelfConfig(unittest.TestCase):
         ids={t["tool_id"] for t in tools}
         old={"chatgpt","claude","gemini","zapier","hugging-face","ollama","lm-studio","whisper"}
         self.assertTrue(old <= ids)
-        self.assertTrue({"fish-speech","mlx-audio","transformers-js","n8n","mcp-inspector","piper","hermes-agent","pocketpal","anythingllm"} <= ids)
+        self.assertTrue({"fish-speech","mlx-audio","transformers-js","n8n","mcp-inspector","piper","hermes-agent","pocketpal","anythingllm","llm-cli","open-interpreter-rust"} <= ids)
         self.assertEqual(len(ids),len(tools))
         self.assertTrue(all("\nOfficial source: https://" in t["why_foundational"] for t in tools))
         store=temp_store(self)
@@ -21,7 +21,7 @@ class ToolsShelfConfig(unittest.TestCase):
         first=store.dashboard_data()["foundationalTools"]
         store.seed_tools(tools,"2026-12-31")
         self.assertEqual(store.dashboard_data()["foundationalTools"],first)
-        self.assertEqual(len(first),17)
+        self.assertEqual(len(first),19)
         inspector=next(t for t in first if t["tool_id"]=="mcp-inspector")
         self.assertIn("https://github.com/modelcontextprotocol/inspector",inspector["why_foundational"])
         self.assertIn("Configured services",inspector["why_foundational"])
@@ -44,6 +44,17 @@ class ToolsShelfConfig(unittest.TestCase):
         self.assertIn("embedding",anything["why_foundational"].lower())
         self.assertIn("cloud",anything["why_foundational"].lower())
         self.assertIn("macOS 13.3",anything["why_foundational"])
+        llm=next(t for t in first if t["tool_id"]=="llm-cli")
+        self.assertEqual(llm["accessibility"],"Laptop | Code | Runs locally")
+        self.assertIn("default",llm["why_foundational"].lower())
+        self.assertIn("logs",llm["why_foundational"].lower())
+        self.assertIn("https://llm.datasette.io/en/stable/",llm["why_foundational"])
+        interpreter=next(t for t in first if t["tool_id"]=="open-interpreter-rust")
+        self.assertEqual(interpreter["category"],"Agent tools")
+        self.assertIn("0.0.71",interpreter["why_foundational"])
+        self.assertIn("llama-server",interpreter["why_foundational"])
+        self.assertIn("classic Python",interpreter["why_foundational"])
+        self.assertIn("permissions",interpreter["why_foundational"].lower())
         self.assertTrue(all(t["date_added"]=="2026-12-30" for t in first))
 
 
@@ -184,4 +195,22 @@ class ToolsShelfUI(unittest.TestCase):
           assert.equal(restoreToolFocusTarget(grid,key),summary);
           assert.equal(restoreToolFocusTarget({querySelectorAll:()=>[other]},key),null);
           assert.equal(toolFocusKey(null),null);
+        """)
+
+    def test_core_cli_and_rust_agent_use_exact_official_channels_without_broad_search(self):
+        self.check("""
+          state.sources=[{name:"Ollama Releases",retained_wire_count:13},{name:"LLM CLI Releases",retained_wire_count:0},
+                         {name:"Open Interpreter Rust Releases",retained_wire_count:6},
+                         {name:"Open Interpreter Workstation Releases",retained_wire_count:9}];
+          state.headlines=[{sourceName:"Ollama Releases",headline:"Ollama v1"},
+                           {sourceName:"Open Interpreter Rust Releases",headline:"Open Interpreter Rust release"},
+                           {sourceName:"Open Interpreter Workstation Releases",headline:"Workstation release"}];
+          assert.deepEqual(toolReleasePreview({id:"ollama"}),{source:"Ollama Releases",wire:1,retained:13});
+          assert.deepEqual(toolReleasePreview({id:"llm-cli"}),{source:"LLM CLI Releases",wire:0,retained:0});
+          assert.deepEqual(toolReleasePreview({id:"open-interpreter-rust"}),{source:"Open Interpreter Rust Releases",wire:1,retained:6});
+          assert.equal(toolNewsPreview({id:"llm-cli"}).query,'"LLM CLI"');
+          assert.equal(toolNewsPreview({id:"open-interpreter-rust"}).query,'"Open Interpreter"');
+          assert.equal(wireEventType({sourceName:"Open Interpreter Rust Releases"}),"release");
+          assert.equal(wireEventType({sourceName:"Open Interpreter Workstation Releases"}),"other");
+          assert.match(toolCard({id:"llm-cli",name:"LLM CLI"}),/0 retained/);
         """)

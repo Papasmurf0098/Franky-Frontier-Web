@@ -20,7 +20,7 @@ class RadarContextFilter(unittest.TestCase):
           const selected=selectRadarRows(rows,"");
           assert.deepEqual(selected.matches.map(x=>x.id),["release","other"]);
           assert.equal(selected.contextTotal,4);
-          assert.deepEqual([...selected.contextCounts],[["customer-story",1],["ask-hn",1],["other",2]]);
+          assert.deepEqual([...selected.contextCounts],[["customer-story",1],["ask-hn",1],["webinar",0],["other",2]]);
           assert.equal(selected.sourceCounts.get("OpenAI News"),1);
           assert.equal(selected.sourceCounts.get("Hacker News: AI")||0,0);
           assert.deepEqual(rows.filter(row=>matchesFilters(row,"")).map(x=>x.id),["release","other"]);
