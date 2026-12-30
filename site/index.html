@@ -501,6 +501,7 @@
     .share-view { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-block: 10px 14px; }
     .share-view .btn { min-height: 44px; max-width: 100%; white-space: normal; }
     .share-view .section-note { margin: 0; overflow-wrap: anywhere; }
+    .collection-search .section-note, .collection-search .filter-hint { flex: 1 1 100%; min-width: 0; margin: 0; overflow-wrap: anywhere; }
     .share-view input, .share-view textarea { flex: 1 1 100%; min-width: 0; max-width: 100%; color: var(--text); background: var(--glass-card); border: 0; box-shadow: var(--edge); padding: 10px 12px; border-radius: 9px; min-height: 44px; font-size: 16px; }
     .share-view textarea { min-height: 140px; max-height: 36vh; resize: vertical; }
     #scanBriefSection { padding-top: 24px; margin-bottom: 12px; }
@@ -1250,6 +1251,13 @@
             </a>
           </nav>
         </div>
+        <div class="share-view collection-search" id="wireCollectionSearch" role="group" aria-label="Search other saved collections" hidden>
+          <p class="section-note" role="status" data-collection-search-status></p>
+          <button class="btn" type="button" data-collection-search="watchlist">Open Watchlist</button>
+          <button class="btn" type="button" data-collection-search="tools">Open tools</button>
+          <button class="btn" type="button" data-collection-search="sources">Open sources</button>
+          <p class="filter-hint">Opening replaces that collection’s filters, not your headline search. Tools use word-prefix matching outside quotes; source search checks names.</p>
+        </div>
         <div class="wire-scope">
           <button class="btn" id="wireScope" type="button" disabled aria-describedby="wireScopeNote">Load all retained headlines</button>
           <p class="section-note" id="wireScopeNote" role="status">Latest view: up to 150 per desk. Load the retained 30-day Wire to search further back.</p>
@@ -1354,6 +1362,13 @@
           <p class="section-note" id="radarExactSearch" hidden>Exact saved URL lookup; other filters still apply. <button class="text-link" id="radarExactWatch" type="button" data-exact-watch-search hidden></button></p>
         </div>
 
+        <div class="share-view collection-search" id="radarCollectionSearch" role="group" aria-label="Search other saved collections" hidden>
+          <p class="section-note" role="status" data-collection-search-status></p>
+          <button class="btn" type="button" data-collection-search="watchlist">Open Watchlist</button>
+          <button class="btn" type="button" data-collection-search="tools">Open tools</button>
+          <button class="btn" type="button" data-collection-search="sources">Open sources</button>
+          <p class="filter-hint">Opening replaces that collection’s filters, not your headline search. Tools use word-prefix matching outside quotes; source search checks names.</p>
+        </div>
         <nav class="radar-jumps" aria-label="On the radar">
           <a href="#findings">Findings</a>
           <a href="#scan-memo">Scan memo</a>
@@ -1559,7 +1574,7 @@
                 <div class="filter-grid">
                   <div class="field">
                     <label for="watchSearch">Search saved watch items</label>
-                    <input id="watchSearch" type="search" autocomplete="off" placeholder="Name, topic or exact URL" />
+                    <input id="watchSearch" type="search" autocomplete="off" placeholder="Name, topic, quoted phrase or exact URL" />
                   </div>
                   <div class="field">
                     <label for="watchCategory">Watch type</label>
@@ -1622,7 +1637,7 @@
               <div class="field tool-filter">
                 <label for="toolQuery">Search tool names or uses</label>
                 <input id="toolQuery" type="search" maxlength="120" placeholder="e.g. OCR, speech, MLX" aria-describedby="toolQueryHint" autocomplete="off"/>
-                <p class="filter-hint" id="toolQueryHint">Name matches first, then curated text; not a verified capability.</p>
+                <p class="filter-hint" id="toolQueryHint">Name matches first, then curated text. Quotes match consecutive whole words; other words match prefixes. Not a verified capability.</p>
                 <button class="btn" id="clearToolQuery" type="button" hidden>Clear tool search</button>
               </div>
               <div class="field tool-filter">
@@ -5569,20 +5584,23 @@
         (counts.unknown?` ${counts.unknown} items with invalid or missing first-added run IDs excluded.`:"");
     }
 
+    function matchesWatchQuery(item,query) {
+      const exact=exactSearchUrl(query);
+      if(exact)return item.sourceUrl===exact;
+      const terms=compiledSearchTerms(query||"");
+      if(!terms.length)return true;
+      const text=[item.item,item.category,item.why,item.needs,item.sourceLead,item.status].join(" ").toLowerCase();
+      return terms.every(term=>text.includes(term));
+    }
+
     function selectWatchRows(rows, filters) {
       const { query, category, priority, radar, wire, review, sort, runId, sinceRun } = filters;
-      const exact = exactSearchUrl(query);
-      const terms = exact ? [] : String(query || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
       const categoryCounts = new Map(), priorityCounts=new Map(), reviewCounts = new Map(), wireCounts = new Map(), ages = new Map();
       const matches = [];
       let categoryTotal = 0, linkedCount = 0, unlinkedCount = 0;
       for (const item of rows) {
         if (!matchesWatchRun(item,runId,sinceRun)) continue;
-        if (exact && item.sourceUrl !== exact) continue;
-        if (terms.length) {
-          const text = [item.item, item.category, item.why, item.needs, item.sourceLead, item.status].join(" ").toLowerCase();
-          if (!terms.every(term => text.includes(term))) continue;
-        }
+        if(!matchesWatchQuery(item,query))continue;
         const linked = Boolean(matchingWatchFinding(item));
         const categoryOK = !category || item.category === category;
         const priorityGroup=watchPriorityGroup(item), priorityOK=!priority || priority===priorityGroup;
@@ -5862,17 +5880,34 @@
       return String(value||"").normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f]/g,"").match(/[\p{L}\p{N}]+/gu)||[];
     }
 
-    function matchesToolQuery(tool, query) {
-      if (!String(query||"").trim()) return true;
-      const terms=toolWords(query), words=toolWords([tool.name,tool.useCase,tool.category,tool.access,tool.why].filter(Boolean).join(" "));
-      return Boolean(terms.length && terms.every(term=>words.some(word=>word.startsWith(term))));
+    let cachedToolQuery=null,cachedToolParts=[];
+    function toolQueryParts(value) {
+      const query=String(value||"");
+      if(query!==cachedToolQuery){
+        cachedToolQuery=query;
+        cachedToolParts=(query.match(/"[^"]+"|[^\s"]+/g)||[]).map(part=>({
+          quoted:part.startsWith('"'),terms:toolWords(part)
+        })).filter(part=>part.terms.length);
+      }
+      return cachedToolParts;
     }
 
-    function toolQueryRank(tool,terms) {
-      const name=toolWords(tool.name), matches=words=>terms.every(term=>words.some(word=>word.startsWith(term)));
+    function matchesToolParts(fields,parts) {
+      const words=fields.flat();
+      return Boolean(parts.length&&parts.every(({quoted,terms})=>quoted?
+        fields.some(field=>field.some((word,index)=>terms.every((term,offset)=>field[index+offset]===term))):
+        terms.every(term=>words.some(word=>word.startsWith(term)))));
+    }
+    function matchesToolQuery(tool, query) {
+      if (!String(query||"").trim()) return true;
+      return matchesToolParts([tool.name,tool.useCase,tool.category,tool.access,tool.why].filter(Boolean).map(toolWords),toolQueryParts(query));
+    }
+
+    function toolQueryRank(tool,terms,parts) {
+      const name=toolWords(tool.name);
       if (name.join(" ")===terms.join(" ")) return 0;
-      if (matches(name)) return 1;
-      if (matches(toolWords([tool.name,tool.useCase,tool.category].filter(Boolean).join(" ")))) return 2;
+      if (matchesToolParts([name],parts)) return 1;
+      if (matchesToolParts([name,toolWords(tool.useCase),toolWords(tool.category)],parts)) return 2;
       return 3;
     }
 
@@ -5913,9 +5948,9 @@
           (filter.startsWith("id:") && tool===exact) ||
           (group && exactTool(tool.id,tools)===tool && workflowRole(tool,filter)) ||
           (filter.startsWith("category:") && tool.category === filter.slice(9))));
-      const terms=toolWords(query);
+      const parts=toolQueryParts(query),terms=parts.flatMap(part=>part.terms);
       const roleOrder=tool=>group?group.roles.findIndex(([id])=>id===tool.id):0;
-      return terms.length||group?rows.sort((a,b)=>(terms.length?toolQueryRank(a,terms)-toolQueryRank(b,terms):0)||roleOrder(a)-roleOrder(b)):rows;
+      return terms.length||group?rows.sort((a,b)=>(terms.length?toolQueryRank(a,terms,parts)-toolQueryRank(b,terms,parts):0)||roleOrder(a)-roleOrder(b)):rows;
     }
 
     function toolAccessChoices(tools, filter, query = "") {
@@ -6458,8 +6493,13 @@
       return counts;
     }
 
+    function matchesSourceName(source,query,exact=false) {
+      if(exact&&query)return source.name===query;
+      const terms=compiledSearchTerms(query||"");
+      const name=String(source.name||"").toLowerCase();
+      return terms.every(term=>name.includes(term));
+    }
     function selectSourceHealth(rows, query, onlyIssues, exact = false, eligibility = "", now = Date.now(), order = "health", coverage = "", coverageMap = null, family = "") {
-      const terms = String(query || "").toLowerCase().trim().split(/\s+/).filter(Boolean);
       const byHealth = (a, b) => TONE_ORDER[sourceInfo(a).tone] - TONE_ORDER[sourceInfo(b).tone] ||
         String(a.name).localeCompare(String(b.name));
       const nextTime = row => {
@@ -6477,9 +6517,7 @@
         if (eligibility && sourceEligibility(source, now).kind !== eligibility) return false;
         if (coverage && (coverageMap?.get(source.name)?.group||"unknown")!==coverage) return false;
         if (family && sourceConfiguredFamily(source)!==family) return false;
-        if (exact && query) return source.name === query;
-        const name = String(source.name || "").toLowerCase();
-        return terms.every(term => name.includes(term));
+        return matchesSourceName(source,query,exact);
       }).sort((a, b) => (order === "next" ? nextTime(a) - nextTime(b) : order === "history" ? historicOrder(a,b) : order === "older" ? olderOrder(a,b) : 0) || byHealth(a, b));
     }
 
@@ -7195,6 +7233,55 @@
       renderDesks();
       renderRadarResults();
       renderExactSearchContext();
+      renderCollectionSearch();
+    }
+
+    function collectionSearchCounts(query,watches=state.watchlist,tools=state.tools,sources=state.sources) {
+      const value=String(query||"").trim();
+      if(!compiledSearchTerms(value).length||exactSearchUrl(value))return null;
+      return {watchlist:watches.filter(row=>matchesWatchQuery(row,value)).length,
+        tools:value.length>120?null:tools.filter(row=>matchesToolQuery(row,value)).length,
+        sources:sources.filter(row=>matchesSourceName(row,value)).length};
+    }
+    function renderCollectionSearch() {
+      const counts=collectionSearchCounts(searchText());
+      const labels={watchlist:"Watchlist",tools:"Tools",sources:"Source names"};
+      const statusText=counts?"Other saved matches: "+Object.entries(counts).map(([key,count])=>`${labels[key]} ${count===null?"(query too long)":count}`).join(" · ")+".":"";
+      for(const id of ["wireCollectionSearch","radarCollectionSearch"]){
+        const box=byId(id);
+        if(!box)continue;
+        const focused=box.contains(document.activeElement)?document.activeElement:null;
+        box.hidden=!counts;
+        const status=box.querySelector("[data-collection-search-status]");
+        if(status.textContent!==statusText)status.textContent=statusText;
+        for(const button of box.querySelectorAll("button[data-collection-search]")){
+          const key=button.dataset.collectionSearch,count=counts?.[key];
+          button.disabled=!count;
+          if(focused===button&&button.disabled)els.searchFilter.focus({preventScroll:true});
+        }
+      }
+    }
+    function openCollectionSearch(key) {
+      const query=searchText(),counts=collectionSearchCounts(query);
+      if(!counts||!Object.hasOwn(counts,key)||!counts[key])return;
+      if(key==="watchlist"){
+        assignWatchFilters({query});
+        byId("watchRefine").open=false;
+        renderWatchlist();
+        go("watchlist");
+        requestAnimationFrame(()=>byId("watchTitle").focus({preventScroll:true}));
+      }else if(key==="tools"){
+        state.toolQuery=query;state.toolFilter="";state.toolAccessFilter="";
+        renderTools();
+        go("tools");
+        requestAnimationFrame(()=>byId("toolQuery").focus({preventScroll:true}));
+      }else if(key==="sources"){
+        resetSourceHealthFilters();
+        setSourceHealthQuery(query,false);
+        renderSources();
+        go("sources");
+        requestAnimationFrame(()=>byId("sourceHealthSearch").focus({preventScroll:true}));
+      }
     }
 
     function exactWatchSearchRows() {
@@ -8460,6 +8547,8 @@
         } else if (target.hasAttribute("data-finding")) {
           const item = state.findings.find(row => row.id === target.dataset.finding);
           if (item) showFinding(item, target);
+        } else if (target.hasAttribute("data-collection-search")) {
+          openCollectionSearch(target.dataset.collectionSearch);
         } else if (target.hasAttribute("data-exact-watch-search")) {
           openExactWatchSearch();
         } else if (target.hasAttribute("data-open-radar-search")) {
@@ -8557,7 +8646,7 @@
         resetWireCount();
         state.filters.search = els.searchFilter.value.trim();
         renderFilteredViews();
-        // Results are on the wire and the radar. From anywhere else, a search opens the wire.
+        // Global search opens the Wire from other pages; collection jumps are explicit.
         if (state.filters.search && !["wire", "radar"].includes(state.page)) go("wire");
       });
       byId("sourceHealthSearch").addEventListener("input", event => {
