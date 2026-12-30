@@ -112,16 +112,30 @@ def _catalog_tag(value: object) -> str:
     return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", value) else ""
 
 
+def _hub_model_id(value: object) -> str:
+    """Keep the exact namespace/repository identifier, never a URL or path."""
+    if not isinstance(value, str):
+        return ""
+    parts = value.split("/")
+    # The listing already uses namespaced model repositories. Mirror the Hub
+    # identifier constraints without importing its client or fetching model cards.
+    if (len(parts) != 2 or value.lower().endswith(".git") or "--" in value or ".." in value
+            or any(not re.fullmatch(r"[A-Za-z0-9_](?:[A-Za-z0-9._-]{0,94}[A-Za-z0-9_])?", part)
+                   for part in parts)):
+        return ""
+    return value
+
+
 def hugging_face_models(data: object) -> List[Dict]:
     """https://huggingface.co/docs/hub/api"""
     entries = []
     for model in _rows(data):
-        model_id = _text(model.get("id") or model.get("modelId"))
-        if "/" not in model_id or model.get("private") is True or model.get("disabled") is True:
+        model_id = _hub_model_id(model.get("id") or model.get("modelId"))
+        if not model_id or model.get("private") is True or model.get("disabled") is True:
             continue
         likes, downloads = _count(model.get("likes")), _count(model.get("downloads"))
         tags = [tag for tag in model.get("tags", []) if isinstance(tag, str)] if isinstance(model.get("tags"), list) else []
-        licence = next((tag.split(":", 1)[1] for tag in tags if tag.startswith("license:")), "")
+        licence = _catalog_tag(next((tag.split(":", 1)[1] for tag in tags if tag.startswith("license:")), ""))
         # GGUF is an explicit format tag, not proof of access or device compatibility.
         # A missing tag never means open weights or a permissive license.
         format_name = "GGUF " if "gguf" in tags else ""
