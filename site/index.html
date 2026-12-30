@@ -5443,11 +5443,12 @@
     }
 
     function selectToolRows(tools, filter, access = "", query = "") {
+      const exact=filter?.startsWith("id:")?exactTool(filter.slice(3),tools):null;
       const rows=tools.filter(tool => matchesToolAccess(tool, access) && matchesToolQuery(tool,query) &&
         (!filter || (filter === "mode:local" && localCapableTool(tool)) ||
           (filter === "mode:releases" && configuredToolReleaseSource(tool)) ||
           (filter === "mode:connections" && toolConnectionRows(tool).length > 0) ||
-          (filter.startsWith("id:") && validToolId(filter.slice(3)) && tool.id===filter.slice(3)) ||
+          (filter.startsWith("id:") && tool===exact) ||
           (filter.startsWith("category:") && tool.category === filter.slice(9))));
       const terms=toolWords(query);
       return terms.length?rows.sort((a,b)=>toolQueryRank(a,terms)-toolQueryRank(b,terms)):rows;
@@ -5472,9 +5473,9 @@
       if (current.startsWith("category:") && !categories.includes(current.slice(9)))
         choices.push([`${current.slice(9)} (not on this edition’s shelf)`, current]);
       if (current.startsWith("id:") && validToolId(current.slice(3))) {
-        const target=tools.find(tool=>tool.id===current.slice(3));
+        const id=current.slice(3),target=exactTool(id,tools),count=toolIdCount(id,tools);
         choices.push([target?`Exact tool: ${target.name} (${pool.filter(tool=>tool.id===target.id).length})`:
-          `Requested tool: ${current.slice(3)} (not on this edition’s shelf)`,current]);
+          count>1?`Ambiguous tool ID: ${id} (${count} records)`:`Requested tool: ${id} (not on this edition’s shelf)`,current]);
       }
       return choices;
     }
@@ -5506,10 +5507,11 @@
     function releaseGuideForSource(source) {
       if (!source || !state.sources.some(row=>row.name===source)) return null;
       const ids=[...TOOL_RELEASE_SOURCES].filter(([,name])=>name===source).map(([id])=>id);
-      return ids.length===1 ? state.tools.find(tool=>tool.id===ids[0])||null : null;
+      return ids.length===1 ? exactTool(ids[0]) : null;
     }
 
     function configuredToolReleaseSource(tool) {
+      if(toolIdCount(tool.id)>1) return "";
       const name=TOOL_RELEASE_SOURCES.get(tool.id);
       return name && state.sources.some(row=>row.name===name)?name:"";
     }
@@ -5542,6 +5544,7 @@
     }
 
     function toolNewsPreview(tool) {
+      if(toolIdCount(tool.id)>1) return null;
       const term = TOOL_NEWS_TERMS.get(tool.id);
       if (!term) return null;
       const query = `"${term}"`;
@@ -5566,9 +5569,9 @@
     ];
 
     function toolConnectionRows(tool) {
-      if (!state.tools.some(row=>row.id===tool.id)) return [];
+      if (!exactTool(tool.id)) return [];
       return TOOL_CONNECTIONS.filter(row=>row.client===tool.id||row.provider===tool.id).map(row=>{
-        const client=state.tools.find(x=>x.id===row.client),provider=state.tools.find(x=>x.id===row.provider);
+        const client=exactTool(row.client),provider=exactTool(row.provider);
         return client&&provider&&safeUrl(row.docs)?{...row,clientName:client.name,providerName:provider.name,
           target:tool.id===row.client?provider:client}:null;
       }).filter(Boolean);
@@ -5591,7 +5594,7 @@
     }
 
     function openRelatedTool(id) {
-      const target=state.tools.find(row=>row.id===id);
+      const target=exactTool(id);
       if (!target) return;
       const selected=relatedToolFilters(target,state.toolFilter,state.toolAccessFilter,state.toolQuery);
       if (selected.filter!==state.toolFilter || selected.access!==state.toolAccessFilter || selected.query!==state.toolQuery) {
@@ -5608,9 +5611,13 @@
       (detail?.querySelector("summary")||card.querySelector("a,button"))?.focus({preventScroll:true});
     }
 
-    function exactTool(id) {
+    function toolIdCount(id,tools=state.tools) {
+      return tools.filter(tool=>tool.id===id).length;
+    }
+
+    function exactTool(id,tools=state.tools) {
       if (!validToolId(id)) return null;
-      const rows=state.tools.filter(tool=>tool.id===id);
+      const rows=tools.filter(tool=>tool.id===id);
       return rows.length===1?rows[0]:null;
     }
 
@@ -5758,11 +5765,12 @@
 
     function toolCard(tool) {
       const news = toolNewsPreview(tool), releases = toolReleasePreview(tool), connections=toolConnectionMarkup(tool), connectionCount=toolConnectionRows(tool).length;
-      const shareable=validToolId(tool.id);
+      const shareable=Boolean(exactTool(tool.id)),ambiguous=toolIdCount(tool.id)>1;
       return `<li data-tool-card="${safeText(tool.id)}">
         <p class="tool-name">${tool.officialUrl ? `<a class="text-link tool-link" href="${safeText(tool.officialUrl)}" target="_blank" rel="noopener noreferrer" aria-label="${safeText(tool.name)} official documentation">${safeText(tool.name)} ${ICON_OUT}</a>` : safeText(tool.name)}</p>
         ${tool.useCase ? `<p class="tool-use">${safeText(tool.useCase)}</p>` : ""}
         ${tool.access ? `<p class="tool-access">${safeText(tool.access)}</p>` : ""}
+        ${ambiguous?`<p class="tool-access">Ambiguous tool ID; exact guide actions unavailable in this edition.</p>`:""}
         ${connectionCount ? `<p class="tool-access">${connectionCount} documented local connection${connectionCount===1?"":"s"}</p>` : ""}
         ${toolCompareButtons(tool)}
         ${tool.why || news || releases || connections || shareable ? `<details class="tool-detail" data-tool-id="${safeText(tool.id)}"><summary>Why this tool / news</summary>
@@ -5787,7 +5795,7 @@
     }
 
     function restoreToolFocusTarget(grid,key) {
-      if (!key) return null;
+      if (!key || toolIdCount(key.id)>1) return null;
       const card=[...grid.querySelectorAll("li[data-tool-card]")].find(row=>row.dataset.toolCard===key.id);
       if (!card) return null;
       const controls=[...card.querySelectorAll("summary,a,button")];
@@ -5808,8 +5816,8 @@
       byId("clearToolFilters").hidden=!state.toolFilter && !state.toolAccessFilter && !query;
       const status = byId("toolStatus");
       const requested=state.toolFilter.startsWith("id:")?state.toolFilter.slice(3):"";
-      const missing=requested && !state.tools.some(tool=>tool.id===requested);
-      const message = `Showing ${tools.length} of ${state.tools.length} tools.` + (missing?" Exact guide not on this edition’s shelf; clear the filter to browse other tools.":"");
+      const missing=requested && !exactTool(requested);
+      const message = `Showing ${tools.length} of ${state.tools.length} tools.` + (missing?(toolIdCount(requested)>1?" Exact guide ID is ambiguous in this edition; clear the filter to browse other tools.":" Exact guide not on this edition’s shelf; clear the filter to browse other tools."):"");
       if (status.textContent !== message) status.textContent = message;
       const markup = tools.length ? tools.map(toolCard).join("") :
         `<li class="memo-text">${state.tools.length ? "No tools match this filter." : "No tools on the shelf yet."}</li>`;
@@ -7632,7 +7640,7 @@
           void copySharedView(target.dataset.shareView);
         } else if (target.hasAttribute("data-tool-share")) {
           const id=target.dataset.toolShare;
-          if (validToolId(id) && state.tools.some(tool=>tool.id===id)) void copySharedView("tools",{filter:`id:${id}`});
+          if (exactTool(id)) void copySharedView("tools",{filter:`id:${id}`});
         } else if (target.hasAttribute("data-tool-compare")) {
           toggleToolCompare(target.dataset.toolCompare);
           renderTools();

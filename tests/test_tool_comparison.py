@@ -161,3 +161,23 @@ class ToolComparison(unittest.TestCase):
           state.sources=[];assert.equal(toolReleaseLead(tool),null);
           assert.equal(toolReleaseLeadMarkup(tool),"");
         """)
+
+    def test_ambiguous_curated_id_never_resolves_to_arbitrary_guide_or_connection(self):
+        self.check("""
+          const rows=[{id:"ollama",name:"First"},{id:"ollama",name:"Second"},{id:"anythingllm",name:"AnythingLLM"}];
+          state.tools=rows;state.sources=[{name:"Ollama Releases"}];state.toolCompareMode=true;
+          assert.equal(exactTool("ollama"),null);
+          assert.deepEqual(selectToolRows(rows,"id:ollama"),[]);
+          assert.match(toolFilterChoices(rows,"id:ollama").find(x=>x[1]==="id:ollama")[0],/ambiguous.*2/i);
+          assert.equal(releaseGuideForSource("Ollama Releases"),null);
+          assert.equal(configuredToolReleaseSource(rows[0]),"");
+          assert.equal(toolNewsPreview(rows[0]),null);
+          assert.equal(toolConnectionRows(rows[2]).length,0);
+          assert.equal(toolCompareButtons(rows[0]),"");
+          assert.doesNotMatch(toolCard(rows[0]),/data-tool-share=|data-tool-news=|data-tool-releases=/);
+          assert.match(toolCard(rows[0]),/ambiguous tool ID/i);
+          state.tools=[rows[0],rows[2]];
+          assert.deepEqual(selectToolRows(state.tools,"id:ollama").map(x=>x.name),["First"]);
+          assert.equal(releaseGuideForSource("Ollama Releases").name,"First");
+          assert.equal(toolConnectionRows(rows[2]).length,1);
+        """)
