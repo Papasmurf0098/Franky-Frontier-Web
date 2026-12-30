@@ -83,7 +83,7 @@ class RuntimeMentions(unittest.TestCase):
         self.check("""
             const html=mentionActions({headline:"MLX build",summary:"Not GGUF"});
             assert.match(html,/data-mention-jump="apple"/);
-            assert.match(html,/Find all Apple silicon \/ Mac \/ MLX mentions/);
+            assert.ok(html.includes("Find all Apple silicon / Mac / MLX mentions"));
             assert.match(html,/data-mention-jump="gguf"/);
             assert.doesNotMatch(html,/data-mention-jump="ios"/);
             assert.equal(mentionActions({headline:"No platform named"}),"");

@@ -1899,10 +1899,44 @@
       return compiledTerms;
     }
 
+    // These two catalog adapters used broad generated labels in old snapshots.
+    // Clarify their exact wording at display/search time, never rewrite another
+    // publisher's headline or the saved source history.
+    function fromCatalog(item, names, host) {
+      if (!item || !names.includes(item.sourceName)) return false;
+      const url = safeUrl(item.sourceUrl || item.url);
+      return Boolean(url && new URL(url).hostname === host);
+    }
+
+    const openRouterCatalog = item => fromCatalog(item, ["OpenRouter: Free models"], "openrouter.ai");
+    const hubCatalog = item => fromCatalog(item, ["Hugging Face: Trending models", "Hugging Face: Trending GGUF"], "huggingface.co");
+
+    function displayHeadline(item) {
+      const headline = item.headline;
+      const old = " is free on OpenRouter";
+      return openRouterCatalog(item) && typeof headline === "string" && headline.endsWith(old)
+        ? `${headline.slice(0, -old.length)} · OpenRouter $0 token rates at capture` : headline;
+    }
+
+    function displaySummary(item) {
+      const summary = item.summary;
+      const old = "Trending open model on Hugging Face";
+      return hubCatalog(item) && typeof summary === "string" && summary.startsWith(old)
+        ? "Trending model on Hugging Face" + summary.slice(old.length) : summary;
+    }
+
+    function displayCostText(text, item) {
+      if (!openRouterCatalog(item) || typeof text !== "string") return text;
+      return text
+        .replace("Free to call, but calling it needs an OpenRouter account",
+          "At capture: $0 prompt/completion rates; recheck current pricing and availability. Account and rate limits apply; paid add-ons or fallbacks may charge")
+        .replace("Listed at $0 text pricing", "At capture: listed $0 text pricing; recheck current pricing and availability");
+    }
+
     function matchesSearch(item) {
       const terms = compiledSearchTerms();
       if (!terms.length) return true;
-      const text = [item.headline, item.summary, item.sourceName, item.company, item.category]
+      const text = [displayHeadline(item), displaySummary(item), item.sourceName, item.company, item.category]
         .filter(Boolean).join(" ").toLowerCase();
       return terms.every(term => text.includes(term));
     }
@@ -1959,14 +1993,14 @@
     function wireTickerItem(item) {
       return tapeLink(item.url, `
         <span class="ticker-source">${safeText(item.sourceName || item.company)}</span>
-        <span class="ticker-headline">${safeText(item.headline)}</span>
+        <span class="ticker-headline">${safeText(displayHeadline(item))}</span>
         <span class="ticker-when">${safeText(fixedLabel(item))}</span>`);
     }
 
     function radarTickerItem(item) {
       return tapeLink(item.sourceUrl, `
         <span class="ticker-priority ${priorityClass(item.priority)}">${safeText(String(item.priority || "Unrated").toUpperCase())}</span>
-        <span class="ticker-headline">${safeText(item.headline)}</span>
+        <span class="ticker-headline">${safeText(displayHeadline(item))}</span>
         <span class="ticker-source">${safeText(item.company || item.sourceName)}</span>`);
     }
 
@@ -2273,7 +2307,7 @@
         <div class="spot-slide" inert>
         <p class="kicker"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.7 9.5A10 10 0 1 1 14.5 2.3M17.9 11A6 6 0 1 1 13 6.1M12 12 21 3M13 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0"/></svg>Radar spotlight ${scoreButton(item, true)}</p>
         <h2>${storyTitle(item)}</h2>
-        ${item.summary ? `<p class="spot-summary">${safeText(item.summary)}</p>` : ""}
+        ${item.summary ? `<p class="spot-summary">${safeText(displaySummary(item))}</p>` : ""}
         ${metaLine(item)}
         </div>`).join("");
       showSpot(0);
@@ -2570,8 +2604,8 @@
             <span class="timeline-time">${safeText(label)}</span>
             <div>
               <h4>${wireTitle(item)}</h4>
-              ${item.summary ? `<p class="timeline-summary">${safeText(item.summary)}</p>` : ""}
-              ${item.signal ? `<p class="card-note">${safeText(item.signal)}</p>` : ""}
+              ${item.summary ? `<p class="timeline-summary">${safeText(displaySummary(item))}</p>` : ""}
+              ${item.signal ? `<p class="card-note">${safeText(displayCostText(item.signal, item))}</p>` : ""}
             </div>
             <div class="timeline-source">
               <span class="wire-source">${safeText(item.sourceName || item.company)}</span>
@@ -2736,8 +2770,8 @@
       return `
         <li class="desk-item ${first ? "is-first" : ""}">
           <h4>${wireTitle(item)}</h4>
-          ${first && item.summary ? `<p class="desk-summary">${safeText(item.summary)}</p>` : ""}
-          <p class="wire-meta"><span class="wire-source">${safeText(item.sourceName)}</span>${whenTag(item)}${item.signal ? `<span>${safeText(item.signal)}</span>` : ""}${wireScore(item)}</p>
+          ${first && item.summary ? `<p class="desk-summary">${safeText(displaySummary(item))}</p>` : ""}
+          <p class="wire-meta"><span class="wire-source">${safeText(item.sourceName)}</span>${whenTag(item)}${item.signal ? `<span>${safeText(displayCostText(item.signal, item))}</span>` : ""}${wireScore(item)}</p>
         </li>`;
     }
 
@@ -2815,15 +2849,15 @@
     function storyTitle(item) {
       const url = safeUrl(item.sourceUrl);
       return url
-        ? `<a class="story-link" href="${safeText(url)}" target="_blank" rel="noopener noreferrer">${safeText(item.headline)}</a>`
-        : safeText(item.headline);
+        ? `<a class="story-link" href="${safeText(url)}" target="_blank" rel="noopener noreferrer">${safeText(displayHeadline(item))}</a>`
+        : safeText(displayHeadline(item));
     }
 
     function wireTitle(item) {
       const url = safeUrl(item.url);
       return url
-        ? `<a class="wire-link" href="${safeText(url)}" target="_blank" rel="noopener noreferrer">${safeText(item.headline)}</a>`
-        : safeText(item.headline);
+        ? `<a class="wire-link" href="${safeText(url)}" target="_blank" rel="noopener noreferrer">${safeText(displayHeadline(item))}</a>`
+        : safeText(displayHeadline(item));
     }
 
     function chips(item) {
@@ -2853,8 +2887,8 @@
       return `Check whether processing runs on your ${target} or uses a provider; verify runtime and memory requirements.`;
     }
 
-    function friendlyNotes(notes) {
-      return String(notes || "").replace(/^Flags: ([^.]*)/, (_all, flags) =>
+    function friendlyNotes(notes, item) {
+      return String(displayCostText(notes, item) || "").replace(/^Flags: ([^.]*)/, (_all, flags) =>
         flags.split(", ").map(flag => FLAG_LABELS[flag] || flag).join(", "));
     }
 
@@ -2879,14 +2913,14 @@
       }).join("");
       const url = safeUrl(item.sourceUrl);
       byId("findingContent").innerHTML = `
-        <h2 id="findingTitle">${safeText(item.headline)}</h2>
+        <h2 id="findingTitle">${safeText(displayHeadline(item))}</h2>
         ${metaLine(item)}
         ${chips(item)}
-        ${item.summary ? `<p>${safeText(item.summary)}</p>` : ""}
+        ${item.summary ? `<p>${safeText(displaySummary(item))}</p>` : ""}
         ${mentionDetails(item)}
         ${mentionActions(item)}
         ${practicalGuidance(item) ? `<p class="use"><b>At home</b> · ${safeText(practicalGuidance(item))}</p>` : ""}
-        ${item.notes ? `<p class="card-note">${safeText(friendlyNotes(item.notes))}</p>` : ""}
+        ${item.notes ? `<p class="card-note">${safeText(friendlyNotes(item.notes, item))}</p>` : ""}
         <h3>Radar score <span>${item.score.toFixed(2)}</span></h3>
         ${rows ? `<dl>${rows}</dl>` : ""}
         <p class="card-note">The scanner weighs freshness, trust, commercial relevance and usefulness twice as heavily as novelty and low hype. Dates, keywords, practicality, engagement and repeat coverage can adjust the score. Priority also depends on usability and source type.</p>
@@ -2911,12 +2945,12 @@
     }
 
     function cardHtml(item) {
-      const note = friendlyNotes(item.notes);
+      const note = friendlyNotes(item.notes, item);
       return `
         <article class="card">
           ${metaLine(item)}
           <h4>${storyTitle(item)}</h4>
-          ${item.summary ? `<p class="card-summary">${safeText(item.summary)}</p>` : ""}
+          ${item.summary ? `<p class="card-summary">${safeText(displaySummary(item))}</p>` : ""}
           ${activeMentionNote(item)}
           ${practicalGuidance(item) ? `<p class="use"><b>At home:</b> ${safeText(practicalGuidance(item))}</p>` : ""}
           ${note ? `<p class="card-note">${safeText(note)}</p>` : ""}
