@@ -815,6 +815,7 @@
     .source-eligibility-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 12px 0; }
     .source-eligibility-controls .field { flex: 1 1 190px; max-width: 440px; min-width: 0; }
     .source-eligibility-controls select { width: 100%; min-height: 44px; }
+    #clearSourceFilters { min-height: 44px; }
     #clearScanHistoryFilters { min-height: 44px; }
     .scan-history { margin: 12px 0 20px; padding: 12px 0; box-shadow: inset 0 1px 0 var(--line-soft), inset 0 -1px 0 var(--line-soft); }
     .scan-history > summary { min-height: 44px; cursor: pointer; font-weight: 600; padding: 10px 0; overflow-wrap: anywhere; }
@@ -1659,6 +1660,7 @@
             <select id="sourceOrder"><option value="health">Latest check health</option><option value="next">Earliest eligibility</option><option value="history">Most issues in saved history</option><option value="older">Most older retained headlines</option></select>
           </div>
         </div>
+        <button type="button" class="btn" id="clearSourceFilters" hidden>Clear source filters</button>
         <div class="source-lookup" id="sourceCoverageArchive" hidden>
           <button class="btn" id="checkSourceCoverage" type="button">Check full Wire coverage</button>
           <p class="section-note" id="sourceCoverageArchiveNote" role="status"></p>
@@ -5743,15 +5745,27 @@
       byId("clearSourceHealthSearch").hidden = !query;
     }
 
+    const SOURCE_HEALTH_FILTER_IDS=["sourceEligibilityFilter","sourceCoverageFilter","sourceFamilyFilter"];
+
+    function hasSourceHealthFilters() {
+      return Boolean(state.sourceHealthQuery.trim() || byId("sourceIssues").getAttribute("aria-pressed")==="true" ||
+        SOURCE_HEALTH_FILTER_IDS.some(id=>byId(id)?.value));
+    }
+
+    function resetSourceHealthFilters() {
+      setSourceHealthQuery();
+      for (const id of SOURCE_HEALTH_FILTER_IDS) if (byId(id)) byId(id).value="";
+      byId("allSources").setAttribute("aria-pressed","true");
+      byId("sourceIssues").setAttribute("aria-pressed","false");
+    }
+
     function openSourceHealth(name, showRecent = false) {
       if (!name || !state.sources.some(source => source.name === name)) return;
       const dialog = byId("findingDialog");
       if (dialog.open) dialog.close();
+      resetSourceHealthFilters();
       setSourceHealthQuery(name, true);
-      byId("sourceEligibilityFilter").value = "";
-      if (byId("sourceCoverageFilter")) byId("sourceCoverageFilter").value="";
-      if (byId("sourceFamilyFilter")) byId("sourceFamilyFilter").value="";
-      byId("allSources").click();
+      renderSources();
       go("sources");
       requestAnimationFrame(() => {
         const detail = showRecent && [...els.sourceGrid.querySelectorAll("details[data-source-recent]")]
@@ -5779,12 +5793,10 @@
       if (configuredFamilySize(family)<2) return;
       const dialog=byId("findingDialog");
       if (dialog.open) dialog.close();
-      setSourceHealthQuery();
-      byId("sourceEligibilityFilter").value="";
-      byId("sourceCoverageFilter").value="";
+      resetSourceHealthFilters();
       const field=byId("sourceFamilyFilter");
       renderCountedOptions(field,sourceFamilyChoices(state.sources,state.sources,family),family);
-      byId("allSources").click();
+      renderSources();
       go("sources");
       requestAnimationFrame(()=>field.focus({preventScroll:true}));
     }
@@ -6254,17 +6266,24 @@
       }
     }
 
+    function setSourceResults(message) {
+      const status=byId("sourceResults");
+      if (status.textContent!==message) status.textContent=message;
+    }
+
     let previousSourceMarkup = "";
     function renderSources() {
       const now = Date.now(), nextSlot = nextScanAt(now).getTime();
       const summary = byId("sourceEligibilitySummary"), next = byId("sourceNextSlot");
       const filter = byId("sourceEligibilityFilter"), order = byId("sourceOrder"), coverageFilter=byId("sourceCoverageFilter"), familyFilter=byId("sourceFamilyFilter");
       const coverage=coverageFilter?.value||"", family=familyFilter?.value||"";
+      const filtered=hasSourceHealthFilters();
+      byId("clearSourceFilters").hidden=!filtered;
       if (!state.sources.length) {
         els.sourcesSummary.textContent = "No sources checked yet";
         summary.textContent = "Eligibility evidence unavailable.";
         next.textContent = "";
-        byId("sourceResults").textContent = "";
+        setSourceResults("");
         els.sourceGrid.innerHTML = previousSourceMarkup = "";
         return;
       }
@@ -6319,12 +6338,11 @@
         if (note.textContent!==message) note.textContent=message;
       }
       const list = selectSourceHealth(state.sources, query, onlyIssues, state.sourceHealthExact, filter.value, now, order.value,coverage,coverageMap,family);
-      const filtered = onlyIssues || Boolean(query.trim()) || Boolean(filter.value) || Boolean(coverage) || Boolean(family);
-      byId("sourceResults").textContent = (filtered ? `Showing ${list.length} of ${state.sources.length} sources${state.sourceHealthExact ? " (exact publisher)" : ""}` : "") + (order.value === "history" ? " Sorted by recorded issues/deferrals, including name-only evidence; no recorded outcomes sort last." : order.value==="older"?" Sorted by older retained headline count (recorded publisher name); unavailable counts last.":"");
+      setSourceResults(`Showing ${list.length} of ${state.sources.length} sources${state.sourceHealthExact ? " (exact publisher)" : ""}.` + (order.value === "history" ? " Sorted by recorded issues/deferrals, including name-only evidence; no recorded outcomes sort last." : order.value==="older"?" Sorted by older retained headline count (recorded publisher name); unavailable counts last.":""));
       const radarCounts = new Map();
       state.findings.forEach(item => radarCounts.set(item.sourceName, (radarCounts.get(item.sourceName) || 0) + 1));
       const markup = list.map(source => sourceCard(source, counts.get(source.name), radarCounts.get(source.name), now, retainedCounts ? retainedCounts.get(source.name)||0 : undefined)).join("") ||
-        (filter.value || coverage || family || query.trim() ? "<li>No source matches these filters. Try another name, family, eligibility or coverage option.</li>" : "<li>All sources have a successful latest check.</li>");
+        (filter.value || coverage || family || query.trim() ? "<li>No source matches these filters. Clear source filters or adjust an individual filter.</li>" : "<li>All sources have a successful latest check.</li>");
       if (markup !== previousSourceMarkup) {
         const focused = els.sourceGrid.contains(document.activeElement) ? document.activeElement : null;
         const summaryName = focused?.closest("details[data-source-recent]")?.dataset.sourceRecent;
@@ -7522,6 +7540,11 @@
         state.sourceHealthExact = false;
         byId("clearSourceHealthSearch").hidden = !state.sourceHealthQuery;
         renderSources();
+      });
+      byId("clearSourceFilters").addEventListener("click",()=>{
+        resetSourceHealthFilters();
+        renderSources();
+        byId("sourceHealthSearch").focus({preventScroll:true});
       });
       byId("clearSourceHealthSearch").addEventListener("click", () => {
         setSourceHealthQuery();
