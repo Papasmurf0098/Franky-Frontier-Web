@@ -145,6 +145,91 @@ class Scoring(unittest.TestCase):
         self.assertEqual(result["device_access"], "Laptop")
         self.assertIn("locally", result["at_home_use"])
 
+    def test_device_detection_supports_plurals_and_personal_computer_phrases(self):
+        source = source_for("https://a.test/feed", device_access="Laptop")
+        for description in ("Runs on phones and laptops with GGUF.",
+                            "Run locally on your computer or phone."):
+            with self.subTest(description=description):
+                result = assess(self.item(title="Speech tool", description=description), source, [], FIXED_TODAY)
+                self.assertEqual(result["device_access"], "Both")
+        result = assess(self.item(title="Android computer vision app", description="Image recognition."),
+                        source, [], FIXED_TODAY)
+        self.assertEqual(result["device_access"], "Phone")
+
+    def test_local_guidance_is_device_specific_and_does_not_guarantee_compatibility(self):
+        source = source_for("https://a.test/feed")
+        examples = [
+            ("Runs locally on Android", "Phone", "phone"),
+            ("Runs locally on a laptop", "Laptop", "laptop"),
+            ("Runs locally on phones and laptops", "Both", "phone or laptop"),
+        ]
+        for description, device, guidance in examples:
+            with self.subTest(device=device):
+                result = assess(self.item(title="Speech model", description=description), source, [], FIXED_TODAY)
+                self.assertTrue(result["on_device"])
+                self.assertEqual(result["device_access"], device)
+                self.assertIn(guidance, result["at_home_use"])
+                self.assertIn("requirements", result["at_home_use"])
+                if device == "Phone":
+                    self.assertNotIn("laptop", result["at_home_use"])
+
+    def test_on_device_app_alone_is_not_evidence_of_local_inference(self):
+        item = self.item(title="On-device AI assistant for Android",
+                         description="An app with a configurable model provider.")
+        result = assess(item, source_for("https://a.test/feed"), [], FIXED_TODAY)
+        self.assertEqual(result["device_access"], "Phone")
+        self.assertTrue(result["usable"])
+        self.assertFalse(result["on_device"])
+        self.assertIn("local_inference_unverified", result["flags"])
+        self.assertIn("provider", result["at_home_use"])
+        stronger = assess(dict(item, description="Runs local inference using GGUF."),
+                          source_for("https://a.test/feed"), [], FIXED_TODAY)
+        self.assertTrue(stronger["on_device"])
+        self.assertNotIn("local_inference_unverified", stronger["flags"])
+
+    def test_model_release_evidence_retains_real_local_use_leads(self):
+        source = source_for("https://a.test/feed", device_access="Laptop")
+        examples = [
+            ("New on-device vision-language model", "A compact multimodal model family."),
+            ("On-device personal assistant with an agentic language model", "A compact model release."),
+            ("New on-device intelligence", "Model-35B-A3B is released."),
+            ("High-quality on-device speech", "A small text-to-speech model."),
+            ("Faster draft models on laptops and phones", "We tuned draft models for an edge device."),
+            ("Small open-source speech model", "It runs with no server and no network."),
+        ]
+        for title, description in examples:
+            with self.subTest(title=title):
+                result = assess(self.item(title=title, description=description), source, [], FIXED_TODAY)
+                self.assertTrue(result["on_device"])
+        provider = assess(self.item(title="On-device assistant app with a language model",
+                                    description="Uses a model provider API key."),
+                          source, [], FIXED_TODAY)
+        self.assertFalse(provider["on_device"])
+
+    def test_explicit_waitlist_does_not_count_as_currently_usable(self):
+        item = self.item(title="New free automation agent app", description="For creators. Join the waitlist, coming soon.")
+        source = source_for("https://a.test/feed", trust_tier="Tier 1")
+        result = assess(item, source, [], FIXED_TODAY)
+        self.assertTrue(result["frontier"])
+        self.assertFalse(result["usable"])
+        self.assertNotEqual(result["priority"], "High")
+        self.assertEqual(result["breakdown"]["practicality"], 0)
+        self.assertIn("availability", result["at_home_use"])
+        available = assess(dict(item, description="Free research preview available today for creators."),
+                           source, [], FIXED_TODAY)
+        self.assertTrue(available["usable"])
+        self.assertTrue(available["frontier"])
+        self.assertEqual(available["breakdown"]["practicality"], 0.25)
+
+    def test_hosted_model_guidance_surfaces_access_requirements(self):
+        source = source_for("https://a.test/feed", hosted_only=True)
+        result = assess(self.item(title="Free open-weight model", description="Use the API for free."),
+                        source, [], FIXED_TODAY)
+        self.assertFalse(result["on_device"])
+        self.assertIn("hosted API", result["at_home_use"])
+        self.assertIn("usage limits", result["at_home_use"])
+        self.assertNotIn("locally", result["at_home_use"])
+
     def test_unknown_date_is_not_treated_as_fresh(self):
         known = assess(self.item(), source_for("https://a.test/feed"), [], FIXED_TODAY)
         unknown = assess(self.item(published="", published_source="unknown"), source_for("https://a.test/feed"), [], FIXED_TODAY)

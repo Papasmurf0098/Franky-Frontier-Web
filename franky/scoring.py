@@ -39,14 +39,31 @@ SOLO_HIGH = ("solo", "freelancer", "freelancers", "small business", "creator", "
 SOLO_MID = ("team", "teams", "workspace")
 NOVELTY = ("launch", "launches", "launching", "new", "introducing", "release", "released", "now available", "announcing")
 HYPE = ("coming soon", "waitlist", "soon", "roadmap", "research preview", "limited preview", "early access", "private beta")
-PHONE = ("iphone", "ios", "android", "mobile app", "phone", "smartphone")
-LAPTOP = ("laptop", "desktop", "macos", "mac", "windows", "linux", "terminal", "cli", "command line", "browser extension")
+PHONE = ("iphone", "iphones", "ios", "android", "mobile app", "mobile apps", "phone", "phones", "smartphone", "smartphones")
+LAPTOP = (
+    "laptop", "laptops", "desktop", "desktops", "macos", "mac", "macs", "windows", "linux",
+    "terminal", "cli", "command line", "browser extension", "personal computer", "personal computers", "your computer",
+)
 NO_CODE = ("no-code", "no code", "drag-and-drop", "template", "templates", "no coding")
 CODE = ("api", "sdk", "python", "javascript", "cli", "github", "open-source", "open source", "pip install")
+# A local-use lead does not establish actual hardware support or offline inference.
+# An on-device app alone may send inference to a provider.
 ON_DEVICE = (
-    "on-device", "on device", "runs locally", "run locally", "running locally", "local model", "local models",
-    "offline", "open-weight", "open weight", "open weights", "mlx", "gguf", "ollama", "llama.cpp",
+    "on-device inference", "on device inference", "on-device model", "on device model",
+    "runs locally", "run locally", "running locally", "local model", "local models", "local inference",
+    "runs offline", "run offline", "running offline", "offline inference", "offline model", "fully offline",
+    "runs on your own device", "no server and no network",
+    "open-weight", "open weight", "open weights", "mlx", "gguf", "ollama", "llama.cpp",
 )
+LOCAL_HINTS = ("on-device", "on device", "offline", "edge device", "edge devices")
+MODEL_DEVICE_HINTS = ("on-device", "on device", "edge device", "edge devices")
+MODEL_ARTIFACTS = ("model", "models", "vlm", "vlms", "llm", "llms", "tts", "speech", "text-to-speech")
+PROVIDER_HINTS = ("model provider", "provider api", "cloud inference", "hosted api", "api key")
+MODEL_SIZE = re.compile(r"(?<![a-z0-9])\d+(?:\.\d+)?[bm](?:[-_][a-z0-9]+|\s+parameters?)(?![a-z0-9])")
+ACCESS_RESTRICTED = ("join the waitlist", "waitlist only", "private beta", "invite-only", "invitation only",
+                     "not yet available", "not available yet")
+FUTURE_ONLY = ("coming soon", "will be available")
+CURRENT_ACCESS = ("available today", "now available", "available now", "generally available", "public beta")
 USABLE = (
     "now available", "available today", "free", "how to", "guide", "tutorial", "template", "templates",
     "open-source", "open source", "you can", "try it", "get started", "step-by-step", "app", "integration",
@@ -111,6 +128,16 @@ def priority_from_score(score: float) -> str:
     return "Low"
 
 
+def _local_lead(headline: str, text: str) -> bool:
+    if has_any(text, ON_DEVICE):
+        return True
+    # Explicit device/edge claims attached to a model release are useful leads,
+    # including model size identifiers. A generic app or an unresolved provider
+    # setup is not enough evidence of local inference.
+    return (has_any(headline, MODEL_DEVICE_HINTS) and not has_any(headline, PROVIDER_HINTS)
+            and (has_any(headline, MODEL_ARTIFACTS) or MODEL_SIZE.search(headline) is not None))
+
+
 def _device(text: str, default: str) -> str:
     phone, laptop = has_any(text, PHONE), has_any(text, LAPTOP)
     if phone and laptop:
@@ -130,9 +157,19 @@ def _barrier(text: str, default: str) -> str:
     return default or "Low-code"
 
 
-def _at_home_use(headline: str, text: str, on_device: bool, usable: bool) -> str:
+def _at_home_use(headline: str, text: str, on_device: bool, usable: bool,
+                 device: str, hosted_only: bool, local_hint: bool, unavailable: bool, discussion: bool) -> str:
+    if unavailable:
+        return "Check availability before planning a hands-on trial."
+    if discussion:
+        return "Read the discussion for ideas; verify any concrete suggestion before trying it."
+    if hosted_only:
+        return "Check hosted API access, account requirements and usage limits before trying it."
     if on_device:
-        return "Try running it locally on your laptop."
+        target = {"Phone": "phone", "Laptop": "laptop", "Both": "phone or laptop"}.get(device, "device")
+        return "Before running locally, check runtime and memory requirements for your %s." % target
+    if local_hint:
+        return "Check whether AI processing runs on your device or uses a provider; verify access and setup."
     # The headline says what the item is about. The body is only a fallback.
     for scope in (headline, text):
         for terms, line in AT_HOME_THEMES:
@@ -146,6 +183,9 @@ def assess(item: Dict[str, str], source: Dict, prior_headlines: Sequence[str], t
     headline = " ".join((item.get("title", ""), item.get("description", ""))).lower()
     text = " ".join((headline, item.get("text", "")[:SCORED_TEXT_CHARS].lower()))
     tier = source.get("trust_tier", "Tier 2")
+    # Ask HN is a question and may offer useful discussion, not a released tool.
+    # We do not read the answers, so the headline cannot establish a High opportunity.
+    discussion = source.get("adapter") == "hacker_news" and item.get("title", "").strip().lower().startswith("ask hn:")
 
     positive = [kw for kw in source.get("positive_keywords", []) if has_term(text, kw)]
     negative = [kw for kw in source.get("negative_keywords", []) if has_term(text, kw)]
@@ -157,7 +197,12 @@ def assess(item: Dict[str, str], source: Dict, prior_headlines: Sequence[str], t
     commercial = min(5, max(1, commercial + pos - neg))
     solo = min(5, max(1, solo - neg))
     novelty = min(5, max(1, novelty + (1 if item.get("status") == "new" else 0) - neg))
-    frontier = has_any(headline, HYPE)
+    # A usable public preview can coexist with language about a future feature.
+    # Explicit restricted access is a stronger caution than a generic preview.
+    unavailable = has_any(headline, ACCESS_RESTRICTED) or (
+        has_any(headline, FUTURE_ONLY) and not has_any(headline, CURRENT_ACCESS)
+    )
+    frontier = has_any(headline, HYPE) or unavailable
     hype_risk = 4 if frontier else 2
     trust = 5 if tier == "Tier 1" else 4 if tier == "Tier 2" else 3
 
@@ -170,8 +215,11 @@ def assess(item: Dict[str, str], source: Dict, prior_headlines: Sequence[str], t
         freshness = 3
 
     # A hosted API can serve an open-weight model, but using it there isn't running it locally.
-    on_device = has_any(text, ON_DEVICE) and not source.get("hosted_only")
-    usable = has_any(headline, USABLE) or on_device
+    hosted_only = bool(source.get("hosted_only"))
+    on_device = _local_lead(headline, text) and not hosted_only
+    local_hint = not hosted_only and not on_device and has_any(headline, LOCAL_HINTS)
+    device = _device(text, source.get("device_access", "Both"))
+    usable = (has_any(headline, USABLE) or on_device or local_hint) and not unavailable
     corporate = has_any(headline, CORPORATE)
     practicality = 0.25 if usable else 0.0
 
@@ -204,11 +252,17 @@ def assess(item: Dict[str, str], source: Dict, prior_headlines: Sequence[str], t
         flags.append("speculative")
     if corporate:
         flags.append("corporate_news")
+    if local_hint:
+        flags.append("local_inference_unverified")
+    if unavailable:
+        flags.append("availability_unverified")
+    if discussion:
+        flags.append("discussion_only")
 
     priority = priority_from_score(total)
     if corporate:
         priority = "Low"
-    elif priority == "High" and not usable:
+    elif priority == "High" and (not usable or discussion):
         priority = "Medium"
     elif priority == "High" and tier == "Tier 3" and item.get("strength", 0) < 2:
         # Anyone can post to a community source, so High takes strong attention as well.
@@ -218,10 +272,10 @@ def assess(item: Dict[str, str], source: Dict, prior_headlines: Sequence[str], t
         "score": round(total, 2),
         "priority": priority,
         "usable": usable,
-        "device_access": _device(text, source.get("device_access", "Both")),
+        "device_access": device,
         "technical_barrier": _barrier(text, source.get("technical_barrier", "Low-code")),
         "on_device": on_device,
-        "at_home_use": _at_home_use(headline, text, on_device, usable),
+        "at_home_use": _at_home_use(headline, text, on_device, usable, device, hosted_only, local_hint, unavailable, discussion),
         "repeat_marker": marker,
         "frontier": frontier,
         "freshness_days": freshness_days,
