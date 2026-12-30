@@ -788,6 +788,7 @@
     .tool-filter input { padding: 0 14px; border-radius: var(--radius-s); }
     .tool-filter .btn, #wireToolGuide, #toolRecovery .btn, #wirePublisherGuides a { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
     .tool-link { min-height: 32px; }
+    .tool-setup-links .tool-link { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
     .scoring-evidence { margin-block: 10px; overflow-wrap: anywhere; }
     .scoring-evidence .btn { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
     .tool-news-action { min-height: 44px; width: fit-content; max-width: 100%; margin-top: 4px; white-space: normal; overflow-wrap: anywhere; }
@@ -2276,16 +2277,34 @@
       }));
     }
 
+    function secureToolUrl(value) {
+      if(typeof value!=="string"||value.length>2048||/\s/.test(value))return "";
+      const url=safeUrl(value);
+      return url&&new URL(url).protocol==="https:"?url:"";
+    }
+    function validToolReferences(rows,officialUrl) {
+      const official=secureToolUrl(officialUrl);
+      if(!official||!Array.isArray(rows))return [];
+      const urls=new Set([official]),labels=new Set(),valid=[];
+      for(const row of rows){
+        if(valid.length>=4)break;
+        const label=typeof row?.label==="string"?row.label.trim():"",url=secureToolUrl(row?.url);
+        if(!label||label.length>80||/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(label)||
+            !url||urls.has(url)||labels.has(label.toLowerCase()))continue;
+        valid.push({label,url});urls.add(url);labels.add(label.toLowerCase());
+      }
+      return valid;
+    }
     function toolReference(value) {
-      const text = String(value || "");
-      const match = text.match(/(?:^|\n)Official source: (\S+)$/);
-      if (!match) return { why: text, officialUrl: "" };
-      const why = text.slice(0, match.index);
-      const url = safeUrl(match[1]);
-      if (!url) return { why, officialUrl: "" };
-      const parsed = new URL(url);
-      if (parsed.protocol !== "https:" || parsed.username || parsed.password) return { why, officialUrl: "" };
-      return { why, officialUrl: url };
+      const text=String(value||""),match=text.match(/(?:^|\n)Official source: (\S+)$/);
+      if(!match)return {why:text,officialUrl:"",references:[]};
+      const lines=text.slice(0,match.index).split("\n"),rows=[];
+      while(lines.length&&lines[lines.length-1].startsWith("Setup reference: ")){
+        const line=lines.pop(),parsed=line.match(/^Setup reference: (.+) \| (\S+)$/);
+        if(parsed)rows.unshift({label:parsed[1],url:parsed[2]});
+      }
+      const officialUrl=secureToolUrl(match[1]);
+      return {why:lines.join("\n"),officialUrl,references:validToolReferences(rows,officialUrl)};
     }
 
     function normalizeTools(rows) {
@@ -6178,21 +6197,37 @@
       </div>`;
     }
 
+    const TOOL_IMPLEMENTATIONS=new Map([
+      ["fish-speech",{target:"mlx-audio",detail:"Separate Apple Silicon implementation documented by MLX Audio; not the original Fish runtime."}],
+      ["mlx-audio",{target:"fish-speech",detail:"Original Fish Speech runtime is distinct; official Drama 3 runtime is NVIDIA-only."}]
+    ]);
+    function toolImplementation(tool) {
+      const relation=TOOL_IMPLEMENTATIONS.get(tool.id);
+      const target=relation&&exactTool(relation.target);
+      return exactTool(tool.id)&&target?{target,detail:relation.detail}:null;
+    }
+    function toolImplementationMarkup(tool) {
+      const relation=toolImplementation(tool);
+      return relation?`<p class="tool-use">${safeText(relation.detail)}</p><button class="btn tool-news-action" type="button" data-tool-related="${safeText(relation.target.id)}">Show ${safeText(relation.target.name)} guide</button>`:"";
+    }
+    function toolSetupReferenceMarkup(tool) {
+      const rows=validToolReferences(tool.references,tool.officialUrl);
+      return rows.length?`<div class="tool-setup-links"><p class="tool-access"><b>Setup documentation</b> · Check the specific release and model.</p>${rows.map(({label,url})=>`<p><a class="text-link tool-link" href="${safeText(url)}" target="_blank" rel="noopener noreferrer" aria-label="${safeText(tool.name+": "+label)}">${safeText(label)} ${ICON_OUT}</a></p>`).join("")}</div>`:"";
+    }
+
     function toolCompareFields(tool) {
       const releases=toolReleasePreview(tool),connections=toolConnectionRows(tool);
       const releaseText=releases?`${releases.source} · ${releases.wire} latest Wire · ${releases.retained===undefined?"retained count unavailable":releases.retained+" retained"} (recorded source name, not availability)`:"No mapped release channel in this edition";
       const connected=connections.map(row=>`${row.clientName} → ${row.providerName}`).join(" · ");
-      const lead=toolReleaseLead(tool);
+      const lead=toolReleaseLead(tool),implementation=toolImplementation(tool);
       return [["Tool type",tool.category],["Curated use",tool.useCase],["Recorded setup labels",tool.access],
         ["Guide and caveats",tool.why],["Configured release tracking",releaseText],
         ...(lead?[["Most recent recorded release headline",`${displayHeadline(lead.item)} · ${lead.date} · ${lead.scope}; not a verified latest version`]]:[]),
-        ["Documented local connections",connected||"No curated connection recorded; not proof none exists"]];
+        ["Documented local connections",connected||"No curated connection recorded; not proof none exists"],
+        ...(implementation?[["Separate implementation",implementation.detail]]:[])];
     }
 
-    function toolOfficialLink(tool) {
-      const official=safeUrl(tool.officialUrl),parsed=official?new URL(official):null;
-      return parsed?.protocol==="https:"&&!parsed.username&&!parsed.password?official:"";
-    }
+    function toolOfficialLink(tool) { return secureToolUrl(tool.officialUrl); }
 
     function toolCompareCard({id,tool}) {
       const remove=`<button class="btn" type="button" data-tool-compare-remove="${safeText(id)}" aria-label="Remove ${safeText(tool?.name||id)} from tool comparison">Remove selection</button>`;
@@ -6202,6 +6237,7 @@
         <h4>${safeText(tool.name)}</h4>
         <dl>${toolCompareFields(tool).map(([label,value])=>`<dt>${safeText(label)}</dt><dd>${safeText(value||"Not recorded")}</dd>`).join("")}</dl>
         ${docs?`<a class="text-link tool-link" href="${safeText(docs)}" target="_blank" rel="noopener noreferrer">Official documentation ${ICON_OUT}</a>`:""}
+        ${toolSetupReferenceMarkup(tool)}
         <button class="btn" type="button" data-tool-compare-guide="${safeText(id)}">Open guide</button>
         ${remove}
       </article>`;
@@ -6222,6 +6258,7 @@
         for(const [label,value] of toolCompareFields(tool)) lines.push(`   ${label}: ${shortlistLine(value,label==="Guide and caveats"?600:320)||"Not recorded"}`);
         const docs=toolOfficialLink(tool);
         if(docs) lines.push(`   Official documentation: ${docs}`);
+        for(const {label,url} of validToolReferences(tool.references,tool.officialUrl))lines.push(`   Setup reference: ${shortlistLine(label,80)}: ${url}`);
         const releaseUrl=safeUrl(toolReleaseLead(tool)?.item.url);
         if(releaseUrl) lines.push(`   Recorded release headline source: ${releaseUrl}`);
         for(const connection of toolConnectionRows(tool)) lines.push(`   Setup guide: ${shortlistLine(connection.clientName)} → ${shortlistLine(connection.providerName)}: ${connection.docs}`);
@@ -6233,10 +6270,11 @@
     async function copyToolComparisonNotes() {
       const {count,text}=buildToolComparisonNotes();
       if(!count) return;
-      const selection=state.toolCompareIds.join(","),token=++toolNotesCopyToken;
-      const stillCurrent=()=>token===toolNotesCopyToken&&selection===state.toolCompareIds.join(",");
+      const selection=state.toolCompareIds.join(","),token=++toolNotesCopyToken,page=state.page,mode=state.toolCompareMode,origin=document.activeElement;
+      const stillCurrent=()=>token===toolNotesCopyToken&&selection===state.toolCompareIds.join(",")&&page===state.page&&mode===state.toolCompareMode&&buildToolComparisonNotes().text===text;
       const status=byId("toolCompareNotesStatus"),field=byId("toolCompareNotesText"),output=byId("toolCompareNotesOutput");
       output.hidden=false;field.hidden=true;field.value="";
+      status.textContent="Copying tool comparison notes…";
       try {
         if(!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
         await navigator.clipboard.writeText(text);
@@ -6245,11 +6283,18 @@
       } catch {
         if(!stillCurrent()) return;
         status.textContent=`Select and copy the comparison notes for ${count} tool IDs manually.`;
-        field.value=text;field.hidden=false;field.focus();field.select();
+        field.value=text;field.hidden=false;if(document.activeElement===origin){field.focus();field.select();}
       }
     }
 
-    let previousToolCompareMarkup=null, previousToolCompareSelection="";
+    let previousToolCompareMarkup=null,previousToolCompareContext="";
+    function clearToolComparisonNotesFeedback(){
+      toolNotesCopyToken++;
+      const output=byId("toolCompareNotesOutput"),status=byId("toolCompareNotesStatus"),notes=byId("toolCompareNotesText");
+      if(output)output.hidden=true;
+      if(status)status.textContent="";
+      if(notes){notes.hidden=true;notes.value="";}
+    }
     function renderToolComparison(visibleTools=[]) {
       const panel=byId("toolComparePanel");
       if (!panel) return;
@@ -6258,16 +6303,14 @@
       toggle.textContent=state.toolCompareMode?"Hide tool comparison":`Compare tools${rows.length?" ("+rows.length+")":""}`;
       toggle.disabled=!state.tools.length&&!rows.length&&!state.toolCompareMode;
       panel.hidden=!state.toolCompareMode;
-      if (!state.toolCompareMode) return;
+      if (!state.toolCompareMode) {if(previousToolCompareContext){previousToolCompareContext="";clearToolComparisonNotesFeedback();}return;}
       byId("clearToolCompare").disabled=!rows.length;
       const selection=state.toolCompareIds.join(",");
       byId("copyToolCompareLink").disabled=byId("copyToolCompareNotes").disabled=!validToolComparison(selection);
-      if(previousToolCompareSelection!==selection) {
-        previousToolCompareSelection=selection;
-        toolNotesCopyToken++;
-        byId("toolCompareNotesOutput").hidden=true;
-        byId("toolCompareNotesStatus").textContent="";
-        const notes=byId("toolCompareNotesText");notes.hidden=true;notes.value="";
+      const context=JSON.stringify([selection,buildToolComparisonNotes().text]);
+      if(previousToolCompareContext!==context) {
+        previousToolCompareContext=context;
+        clearToolComparisonNotesFeedback();
       }
       const outside=rows.filter(row=>row.tool&&!visibleTools.some(tool=>tool.id===row.id)).length;
       const unavailable=rows.filter(row=>!row.tool).length;
@@ -6291,17 +6334,19 @@
 
     function toolCard(tool,filter="") {
       const news = toolNewsPreview(tool), releases = toolReleasePreview(tool), announcements=toolAnnouncementPreview(tool), connections=toolConnectionMarkup(tool), connectionCount=toolConnectionRows(tool).length;
-      const shareable=Boolean(exactTool(tool.id)),ambiguous=toolIdCount(tool.id)>1;
+      const shareable=Boolean(exactTool(tool.id)),ambiguous=toolIdCount(tool.id)>1,official=toolOfficialLink(tool),setup=toolSetupReferenceMarkup(tool),implementation=toolImplementationMarkup(tool);
       return `<li data-tool-card="${safeText(tool.id)}">
-        <p class="tool-name">${tool.officialUrl ? `<a class="text-link tool-link" href="${safeText(tool.officialUrl)}" target="_blank" rel="noopener noreferrer" aria-label="${safeText(tool.name)} official documentation">${safeText(tool.name)} ${ICON_OUT}</a>` : safeText(tool.name)}</p>
+        <p class="tool-name">${official ? `<a class="text-link tool-link" href="${safeText(official)}" target="_blank" rel="noopener noreferrer" aria-label="${safeText(tool.name)} official documentation">${safeText(tool.name)} ${ICON_OUT}</a>` : safeText(tool.name)}</p>
         ${tool.useCase ? `<p class="tool-use">${safeText(tool.useCase)}</p>` : ""}
         ${tool.access ? `<p class="tool-access">${safeText(tool.access)}</p>` : ""}
         ${workflowRole(tool,filter)?`<p class="tool-access">Workflow role: ${safeText(workflowRole(tool,filter))}</p>`:""}
         ${ambiguous?`<p class="tool-access">Ambiguous tool ID; exact guide actions unavailable in this edition.</p>`:""}
         ${connectionCount ? `<p class="tool-access">${connectionCount} documented local connection${connectionCount===1?"":"s"}</p>` : ""}
         ${toolCompareButtons(tool)}
-        ${tool.why || news || releases || announcements || connections || shareable ? `<details class="tool-detail" data-tool-id="${safeText(tool.id)}"><summary>Why this tool / news</summary>
+        ${tool.why || news || releases || announcements || connections || setup || implementation || shareable ? `<details class="tool-detail" data-tool-id="${safeText(tool.id)}"><summary>Why this tool / news</summary>
           ${tool.why ? `<p class="tool-use">${safeText(tool.why)}</p>` : ""}
+          ${setup}
+          ${implementation}
           ${connections}
           ${news ? `<p class="tool-access">${news.wire} latest Wire · ${news.radar} Radar (all), literal search ${safeText(news.query)}</p>
             <button class="btn tool-news-action" type="button" data-tool-news="${safeText(tool.id)}">Search retained Wire</button>` : ""}
@@ -7751,7 +7796,7 @@
 
     function showPage(page, anchor) {
       if(state.page==="home" && page!=="home") clearLatestScanBriefFeedback();
-      if(state.page==="radar" && page!=="radar") clearWatchChecklistFeedback();
+      if(state.page==="radar" && page!=="radar") {clearWatchChecklistFeedback();clearToolComparisonNotesFeedback();}
       if(state.page==="sources"&&page!=="sources")clearSourceShareFeedback();
       state.page = page;
       if (page === "sources" && hasData) renderSources();

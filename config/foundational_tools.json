@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "note": "Hand-kept starter shelf. The scanner never edits this file. Pricing is left out on purpose because it goes stale. An optional final Official source line in why_foundational supplies the documentation shortcut without a schema change.",
+  "note": "Hand-kept starter shelf. The scanner never edits this file. Pricing is left out on purpose because it goes stale. An optional final Official source line in why_foundational supplies the documentation shortcut without a schema change. Optional contiguous Setup reference: label | HTTPS URL lines immediately before Official source provide bounded, labelled setup documentation links; the legacy text field and database schema remain unchanged.",
   "tools": [
     {
       "tool_id": "chatgpt",
@@ -72,7 +72,7 @@
       "category": "Speech",
       "core_use_case": "Local speech synthesis and directed long-form narration",
       "accessibility": "Laptop | Code | Runs locally",
-      "why_foundational": "Official project includes Drama and S2 model families. Check release-specific model license, hardware and platform requirements; use voices with permission.\nOfficial source: https://github.com/fishaudio/fish-speech"
+      "why_foundational": "Fish Audio's official Fish Speech runtime supports Drama and S2 model families. The official Drama 3 runtime is NVIDIA-only, not Apple MPS, CPU or AMD ROCm; a separate MLX Audio implementation documents Apple Silicon use. Check the specific runtime, weights, license and hardware requirements; use voices with permission. No claimed performance or hardware fit.\nSetup reference: Original Fish installation | https://speech.fish.audio/install/\nSetup reference: Original runtime and GPU limits | https://speech.fish.audio/inference/\nOfficial source: https://github.com/fishaudio/fish-speech"
     },
     {
       "tool_id": "mlx-audio",
@@ -80,7 +80,7 @@
       "category": "Speech",
       "core_use_case": "Speech synthesis and transcription on Apple silicon",
       "accessibility": "Laptop | Code | Runs locally | Apple Silicon-focused",
-      "why_foundational": "Provides MLX audio pipelines for supported Mac hardware; check model-specific memory, licensing and setup.\nOfficial source: https://github.com/Neywa-Labs/mlx-audio"
+      "why_foundational": "MLX audio pipelines for supported Mac hardware include separate speech synthesis and transcription models. Its documented Drama 3 implementation is distinct from the NVIDIA-only original Fish runtime, with converted and quantized weights available in its guide. Check the exact model, license, required memory and setup; no benchmark or 64 GB fit guarantee. Use voices with permission.\nSetup reference: CLI synthesis and transcription | https://github.com/Neywa-Labs/mlx-audio/blob/main/docs/getting-started/quickstart-cli.md\nSetup reference: Python synthesis and transcription | https://github.com/Neywa-Labs/mlx-audio/blob/main/docs/getting-started/quickstart-python.md\nSetup reference: Separate Drama 3 MLX implementation | https://github.com/Neywa-Labs/mlx-audio/blob/main/docs/models/tts/fish-drama3.md\nOfficial source: https://github.com/Neywa-Labs/mlx-audio"
     },
     {
       "tool_id": "transformers-js",
@@ -112,7 +112,7 @@
       "category": "Speech",
       "core_use_case": "Generate speech from text with a local voice model",
       "accessibility": "Laptop | Code | Runs locally",
-      "why_foundational": "Local neural text-to-speech engine. Check release-specific setup, platform, voice availability and voice-model license terms; use voices with permission.\nOfficial source: https://github.com/OHF-Voice/piper1-gpl"
+      "why_foundational": "Local neural text-to-speech engine. Check release-specific setup, platform, voice availability and voice-model license terms; use voices with permission.\nSetup reference: Command-line synthesis | https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/CLI.md\nSetup reference: Python synthesis API | https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/API_PYTHON.md\nSetup reference: Voice files and model caveats | https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/VOICES.md\nOfficial source: https://github.com/OHF-Voice/piper1-gpl"
     },
     {
       "tool_id": "hermes-agent",
@@ -136,7 +136,7 @@
       "category": "Document AI",
       "core_use_case": "Ask questions about your own documents with configured local models and retrieval",
       "accessibility": "Laptop | No-code | Runs locally",
-      "why_foundational": "Desktop document workspaces can use local LLM, embedding and vector-store providers. Retrieval supplies selected excerpts, not guaranteed full-document understanding. Downloads, cloud providers or connectors can use the network or paid services; inspect settings and model terms. Desktop v1.21.0 and later require macOS 13.3+; model memory and storage vary.\nOfficial source: https://docs.anythingllm.com/installation-desktop/overview"
+      "why_foundational": "Desktop document workspaces can use local LLM, embedding and vector-store providers. Retrieval supplies selected excerpts, not guaranteed full-document understanding. Downloads, cloud providers or connectors can use the network or paid services; inspect settings and model terms. Desktop v1.21.0 and later require macOS 13.3+; model memory and storage vary. Desktop network discovery is off by default; the documented enabled desktop backend lacks user authentication, so do not expose it to untrusted networks.\nSetup reference: Desktop privacy policy | https://docs.anythingllm.com/installation-desktop/privacy\nOfficial source: https://docs.anythingllm.com/installation-desktop/overview"
     },
     {
       "tool_id": "llm-cli",
@@ -144,7 +144,7 @@
       "category": "Agent tools",
       "core_use_case": "Script repeatable model prompts, structured outputs and local or hosted workflows",
       "accessibility": "Laptop | Code | Runs locally",
-      "why_foundational": "Command-line and Python interface; local inference needs a compatible plugin or local endpoint and model. The default provider may be hosted and require a paid API key; explicitly select your provider. Prompts and responses are logged to local SQLite by default; review logs and plugin permissions before handling private text.\nOfficial source: https://llm.datasette.io/en/stable/"
+      "why_foundational": "Command-line and Python interface; local inference needs a compatible plugin or local endpoint and model. The default provider may be hosted and require a paid API key; explicitly select your provider. Prompts and responses are logged to local SQLite by default; review logs and plugin permissions before handling private text.\nSetup reference: Prompt templates | https://llm.datasette.io/en/stable/templates.html\nSetup reference: Configure compatible model endpoints | https://llm.datasette.io/en/stable/other-models.html\nSetup reference: Local prompt and response logs | https://llm.datasette.io/en/stable/logging.html\nOfficial source: https://llm.datasette.io/en/stable/"
     },
     {
       "tool_id": "open-interpreter-rust",
@@ -176,7 +176,7 @@
       "category": "Document AI",
       "core_use_case": "Convert PDF, Office, EPUB and other supported documents to structured Markdown or JSON",
       "accessibility": "Laptop | Code | Runs locally",
-      "why_foundational": "Local document conversion toolkit with a CLI and Python API. PDF layout, OCR and some other modes require compatible separately obtained model weights; optional URL inputs, remote services and enrichment modes may use network access. Check the installed release's supported file types, dependencies, licenses and conversion fidelity. Distinct from docling.rs and Docling Serve; no verified accuracy or hardware fit.\nOfficial source: https://github.com/docling-project/docling"
+      "why_foundational": "Local document conversion toolkit with a CLI and Python API. PDF layout, OCR and some other modes require compatible separately obtained model weights; optional URL inputs, remote services and enrichment modes may use network access. Check the installed release's supported file types, dependencies, licenses and conversion fidelity. Distinct from docling.rs and Docling Serve; no verified accuracy or hardware fit.\nSetup reference: EPUB conversion example | https://docling-project.github.io/docling/_generated/examples/epub_conversion/\nSetup reference: CLI output and error-handling reference | https://docling-project.github.io/docling/reference/cli/\nOfficial source: https://github.com/docling-project/docling"
     },
     {
       "tool_id": "qwen-code",
@@ -232,7 +232,7 @@
       "category": "Assistant",
       "core_use_case": "Chat with downloaded GGUF or MLX language models and use a local compatible API server",
       "accessibility": "Laptop | No-code | Runs locally",
-      "why_foundational": "Desktop chat and model management with llama.cpp/GGUF and MLX on Apple Silicon. Current desktop local inference on Mac requires Apple Silicon; MLX requires macOS 14+ per its engine guide. Model weights and memory/context choices vary. For scripts, Jan offers a local OpenAI-compatible server; keep it on localhost, restrict CORS and tool permissions, and review provider selection. Remote providers, web search and model downloads use network access and can have costs. No verified hardware fit or offline setup.\nOfficial source: https://docs.jan.ai/desktop"
+      "why_foundational": "Desktop chat and model management with llama.cpp/GGUF and MLX on Apple Silicon. Current desktop local inference on Mac requires Apple Silicon; MLX requires macOS 14+ per its engine guide. Model weights and memory/context choices vary. For scripts, Jan offers a local OpenAI-compatible server; keep it on localhost, restrict CORS and tool permissions, and review provider selection. Remote providers, web search and model downloads use network access and can have costs. No verified hardware fit or offline setup.\nSetup reference: Mac installation requirements | https://docs.jan.ai/desktop/install/mac\nSetup reference: MLX engine setup | https://docs.jan.ai/desktop/local-engine/mlx\nSetup reference: Local API server and network settings | https://docs.jan.ai/desktop/api-server\nOfficial source: https://docs.jan.ai/desktop"
     },
     {
       "tool_id": "draw-things",
@@ -240,7 +240,7 @@
       "category": "Visual AI",
       "core_use_case": "Generate and edit images locally on compatible iPhone, iPad or Mac using downloaded diffusion models",
       "accessibility": "Both | No-code | Runs locally | Apple Silicon-focused",
-      "why_foundational": "Apple-device image and supported video diffusion app, distinct from Local Code. Local generation uses downloaded compatible models; model downloads need connectivity, and model support, available memory, storage and output size depend on the device. Optional cloud compute and server offload send work outside the device and may require an account or payment; choose on-device compute for local work. Review model licenses and imported weights.\nOfficial source: https://drawthings.ai/"
+      "why_foundational": "Apple-device image and supported video diffusion app, distinct from Local Code. Local generation uses downloaded compatible models; model downloads need connectivity, and model support, available memory, storage and output size depend on the device. Optional cloud compute and server offload send work outside the device and may require an account or payment; choose on-device compute for local work. Review model licenses and imported weights.\nSetup reference: Download and import compatible models | https://docs.drawthings.ai/documentation/documentation/2.models/\nOfficial source: https://drawthings.ai/"
     },
     {
       "tool_id": "local-code",
@@ -248,7 +248,7 @@
       "category": "Agent tools",
       "core_use_case": "Use downloaded local language models with a built-in agent runtime for permitted files, documents and coding",
       "accessibility": "Both | No-code | Runs locally | Apple Silicon-focused",
-      "why_foundational": "Separate from Draw Things image-generation app. Official downloads cover Mac, iPad and iPhone; Mac requires Apple Silicon, macOS 26.0+ and at least 8 GB, with actual model memory/storage needs varying substantially. Built-in Python, Node.js and shell run within the app sandbox and allowed workspace. Review permitted folders and personal-data access; optional cloud inference, search and network tools can send data outward. Local model selection is not a promise of offline workflows or safe unrestricted automation. Check device listing and model fit before download.\nOfficial source: https://getlocalcode.app/about/"
+      "why_foundational": "Separate from Draw Things image-generation app. Official downloads cover Mac, iPad and iPhone; Mac requires Apple Silicon, macOS 26.0+ and at least 8 GB, with actual model memory/storage needs varying substantially. Built-in Python, Node.js and shell run within the app sandbox and allowed workspace. Review permitted folders and personal-data access; optional cloud inference, search and network tools can send data outward. Local model selection is not a promise of offline workflows or safe unrestricted automation. Check device listing and model fit before download.\nSetup reference: Offline and cloud boundaries | https://getlocalcode.app/guides/offline-privacy/\nSetup reference: Workspace and personal-data permissions | https://getlocalcode.app/docs/permissions/\nOfficial source: https://getlocalcode.app/about/"
     }
   ]
 }
