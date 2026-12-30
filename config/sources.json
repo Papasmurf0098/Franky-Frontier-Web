@@ -311,6 +311,26 @@
       "feed_link_pattern": "https://github\\.com/a-ghorbani/pocketpal-ai/releases/tag/v\\d{1,6}\\.\\d{1,6}\\.\\d{1,6}"
     },
     {
+      "name": "AnythingLLM Releases",
+      "company": "AnythingLLM",
+      "url": "https://github.com/Mintplex-Labs/anything-llm/releases.atom",
+      "kind": "feed",
+      "enabled": true,
+      "trust_tier": "Tier 1",
+      "desk": "Releases",
+      "wire_only": true,
+      "read_articles": false,
+      "category": "Releases",
+      "cadence_hours": 24,
+      "max_items": 3,
+      "device_access": "Laptop",
+      "technical_barrier": "No-code",
+      "positive_keywords": [],
+      "negative_keywords": [],
+      "exclude_title_pattern": "(?i)^(?!AnythingLLM v?\\d{1,6}\\.\\d{1,6}\\.\\d{1,6}$)",
+      "feed_link_pattern": "https://github\\.com/Mintplex-Labs/anything-llm/releases/tag/v\\d{1,6}\\.\\d{1,6}\\.\\d{1,6}"
+    },
+    {
       "name": "Ollama Releases",
       "company": "Ollama",
       "url": "https://github.com/ollama/ollama/releases.atom",
