@@ -17,7 +17,7 @@ class WatchSharedPriority(unittest.TestCase):
           assert.equal(parseViewHash(makeSharedFragment("watchlist",{query:longer,scope:"all"})).shared.query,longer);
           for (const h of ["#watchlist?v=2","#watchlist?v=1&priority=Bad","#watchlist?v=1&query=%00","#watchlist?v=1&query="+ "x".repeat(257),
             "#watchlist?v=1&scope=bad","#watchlist?v=1&wire=other","#watchlist?v=1&review=late","#watchlist?v=1&sort=top","#watchlist?v=1&scope=all&scope=latest",
-            "#watchlist?v=1&search=some","#watchlist?v=1&runId=FF-2026-12-30-000000","#watchlist?v=1&expanded=0"]) {
+            "#watchlist?v=1&search=some","#watchlist?v=1&runId=FF-2026-02-30-000000","#watchlist?v=1&expanded=0"]) {
             assert.equal(parseViewHash(h).invalidView,true,h);
             assert.equal(parseViewHash(h).shared,undefined,h);
           }

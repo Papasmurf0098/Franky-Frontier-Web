@@ -1533,6 +1533,10 @@
                 <p class="section-note" id="watchChecklistStatus" role="status" hidden></p>
                 <textarea id="watchChecklistText" readonly aria-label="Watchlist follow-up checklist" hidden></textarea>
               </div>
+              <div class="source-lookup" id="watchRunFilter" hidden>
+                <p class="section-note" id="watchRunNote"></p>
+                <button class="btn" id="clearWatchRun" type="button">Clear watch scan</button>
+              </div>
               <p class="section-note" id="watchStatus" role="status"></p>
               <ul class="rail-list" id="watchGrid"></ul>
               <button class="btn show-more" id="watchMore" type="button" hidden></button>
@@ -1730,7 +1734,7 @@
 
     const RADAR_DEFAULT_FILTERS = Object.freeze({ view: "all", runId: "", sinceRun: "", sinceGroup: "", priority: "", status: "", access: "", barrier: "", category: "", mention: "", task: "", source: "", family: "", tier: "", period: "", repeat: "", watch: "", license: "", gate: "", homeScore: "", context: "", search: "" });
 
-    const WATCH_DEFAULT_FILTERS=Object.freeze({query:"",category:"",priority:"",radar:"",wire:"",review:"",sort:""});
+    const WATCH_DEFAULT_FILTERS=Object.freeze({query:"",category:"",priority:"",radar:"",wire:"",review:"",sort:"",runId:"",sinceRun:""});
     const state = {
       page: "home",
       headlines: [],
@@ -5020,7 +5024,7 @@
         <p class="memo-text">${safeText(latestId)} · ${safeText(SCAN_STATUS_LABELS[attempt?.status||output.status]||"Status not recorded")}</p>
         <p class="memo-text"><b>${safeText(memoRecordedOutput(output))}</b></p>
         ${coverage?`<p class="memo-text">${safeText(coverage)}</p>`:""}
-        ${scanCount(attempt?.retainedWire)>0?`<p class="memo-text">${latestSavedWireMarkup(false)}</p>`:""}
+        ${scanCount(attempt?.retainedWire)>0?`<p class="memo-text">${latestSavedWireMarkup(false)}${latestSavedFollowupMarkup()}</p>`:latestSavedFollowupMarkup()?`<p class="memo-text">${latestSavedFollowupMarkup().replace(/^ · /,"")}</p>`:""}
         </section>${selectedRunId?'<h4 class="memo-earlier-label">Earlier Radar / Watchlist memo</h4>':""}`;
     }
 
@@ -5079,14 +5083,41 @@
       return Object.hasOwn(PRIORITY_RANK,item.priority)?item.priority:"unknown";
     }
 
+    function matchesWatchRun(item,runId="",sinceRun="") {
+      if (!runId && !sinceRun) return true;
+      const actual=scanRunId(item.runId);
+      if (!actual || (runId&&sinceRun)) return false;
+      return runId?Boolean(scanRunId(runId)&&actual===runId):Boolean(scanRunId(sinceRun)&&compareRunIds(actual,sinceRun)>0);
+    }
+
+    function watchRunCounts(items,cutoff) {
+      const result={exact:0,after:0,unknown:0};
+      for (const item of items) {
+        if (!scanRunId(item.runId)) result.unknown++;
+        else if (matchesWatchRun(item,cutoff,"") && scanRunId(cutoff)) result.exact++;
+        else if (matchesWatchRun(item,"",cutoff) && scanRunId(cutoff)) result.after++;
+      }
+      return result;
+    }
+
+    function watchRunNote(runId,sinceRun) {
+      const cutoff=sinceRun||runId, counts=watchRunCounts(state.watchlist,cutoff);
+      const known=(state.scanHistory||[]).some(row=>row.runId===cutoff);
+      const label=sinceRun?"First added after saved scan":"First added in saved scan";
+      return `${label} ${cutoff}, not review time or publication. ${sinceRun?counts.after:counts.exact} retained watch items before other filters.` +
+        (known?"":" Scan not listed in recent saved history; using the exact recorded run ID.") +
+        (counts.unknown?` ${counts.unknown} items with invalid or missing first-added run IDs excluded.`:"");
+    }
+
     function selectWatchRows(rows, filters) {
-      const { query, category, priority, radar, wire, review, sort } = filters;
+      const { query, category, priority, radar, wire, review, sort, runId, sinceRun } = filters;
       const exact = exactSearchUrl(query);
       const terms = exact ? [] : String(query || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
       const categoryCounts = new Map(), priorityCounts=new Map(), reviewCounts = new Map(), wireCounts = new Map(), ages = new Map();
       const matches = [];
       let categoryTotal = 0, linkedCount = 0, unlinkedCount = 0;
       for (const item of rows) {
+        if (!matchesWatchRun(item,runId,sinceRun)) continue;
         if (exact && item.sourceUrl !== exact) continue;
         if (terms.length) {
           const text = [item.item, item.category, item.why, item.needs, item.sourceLead, item.status].join(" ").toLowerCase();
@@ -5139,6 +5170,7 @@
         <div class="watch-body">
           ${meta ? `<p class="watch-meta">${meta}</p>` : ""}
           <p class="watch-meta">Saved watch priority: ${watchPriorityGroup(item)==="unknown"?"Not recorded":safeText(watchPriorityGroup(item))}</p>
+          ${(state.watchFilters.runId||state.watchFilters.sinceRun) && scanRunId(item.runId)?`<p class="watch-meta">First-added scan: ${safeText(item.runId)}</p>`:""}
           ${item.why ? `<p>${safeText(hnAttentionText(item.why, item))}</p>` : ""}
           ${item.needs ? `<p><b>Needs confirmation:</b> ${safeText(item.needs)}</p>` : ""}
           ${item.category === "Momentum" ? '<p class="watch-meta">Momentum reflects title similarity, not independent confirmation.</p>' : ""}
@@ -5221,6 +5253,10 @@
       const filters = state.watchFilters;
       const selection = selectWatchRows(state.watchlist, filters);
       const items = selection.matches;
+      const cutoff=filters.sinceRun||filters.runId;
+      byId("watchRunFilter").hidden=!cutoff;
+      byId("watchRunNote").textContent=cutoff?watchRunNote(filters.runId,filters.sinceRun):"";
+      byId("clearWatchRun").textContent=filters.sinceRun?"Clear first-added cutoff":"Clear first-added scan";
       byId("watchQuickReview").textContent=`Older high-priority leads (${watchReviewShortcutCount(state.watchlist)})`;
       const copyButton=byId("copyWatchChecklist");
       copyButton.disabled=!items.length;
@@ -6033,6 +6069,7 @@
       const output = outputs.map(([count, label, unknown]) => count === null ? `${unknown} not recorded` : `${count} ${label}`).join(" · ");
       const coverage = row.coverage;
       const laterRadar = scanRunId(row.runId) ? radarSinceCounts(state.findings,row.runId).total : 0;
+      const watchRuns=watchRunCounts(state.watchlist,row.runId);
       const outcomes = coverage ? Object.entries(SCAN_BUCKET_LABELS).filter(([key]) => coverage[key] > 0)
         .map(([key, label]) => `${coverage[key]} ${label.toLowerCase()}`).join(" · ") : "";
       const attention = coverage ? SCAN_ATTENTION.filter(key => row.attention?.[key]?.length).map(key => {
@@ -6053,6 +6090,8 @@
           ${hasLaterSavedAttempt(row.runId) ? `<a class="btn" data-history-wire-since href="${safeText(makeSharedFragment("timeline",{sinceRun:row.runId,scope:"all",observationOrder:"capture"}))}">Browse newer retained Wire</a>` : ""}
           ${row.retainedRadar > 0 && scanRunId(row.runId) ? `<a class="btn" data-history-radar href="${safeText(makeSharedFragment("radar",{runId:row.runId}))}">Radar last scored in this scan</a>` : ""}
           ${laterRadar > 0 ? `<a class="btn" data-history-radar-since href="${safeText(makeSharedFragment("radar",{sinceRun:row.runId}))}">${laterRadar} retained findings scored after</a>` : ""}
+          ${watchRuns.exact>0?`<a class="btn" data-history-watch href="${safeText(makeSharedFragment("watchlist",{runId:row.runId,scope:"latest"}))}">${watchRuns.exact} retained watch item${watchRuns.exact===1?"":"s"} first added in this scan</a>`:""}
+          ${watchRuns.after>0?`<a class="btn" data-history-watch-since href="${safeText(makeSharedFragment("watchlist",{sinceRun:row.runId,scope:"latest"}))}">${watchRuns.after} retained watch item${watchRuns.after===1?"":"s"} first added after</a>`:""}
           ${row.report ? `<a class="text-link" href="${safeText(row.report)}" target="_blank" rel="noopener noreferrer">Saved Radar memo ${ICON_OUT}</a>` : ""}
         </div>
       </li>`;
@@ -6096,7 +6135,9 @@
       if (markup !== previousScanHistoryMarkup) {
         const active = list.contains(document.activeElement) ? document.activeElement : null;
         const focused = active?.closest("[data-saved-run]")?.dataset.savedRun || "";
-        const focusSelector = active?.hasAttribute("data-history-wire-since") ? "[data-history-wire-since]" :
+        const focusSelector = active?.hasAttribute("data-history-watch-since") ? "[data-history-watch-since]" :
+          active?.hasAttribute("data-history-watch") ? "[data-history-watch]" :
+          active?.hasAttribute("data-history-wire-since") ? "[data-history-wire-since]" :
           active?.hasAttribute("data-history-wire") ? "[data-history-wire]" :
           active?.hasAttribute("data-history-radar-since") ? "[data-history-radar-since]" :
           active?.hasAttribute("data-history-radar") ? "[data-history-radar]" : active?.matches("summary") ? "summary" :
@@ -6366,6 +6407,15 @@
       return prefix + `<a class="text-link" data-history-wire href="${safeText(link)}" title="Open retained headlines first captured in the latest saved attempt">${count} retained Wire headline${count === 1 ? "" : "s"}</a>` + original + ".";
     }
 
+    function latestSavedFollowupMarkup() {
+      const attempt=latestSavedAttempt(), id=scanRunId(attempt?.runId);
+      if (!id) return "";
+      const radar=state.findings.filter(item=>scanRunId(item.runId)===id).length;
+      const watch=watchRunCounts(state.watchlist,id).exact;
+      return (radar?` · <a class="text-link" data-history-radar href="${safeText(makeSharedFragment("radar",{runId:id}))}" title="Retained Radar last scored in this scan">${radar} retained Radar finding${radar===1?"":"s"}</a>`:"")+
+        (watch?` · <a class="text-link" data-history-watch href="${safeText(makeSharedFragment("watchlist",{runId:id,scope:"latest"}))}" title="Retained Watchlist first added in this scan">${watch} retained Watchlist item${watch===1?"":"s"}</a>`:"");
+    }
+
     function describeLastScan() {
       const latest = state.summaries[0], attempt = latestSavedAttempt();
       if (!latest && !attempt) return "No scans yet";
@@ -6379,7 +6429,7 @@
       const when = clockLabel(finished) || (started ? `started ${clockLabel(started)} (finish not recorded)` :
         latest?.runDate ? `${latest.runDate} (time not recorded)` : "time not recorded");
       const coverageLink = ' <a class="text-link" href="#scan-history">Coverage</a>';
-      const wireLink = attempt ? " · " + latestSavedWireMarkup(false) : "";
+      const wireLink = attempt ? " · " + latestSavedWireMarkup(false) + latestSavedFollowupMarkup() : "";
       if (status === "failed" || status === "offline" || status === "interrupted")
         return `Last recorded scan: <strong>${safeText(status)}</strong> (${safeText(when)}).${coverageLink}${wireLink}`;
       const values = attempt ? [attempt.newWire, attempt.newRadar, attempt.updatedRadar, attempt.watch]
@@ -6603,6 +6653,8 @@
             if (!validShareText(value,exactSearchUrl(value)?2048:SHARE_MAX_SEARCH)) return invalid;
           } else if (key==="category") {
             if (!validShareText(value,160)) return invalid;
+          } else if (key==="runId" || key==="sinceRun") {
+            if (!scanRunId(value)) return invalid;
           } else return invalid;
         } else if (key === "search") {
           if (!validShareText(value, SHARE_MAX_SEARCH)) return invalid;
@@ -6621,7 +6673,7 @@
         } else return invalid;
         values[key] = value;
       }
-      if (watch) return {...place,sharePage:"watchlist",shared:values};
+      if (watch) return values.runId&&values.sinceRun?invalid:{...place,sharePage:"watchlist",shared:values};
       if (values.runId && values.sinceRun || values.sinceGroup && !values.sinceRun) return invalid;
       if (!radar) {
         if (Boolean(values.recordUrl) !== Boolean(values.recordSource)) return invalid;
@@ -6966,6 +7018,8 @@
       if (!items.length) return {count:0,total:0,text:""};
       const labels=[];
       if (filters.category) labels.push(`Type: ${shortlistLine(filters.category,160)}`);
+      if (filters.runId && scanRunId(filters.runId)) labels.push(`First added in ${filters.runId}`);
+      if (filters.sinceRun && scanRunId(filters.sinceRun)) labels.push(`First added after ${filters.sinceRun}`);
       if (filters.priority) labels.push(`Saved priority: ${filters.priority==="unknown"?"Not recorded":shortlistLine(filters.priority)}`);
       if (filters.radar) labels.push(`Radar: ${filters.radar==="linked"?"Exact URL match":"No exact URL match"}`);
       const wireLabels={linked:"Matching headline",unlinked:"No exact match in retained Wire",unknown:"Archive or identity unknown"};
@@ -6987,6 +7041,7 @@
         lines.push("",`${index+1}. [ ] ${shortlistLine(item.item,220)||"Unnamed watch item"}`,
           `   Saved watch priority: ${priority==="unknown"?"Not recorded":priority} · ${shortlistLine(item.category)||"Type not recorded"}`,
           `   Last scanner review: ${age===null?"Date unavailable":item.lastReviewed+" ("+age+" days ago)"}`);
+        if ((filters.runId||filters.sinceRun)&&scanRunId(item.runId)) lines.push(`   First-added scan: ${item.runId} (not review time)`);
         if (why) lines.push(`   Why watched: ${why}`);
         lines.push(`   Needs confirmation: ${needs||"Not recorded"}`,
           `   ${matchingWatchFinding(item)?"Same recorded Radar URL":"No exact Radar match"} · ${contextLabel}`);
@@ -7171,11 +7226,11 @@
           requestAnimationFrame(()=>els.feedTitle.focus({preventScroll:true}));
           return;
         }
-        const historyLink = event.target.closest("a[data-history-wire], a[data-history-wire-since], a[data-history-radar], a[data-history-radar-since]");
+        const historyLink = event.target.closest("a[data-history-wire], a[data-history-wire-since], a[data-history-radar], a[data-history-radar-since], a[data-history-watch], a[data-history-watch-since]");
         if (historyLink && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
           event.preventDefault();
           go(historyLink.hash.slice(1));
-          requestAnimationFrame(() => (historyLink.hasAttribute("data-history-wire") || historyLink.hasAttribute("data-history-wire-since") ? byId("desksTitle") : els.feedTitle).focus({ preventScroll: true }));
+          requestAnimationFrame(() => (historyLink.hasAttribute("data-history-wire") || historyLink.hasAttribute("data-history-wire-since") ? byId("desksTitle") : historyLink.hasAttribute("data-history-watch") || historyLink.hasAttribute("data-history-watch-since") ? byId("watchTitle") : els.feedTitle).focus({ preventScroll: true }));
           return;
         }
         const fullWire = event.target.closest('[data-page="home"] a[href="#wire"], [data-page="home"] a[href^="#desk-"]');
@@ -7482,6 +7537,11 @@
       });
       byId("watchQuickReview").addEventListener("click",()=>applyWatchReviewShortcut());
       byId("copyWatchChecklist").addEventListener("click",()=>void copyWatchChecklist());
+      byId("clearWatchRun").addEventListener("click",()=>{
+        state.watchFilters.runId="";state.watchFilters.sinceRun="";
+        state.watchExpanded=false;renderWatchlist();
+        byId("watchTitle").focus({preventScroll:true});
+      });
       byId("clearWatchFilters").addEventListener("click", () => {
         assignWatchFilters();
         renderWatchlist();
