@@ -69,6 +69,7 @@ def load_sources(path: Path) -> List[Dict]:
     if not isinstance(sources, list) or not sources:
         raise ConfigError("%s has no sources" % path)
     seen = set()
+    visible_names = set()
     for source in sources:
         if not isinstance(source, dict):
             raise ConfigError("%s has a source that isn't an object: %r" % (path, source))
@@ -87,6 +88,14 @@ def load_sources(path: Path) -> List[Dict]:
         if source["url"] in seen:
             raise ConfigError("duplicate source URL for %s" % name)
         seen.add(source["url"])
+        # Headline ownership and dashboard facets use the configured visible name.
+        # Two URLs must not share indistinguishable publisher identities.
+        if not isinstance(source["name"], str) or not source["name"].strip() or source["name"] != source["name"].strip():
+            raise ConfigError("source name must be a nonempty string without surrounding whitespace")
+        name_key = source["name"].casefold()
+        if name_key in visible_names:
+            raise ConfigError("duplicate source name for %s" % name)
+        visible_names.add(name_key)
         for key, default in (("cadence_hours", 24), ("max_items", 8)):
             value = source.get(key, default)
             if not isinstance(value, int) or isinstance(value, bool) or value < 1:
