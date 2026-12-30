@@ -1494,6 +1494,12 @@
                 <label for="toolFilter">Find a tool</label>
                 <select id="toolFilter"><option value="">All tools</option></select>
               </div>
+              <div class="field tool-filter">
+                <label for="toolAccessFilter">Access or setup</label>
+                <select id="toolAccessFilter" aria-describedby="toolAccessHint"><option value="">Any access</option></select>
+                <p class="filter-hint" id="toolAccessHint">Curated device and setup labels, not a compatibility test.</p>
+                <button class="btn" id="clearToolFilters" type="button" hidden>Clear tool filters</button>
+              </div>
               <p class="watch-meta" id="toolStatus" role="status"></p>
               <ul class="rail-list" id="toolsGrid"></ul>
             </section>
@@ -1675,6 +1681,7 @@
       meta: {},
       watchExpanded: false,
       toolFilter: "",
+      toolAccessFilter: "",
       watchFilters: { query: "", category: "", radar: "", wire: "", review: "", sort: "" },
       deskShown: {},
       timeline: false,
@@ -2892,7 +2899,7 @@
     const OFFICIAL_RELEASE_CHANNELS = new Set([
       "Ollama Releases","Open WebUI Releases","ComfyUI Releases","Transformers Releases",
       "Claude Code Releases","vLLM Releases","LLM CLI Releases","MLX Audio Releases",
-      "MCP Inspector Releases","Piper Releases","Hermes Agent Stable Releases","PocketPal AI Releases"
+      "MCP Inspector Releases","Piper Releases","Hermes Agent Stable Releases","PocketPal AI Releases","AnythingLLM Releases"
     ]);
     const WIRE_EVENT_LABELS = {
       release: "Official release channels", catalog: "Model catalog listings",
@@ -3749,6 +3756,7 @@
         if (controller.signal.aborted) throw new Error("Timed out");
         state.wireAll = all;
         state.wireFull = wireLoadDisplay || state.wireFull;
+        renderTools();
         wireController = null;
         wireLoadDisplay = false;
         watchArchiveMessage = "";
@@ -4920,19 +4928,41 @@
       return String(tool.access || "").split("|").some(part => part.trim() === "Runs locally");
     }
 
-    function selectToolRows(tools, filter) {
-      if (!filter) return tools;
-      if (filter === "mode:local") return tools.filter(localCapableTool);
-      if (filter.startsWith("category:")) return tools.filter(tool => tool.category === filter.slice(9));
-      return [];
+    const TOOL_ACCESS_OPTIONS = [
+      ["Phone-labelled","device:phone",["Phone","Both"]],
+      ["Laptop-labelled","device:laptop",["Laptop","Both"]],
+      ["Browser-labelled","device:browser",["Browser"]],
+      ["No-code","effort:no-code",["No-code"]],
+      ["Low-code","effort:low-code",["Low-code"]],
+      ["Code","effort:code",["Code"]]
+    ];
+
+    function matchesToolAccess(tool, filter) {
+      if (!filter) return true;
+      const option = TOOL_ACCESS_OPTIONS.find(row => row[1] === filter);
+      const tokens = String(tool.access || "").split("|").map(part=>part.trim());
+      return Boolean(option && option[2].some(token=>tokens.includes(token)));
     }
 
-    function toolFilterChoices(tools, current) {
+    function selectToolRows(tools, filter, access = "") {
+      return tools.filter(tool => matchesToolAccess(tool, access) &&
+        (!filter || (filter === "mode:local" && localCapableTool(tool)) ||
+          (filter.startsWith("category:") && tool.category === filter.slice(9))));
+    }
+
+    function toolAccessChoices(tools, filter) {
+      const pool = selectToolRows(tools, filter);
+      return [[`Any access (${pool.length})`, ""], ...TOOL_ACCESS_OPTIONS.map(([label,value])=>
+        [`${label} (${pool.filter(tool=>matchesToolAccess(tool,value)).length})`,value])];
+    }
+
+    function toolFilterChoices(tools, current, access = "") {
       const categories = [...new Set(tools.map(tool => tool.category).filter(Boolean))].sort((a,b) => a.localeCompare(b));
+      const pool = selectToolRows(tools, "", access);
       const choices = [
-        [`All tools (${tools.length})`, ""],
-        [`Local-capable (${tools.filter(localCapableTool).length})`, "mode:local"],
-        ...categories.map(category => [`${category} (${tools.filter(tool => tool.category === category).length})`, `category:${category}`])
+        [`All tools (${pool.length})`, ""],
+        [`Local-capable (${pool.filter(localCapableTool).length})`, "mode:local"],
+        ...categories.map(category => [`${category} (${pool.filter(tool => tool.category === category).length})`, `category:${category}`])
       ];
       if (current.startsWith("category:") && !categories.includes(current.slice(9)))
         choices.push([`${current.slice(9)} (not on this edition’s shelf)`, current]);
@@ -4943,14 +4973,18 @@
       ["chatgpt","ChatGPT"], ["claude","Claude"], ["gemini","Gemini"], ["zapier","Zapier"],
       ["hugging-face","Hugging Face"], ["ollama","Ollama"], ["lm-studio","LM Studio"], ["whisper","Whisper"],
       ["fish-speech","Fish Audio"], ["mlx-audio","MLX Audio"], ["transformers-js","Transformers.js"], ["n8n","n8n"],
-      ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"]
+      ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"]
     ]);
-    const TOOL_RELEASE_SOURCES = new Map([["piper","Piper Releases"],["mcp-inspector","MCP Inspector Releases"],["mlx-audio","MLX Audio Releases"],["hermes-agent","Hermes Agent Stable Releases"],["pocketpal","PocketPal AI Releases"]]);
+    const TOOL_RELEASE_SOURCES = new Map([["piper","Piper Releases"],["mcp-inspector","MCP Inspector Releases"],["mlx-audio","MLX Audio Releases"],["hermes-agent","Hermes Agent Stable Releases"],["pocketpal","PocketPal AI Releases"],["anythingllm","AnythingLLM Releases"]]);
 
     function toolReleasePreview(tool) {
       const source = TOOL_RELEASE_SOURCES.get(tool.id);
-      if (!source || !state.sources.some(row => row.name === source)) return null;
-      return { source, wire: state.headlines.filter(row => row.sourceName === source).length };
+      const configured = state.sources.find(row => row.name === source);
+      if (!source || !configured) return null;
+      const wire = state.headlines.filter(row => row.sourceName === source).length;
+      const archiveCount = state.wireAll === null ? undefined : state.wireAll.filter(row=>row.sourceName===source).length;
+      const retained = sourceRetainedCount(configured, wire, archiveCount);
+      return { source, wire, ...(retained === null ? {} : {retained}) };
     }
 
     function toolNewsPreview(tool) {
@@ -4964,7 +4998,7 @@
 
     function toolCard(tool) {
       const news = toolNewsPreview(tool), releases = toolReleasePreview(tool);
-      return `<li>
+      return `<li data-tool-card="${safeText(tool.id)}">
         <p class="tool-name">${tool.officialUrl ? `<a class="text-link tool-link" href="${safeText(tool.officialUrl)}" target="_blank" rel="noopener noreferrer" aria-label="${safeText(tool.name)} official documentation">${safeText(tool.name)} ${ICON_OUT}</a>` : safeText(tool.name)}</p>
         ${tool.useCase ? `<p class="tool-use">${safeText(tool.useCase)}</p>` : ""}
         ${tool.access ? `<p class="tool-access">${safeText(tool.access)}</p>` : ""}
@@ -4972,16 +5006,37 @@
           ${tool.why ? `<p class="tool-use">${safeText(tool.why)}</p>` : ""}
           ${news ? `<p class="tool-access">${news.wire} latest Wire · ${news.radar} Radar (all), literal search ${safeText(news.query)}</p>
             <button class="btn tool-news-action" type="button" data-tool-news="${safeText(tool.id)}">Search retained Wire</button>` : ""}
-          ${releases ? `<p class="tool-access">${releases.wire} latest official release headline${releases.wire === 1 ? "" : "s"} (exact source, not verified availability)</p>
-            <button class="btn tool-news-action" type="button" data-tool-releases="${safeText(tool.id)}">Browse official releases</button>` : ""}
+          ${releases ? `<p class="tool-access">${releases.wire} latest official release headline${releases.wire === 1 ? "" : "s"} · ${releases.retained === undefined ? "retained count unavailable" : `${releases.retained} retained`} (exact source, not verified availability)</p>
+            <button class="btn tool-news-action" type="button" data-tool-releases="${safeText(tool.id)}">Browse official releases</button>
+            <button class="btn tool-news-action" type="button" data-source-health="${safeText(releases.source)}">Check release source health</button>` : ""}
         </details>` : ""}
       </li>`;
     }
 
+    function toolFocusKey(element) {
+      const card=element?.closest?.("li[data-tool-card]");
+      if (!card || !["SUMMARY","A","BUTTON"].includes(element.tagName)) return null;
+      const attribute=["data-tool-news","data-tool-releases","data-source-health","href"].find(name=>element.getAttribute(name)!==null)||"";
+      return {id:card.dataset.toolCard,tag:element.tagName,attribute,value:attribute?element.getAttribute(attribute):""};
+    }
+
+    function restoreToolFocusTarget(grid,key) {
+      if (!key) return null;
+      const card=[...grid.querySelectorAll("li[data-tool-card]")].find(row=>row.dataset.toolCard===key.id);
+      if (!card) return null;
+      const controls=[...card.querySelectorAll("summary,a,button")];
+      return controls.find(node=> {
+        const candidate=toolFocusKey(node);
+        return candidate?.tag===key.tag && candidate.attribute===key.attribute && candidate.value===key.value;
+      }) || controls.find(node=>node.tagName==="SUMMARY") || controls[0] || null;
+    }
+
     let previousToolMarkup = null;
     function renderTools() {
-      const tools = selectToolRows(state.tools, state.toolFilter);
-      renderCountedOptions(byId("toolFilter"), toolFilterChoices(state.tools, state.toolFilter), state.toolFilter);
+      const tools = selectToolRows(state.tools, state.toolFilter, state.toolAccessFilter);
+      renderCountedOptions(byId("toolFilter"), toolFilterChoices(state.tools, state.toolFilter, state.toolAccessFilter), state.toolFilter);
+      renderCountedOptions(byId("toolAccessFilter"), toolAccessChoices(state.tools, state.toolFilter), state.toolAccessFilter);
+      byId("clearToolFilters").hidden=!state.toolFilter && !state.toolAccessFilter;
       const status = byId("toolStatus");
       const message = `Showing ${tools.length} of ${state.tools.length} tools.`;
       if (status.textContent !== message) status.textContent = message;
@@ -4989,11 +5044,13 @@
         `<li class="memo-text">${state.tools.length ? "No tools match this filter." : "No tools on the shelf yet."}</li>`;
       if (markup !== previousToolMarkup) {
         const openIds = new Set([...els.toolsGrid.querySelectorAll("details[open]")].map(detail => detail.dataset.toolId));
+        const focused = toolFocusKey(document.activeElement);
         els.toolsGrid.innerHTML = markup;
         previousToolMarkup = markup;
         els.toolsGrid.querySelectorAll("details").forEach(detail => {
           if (openIds.has(detail.dataset.toolId)) detail.open = true;
         });
+        if (focused) (restoreToolFocusTarget(els.toolsGrid,focused)||byId("toolFilter")).focus({preventScroll:true});
       }
     }
 
@@ -6655,6 +6712,16 @@
       byId("toolFilter").addEventListener("change", event => {
         state.toolFilter = event.currentTarget.value;
         renderTools();
+      });
+      byId("toolAccessFilter").addEventListener("change", event => {
+        state.toolAccessFilter = event.currentTarget.value;
+        renderTools();
+      });
+      byId("clearToolFilters").addEventListener("click", () => {
+        state.toolFilter = "";
+        state.toolAccessFilter = "";
+        renderTools();
+        byId("toolFilter").focus({preventScroll:true});
       });
       [["watchSearch", "query"], ["watchCategory", "category"], ["watchRadar", "radar"], ["watchWire", "wire"], ["watchReview", "review"], ["watchSort", "sort"]].forEach(([id, key]) => {
         const field = byId(id);

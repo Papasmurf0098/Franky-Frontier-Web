@@ -13,7 +13,7 @@ class ToolsShelfConfig(unittest.TestCase):
         ids={t["tool_id"] for t in tools}
         old={"chatgpt","claude","gemini","zapier","hugging-face","ollama","lm-studio","whisper"}
         self.assertTrue(old <= ids)
-        self.assertTrue({"fish-speech","mlx-audio","transformers-js","n8n","mcp-inspector","piper","hermes-agent","pocketpal"} <= ids)
+        self.assertTrue({"fish-speech","mlx-audio","transformers-js","n8n","mcp-inspector","piper","hermes-agent","pocketpal","anythingllm"} <= ids)
         self.assertEqual(len(ids),len(tools))
         self.assertTrue(all("\nOfficial source: https://" in t["why_foundational"] for t in tools))
         store=temp_store(self)
@@ -21,7 +21,7 @@ class ToolsShelfConfig(unittest.TestCase):
         first=store.dashboard_data()["foundationalTools"]
         store.seed_tools(tools,"2026-12-31")
         self.assertEqual(store.dashboard_data()["foundationalTools"],first)
-        self.assertEqual(len(first),16)
+        self.assertEqual(len(first),17)
         inspector=next(t for t in first if t["tool_id"]=="mcp-inspector")
         self.assertIn("https://github.com/modelcontextprotocol/inspector",inspector["why_foundational"])
         self.assertIn("Configured services",inspector["why_foundational"])
@@ -37,6 +37,13 @@ class ToolsShelfConfig(unittest.TestCase):
         self.assertEqual(pocketpal["accessibility"],"Phone | No-code | Runs locally")
         self.assertIn("https://github.com/a-ghorbani/pocketpal-ai",pocketpal["why_foundational"])
         self.assertIn("optional",pocketpal["why_foundational"].lower())
+        anything=next(t for t in first if t["tool_id"]=="anythingllm")
+        self.assertEqual(anything["category"],"Document AI")
+        self.assertEqual(anything["accessibility"],"Laptop | No-code | Runs locally")
+        self.assertIn("https://docs.anythingllm.com/installation-desktop/overview",anything["why_foundational"])
+        self.assertIn("embedding",anything["why_foundational"].lower())
+        self.assertIn("cloud",anything["why_foundational"].lower())
+        self.assertIn("macOS 13.3",anything["why_foundational"])
         self.assertTrue(all(t["date_added"]=="2026-12-30" for t in first))
 
 
@@ -115,4 +122,66 @@ class ToolsShelfUI(unittest.TestCase):
             assert.equal(toolNewsPreview({id:"hermes-agent"}).query,'"Hermes Agent"');
             assert.deepEqual(toolReleasePreview({id:"pocketpal"}),{source:"PocketPal AI Releases",wire:0});
             assert.equal(toolNewsPreview({id:"pocketpal"}).query,'"PocketPal AI"');
+        """)
+
+    def test_document_tool_release_scope_and_coverage(self):
+        self.check("""
+          const tool={id:"anythingllm",name:"AnythingLLM"};
+          state.sources=[];assert.equal(toolReleasePreview(tool),null);
+          state.sources=[{name:"AnythingLLM Releases",retained_wire_count:2}];
+          state.headlines=[{sourceName:"AnythingLLM Releases",headline:"AnythingLLM v1.21.0"},
+                           {sourceName:"Other",headline:"AnythingLLM reviewed"}];
+          assert.deepEqual(toolReleasePreview(tool),{source:"AnythingLLM Releases",wire:1,retained:2});
+          assert.equal(toolNewsPreview(tool).query,'"AnythingLLM"');
+          assert.equal(wireEventType({sourceName:"AnythingLLM Releases"}),"release");
+          assert.equal(wireEventType({sourceName:"Other",headline:"AnythingLLM release"}),"other");
+          const html=toolCard(tool);
+          assert.match(html,/1 latest official release headline/);
+          assert.match(html,/2 retained/);
+          assert.match(html,/data-tool-releases="anythingllm"/);
+          assert.match(html,/data-source-health="AnythingLLM Releases"/);
+          state.sources[0].retained_wire_count=0;
+          assert.deepEqual(toolReleasePreview(tool),{source:"AnythingLLM Releases",wire:1});
+          assert.match(toolCard(tool),/retained count unavailable/i);
+          state.wireAll=[...state.headlines,{sourceName:"AnythingLLM Releases",headline:"AnythingLLM v1.20.0"}];
+          assert.equal(toolReleasePreview(tool).retained,2);
+        """)
+
+    def test_tool_access_filters_combine_with_category_and_local_mode(self):
+        self.check("""
+          const tools=[{id:"a",category:"Assistant",access:"Both | No-code"},
+             {id:"b",category:"Local models",access:"Phone | No-code | Runs locally"},
+             {id:"c",category:"Document AI",access:"Laptop | No-code | Runs locally"},
+             {id:"d",category:"Speech",access:"Laptop | Code | Runs locally"},
+             {id:"e",category:"Models",access:"Browser | Code | Runs locally"},
+             {id:"f",category:"Models",access:"Laptop | Low-code"},
+             {id:"g",category:"Other",access:"Not Laptop | Not No-code"}];
+          assert.deepEqual(selectToolRows(tools,"","device:phone").map(x=>x.id),["a","b"]);
+          assert.deepEqual(selectToolRows(tools,"mode:local","device:phone").map(x=>x.id),["b"]);
+          assert.deepEqual(selectToolRows(tools,"mode:local","effort:no-code").map(x=>x.id),["b","c"]);
+          assert.deepEqual(selectToolRows(tools,"","device:laptop").map(x=>x.id),["a","c","d","f"]);
+          assert.deepEqual(selectToolRows(tools,"","device:browser").map(x=>x.id),["e"]);
+          assert.deepEqual(selectToolRows(tools,"","effort:code").map(x=>x.id),["d","e"]);
+          assert.deepEqual(selectToolRows(tools,"","effort:low-code").map(x=>x.id),["f"]);
+          assert.deepEqual(selectToolRows(tools,"category:Speech","effort:no-code"),[]);
+          assert.deepEqual(toolAccessChoices(tools,"mode:local").find(x=>x[1]==="device:phone"),["Phone-labelled (1)","device:phone"]);
+          assert.deepEqual(toolFilterChoices(tools,"","device:phone").find(x=>x[1]==="category:Speech"),["Speech (0)","category:Speech"]);
+        """)
+
+    def test_focus_recovery_uses_exact_tool_and_action(self):
+        self.check("""
+          const card=(id,controls=[])=>({dataset:{toolCard:id},querySelectorAll:()=>controls});
+          const control=(owner,tag,attrs={})=>({tagName:tag,closest:()=>owner,getAttribute:key=>attrs[key]??null});
+          const old=control(card("piper"),"BUTTON",{"data-tool-releases":"piper"});
+          const key=toolFocusKey(old);
+          const other=card("other"),current=card("piper");
+          const wrong=control(other,"BUTTON",{"data-tool-releases":"piper"});
+          const summary=control(current,"SUMMARY"),correct=control(current,"BUTTON",{"data-tool-releases":"piper"});
+          other.querySelectorAll=()=>[wrong];current.querySelectorAll=()=>[summary,correct];
+          const grid={querySelectorAll:()=>[other,current]};
+          assert.equal(restoreToolFocusTarget(grid,key),correct);
+          current.querySelectorAll=()=>[summary];
+          assert.equal(restoreToolFocusTarget(grid,key),summary);
+          assert.equal(restoreToolFocusTarget({querySelectorAll:()=>[other]},key),null);
+          assert.equal(toolFocusKey(null),null);
         """)

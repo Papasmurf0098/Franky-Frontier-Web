@@ -129,6 +129,14 @@
       "core_use_case": "Chat with compatible downloaded language models on your phone",
       "accessibility": "Phone | No-code | Runs locally",
       "why_foundational": "On-device model chat on supported iOS/Android phones after model download. Check device memory, model license and supported format; optional store upgrades, online voice/search or remote-server features may involve payment or network use. No guarantee every model fits your phone.\nOfficial source: https://github.com/a-ghorbani/pocketpal-ai"
+    },
+    {
+      "tool_id": "anythingllm",
+      "tool_name": "AnythingLLM",
+      "category": "Document AI",
+      "core_use_case": "Ask questions about your own documents with configured local models and retrieval",
+      "accessibility": "Laptop | No-code | Runs locally",
+      "why_foundational": "Desktop document workspaces can use local LLM, embedding and vector-store providers. Retrieval supplies selected excerpts, not guaranteed full-document understanding. Downloads, cloud providers or connectors can use the network or paid services; inspect settings and model terms. Desktop v1.21.0 and later require macOS 13.3+; model memory and storage vary.\nOfficial source: https://docs.anythingllm.com/installation-desktop/overview"
     }
   ]
 }
