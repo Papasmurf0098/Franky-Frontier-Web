@@ -231,13 +231,16 @@ def hugging_face_mlx_models(data: object) -> List[Dict]:
         if model.get("private") is True or model.get("disabled") is True:
             continue
         for entry in hugging_face_models([model]):
-            licence = next((tag.split(":", 1)[1] for tag in tags if tag.startswith("license:")), "")
+            license_tags = {tag.split(":", 1)[1] for tag in tags if tag.startswith("license:")}
+            licence = next(iter(license_tags)) if len(license_tags) == 1 else ""
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", licence):
                 licence = ""
             # Stable source-specific wording: do not alter the generic Hub
             # adapter's existing title/summary fingerprints.
             entry["summary"] = "Trending MLX catalog model on Hugging Face%s." % (", license %s" % licence if licence else "")
             signal = entry["signal"]
+            if len(license_tags) > 1 and "conflicting license tags" not in signal:
+                signal += "; conflicting license tags"
             for key, label in (("pipeline_tag", "task tag"), ("library_name", "library tag")):
                 value = model.get(key)
                 if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", value) and label + ":" not in signal:
@@ -250,6 +253,8 @@ def hugging_face_mlx_models(data: object) -> List[Dict]:
                     signal += "; gated access (automatic approval mode)"
                 elif gated is True:
                     signal += "; gated access (account and request required)"
+            if gated is False and "access gate: explicitly not gated" not in signal:
+                signal += "; access gate: explicitly not gated"
             entry["signal"] = signal + "; MLX catalog metadata, not verified compatibility or memory fit"
             entries.append(entry)
     return entries

@@ -66,3 +66,18 @@ class MLXModelSource(unittest.TestCase):
             self.assertTrue(all(r["outcome"]=="stored" for r in conn.execute("SELECT outcome FROM seen_items")))
         again=run_scan(store,[local],fetcher=quick_fetcher(),now=FIXED_NOW+timedelta(days=1,minutes=1),today=FIXED_TODAY+timedelta(days=1))
         self.assertEqual((again["headlines"],again["findings"],again["updated"]),(0,0,0))
+
+    def test_conflict_and_explicit_gate_match_generic_catalog_when_integrated(self):
+        from franky.adapters import hugging_face_mlx_models
+        raw=[
+            {"id":"synthetic/one","tags":["mlx","license:mit","license:apache-2.0"],"gated":False},
+            {"id":"synthetic/two","tags":["mlx","license:mit","license:mit"],"gated":"manual"},
+            {"id":"synthetic/three","tags":["mlx"]},
+        ]
+        rows=hugging_face_mlx_models(raw)
+        self.assertEqual(rows[0]["summary"],"Trending MLX catalog model on Hugging Face.")
+        self.assertEqual(rows[0]["signal"].count("conflicting license tags"),1)
+        self.assertEqual(rows[0]["signal"].count("access gate: explicitly not gated"),1)
+        self.assertIn("license mit",rows[1]["summary"])
+        self.assertEqual(rows[1]["signal"].count("gated access (manual approval)"),1)
+        self.assertNotIn("access gate:",rows[2]["signal"])
