@@ -1115,7 +1115,7 @@
             <option value="30">Last 30 days</option>
           </select>
           <select id="wireDesk" aria-label="Filter by desk"><option value="">All desks</option></select>
-          <select id="wireSource" aria-label="Filter by source"><option value="">All sources</option></select>
+          <select id="wireSource" aria-label="Filter by source, with matching headline counts"><option value="">All sources</option></select>
           <button type="button" class="btn" id="wireScored" aria-pressed="false">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M21.7 9.5A10 10 0 1 1 14.5 2.3M17.9 11A6 6 0 1 1 13 6.1M12 12 21 3M13 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0"/></svg>
             On radar <span id="wireScoredCount"></span>
@@ -1781,14 +1781,25 @@
       return matchesSearch(item);
     }
 
-    function matchesSearch(item) {
+    // Compile once per query, not for every headline or Radar finding.
+    let compiledQuery = null;
+    let compiledTerms = [];
+    function compiledSearchTerms() {
       const search = searchText();
-      if (!search) return true;
+      if (search !== compiledQuery) {
+        compiledQuery = search;
+        // Quoted phrases stay together. Other words may appear in any field or order.
+        compiledTerms = (search.match(/"[^"]+"|[^\s"]+/g) || []).map(term => term.replace(/^"|"$/g, ""));
+      }
+      return compiledTerms;
+    }
+
+    function matchesSearch(item) {
+      const terms = compiledSearchTerms();
+      if (!terms.length) return true;
       const text = [item.headline, item.summary, item.sourceName, item.company, item.category]
         .filter(Boolean).join(" ").toLowerCase();
-      // Quoted phrases stay together. Other words may appear in any field or order.
-      const terms = search.match(/"[^"]+"|[^\s"]+/g) || [];
-      return terms.every(term => text.includes(term.replace(/^"|"$/g, "")));
+      return terms.every(term => text.includes(term));
     }
 
     const isSearching = () => Boolean(state.filters.search);
@@ -2496,7 +2507,6 @@
       state.wireFull = false;
       showWireScope(message);
       resetWireCount();
-      renderWireOptions();
       renderDesks();
     }
 
@@ -2505,7 +2515,6 @@
       if (state.wireAll !== null) {
         state.wireFull = true;
         showWireScope();
-        renderWireOptions();
         resetWireCount();
         renderDesks();
         return;
@@ -2525,7 +2534,6 @@
         state.wireFull = true;
         wireController = null;
         showWireScope();
-        renderWireOptions();
         resetWireCount();
         renderDesks();
       } catch {
@@ -2537,13 +2545,40 @@
       }
     }
 
-    function renderWireOptions() {
+    // Count what each source would show under every filter except the source itself.
+    // This also provides the exact result pool, so the selector and results cannot disagree.
+    function selectWireRows(items, { source, desk, range, onlyScored }) {
+      const pool = [];
+      const sourceCounts = new Map();
+      let scoredCount = 0, potentialTotal = 0;
+      for (const item of items) {
+        const name = item.sourceName;
+        if (name && !sourceCounts.has(name)) sourceCounts.set(name, 0);
+        if ((desk && item.desk !== desk) || (range && !inRange(item, range)) || !matchesSearch(item)) continue;
+        const isScored = state.findingsByUrl.has(item.url);
+        const sourceMatches = !source || name === source;
+        if (sourceMatches && isScored) scoredCount++;
+        if (onlyScored && !isScored) continue;
+        potentialTotal++;
+        if (name) sourceCounts.set(name, sourceCounts.get(name) + 1);
+        if (sourceMatches) pool.push(item);
+      }
+      return { pool, scoredCount, sourceCounts, potentialTotal };
+    }
+
+    function renderWireOptions(sourceCounts, potentialTotal) {
       const select = byId("wireSource");
-      const names = [...new Set(wireHeadlines().map(item => item.sourceName).filter(Boolean))];
       const current = select.value;
-      select.replaceChildren(new Option("All sources", ""), ...names.sort((a, b) => a.localeCompare(b)).map(name => new Option(name, name)));
-      if (current) {
-        if (!names.includes(current)) select.add(new Option(`${current} (not in this view)`, current));
+      const choices = [["All sources (" + potentialTotal + ")", ""]];
+      const names = [...sourceCounts.keys()].sort((a, b) => a.localeCompare(b));
+      names.forEach(name => choices.push([`${name} (${sourceCounts.get(name)})`, name]));
+      if (current && !sourceCounts.has(current)) choices.push([`${current} (not in this view)`, current]);
+      // Changing the selected source doesn't change these prospective counts. Avoid
+      // rebuilding a focused native select unless its choices actually changed.
+      const unchanged = select.options.length === choices.length && choices.every(([label, value], i) =>
+        select.options[i].text === label && select.options[i].value === value);
+      if (!unchanged) {
+        select.replaceChildren(...choices.map(([label, value]) => new Option(label, value)));
         select.value = current;
       }
       const desks = byId("wireDesk");
@@ -2560,10 +2595,18 @@
       byId("wireSource").value = "";
     }
 
-    function openWire({ days, desk, source, range, anchor } = {}) {
+    function chooseWireSource(source) {
+      const select = byId("wireSource");
+      // Sources outside the capped view may still have retained headlines.
+      if (source && !Array.from(select.options).some(option => option.value === source))
+        select.add(new Option(`${source} (not in this view)`, source));
+      select.value = source || "";
+    }
+
+    function openWire({ days, desk, source, range, anchor, retained = false } = {}) {
       resetWire();
       // Home charts and source counts describe the fast latest view, not the full archive.
-      if (days || desk || source || range || state.page === "home") useLatestWire();
+      if (!retained && (days || desk || source || range || state.page === "home") && (state.wireFull || wireController)) useLatestWire();
       els.searchFilter.value = state.filters.search = "";
       if (range) {
         const option = new Option(range.label, "slot");
@@ -2573,9 +2616,10 @@
       }
       byId("wirePeriod").value = range ? "slot" : String(days || "");
       byId("wireDesk").value = desk || "";
-      byId("wireSource").value = source || "";
+      chooseWireSource(source);
       renderFilteredViews();
       go(anchor || "wire");
+      if (retained) void expandWire();
     }
 
     function renderDeskLinks(desks, pool) {
@@ -2600,14 +2644,12 @@
       const deskId = byId("wireDesk").value;
       const onlyScored = byId("wireScored").getAttribute("aria-pressed") === "true";
       const filtered = Boolean(searching || range || source || deskId || onlyScored);
-      const matches = wireHeadlines().filter(item =>
-        (!source || item.sourceName === source) && (!deskId || item.desk === deskId)
-        && (!range || inRange(item, range)) && matchesSearch(item));
-      const scored = matches.filter(item => state.findingsByUrl.has(item.url));
-      byId("wireScoredCount").textContent = scored.length;
-      const pool = onlyScored ? scored : matches;
-      const total = wireHeadlines().length;
-      const sources = new Set(pool.map(item => item.sourceName)).size;
+      const items = wireHeadlines();
+      const { pool, scoredCount, sourceCounts, potentialTotal } = selectWireRows(items, { source, desk: deskId, range, onlyScored });
+      byId("wireScoredCount").textContent = scoredCount;
+      renderWireOptions(sourceCounts, potentialTotal);
+      const total = items.length;
+      const sources = new Set(pool.map(item => item.sourceName).filter(Boolean)).size;
       const desks = DESKS.filter(desk => !filtered || pool.some(item => item.desk === desk.id));
       renderDeskLinks(desks, pool);
       els.deskGrid.classList.toggle("desks", !state.timeline);
@@ -2975,7 +3017,8 @@
           <p class="source-state">${safeText(info.label)}, checked ${checked}</p>
           ${source.detail ? `<p class="source-state">${safeText(source.detail)}</p>` : ""}
           ${info.tone !== "good" ? `<p class="source-history">${lastSuccess ? `Last successful check: ${lastSuccess}` : "No successful check recorded"}${failures ? ` · ${failures} consecutive failure${failures === 1 ? "" : "s"}` : ""}</p>` : ""}
-          ${count ? `<button class="text-link" type="button" data-source="${safeText(source.name)}">${count} on the wire (latest view) ${ICON_OUT}</button>` : ""}
+          ${count ? `<button class="text-link" type="button" data-source="${safeText(source.name)}">${count} on the wire (latest view) ${ICON_OUT}</button>`
+            : `<button class="text-link" type="button" data-retained-source="${safeText(source.name)}">Search retained Wire ${ICON_OUT}</button>`}
         </li>`;
     }
 
@@ -3037,7 +3080,6 @@
       state.wireAll = null;
       state.wireFull = false;
       state.headlines = data.headlines;
-      renderWireOptions();
       state.findings = data.findings;
       updateRadarHistoryNote();
       state.findingsByUrl = indexFindings(data.findings);
@@ -3258,6 +3300,8 @@
           renderActivity();
         } else if (target.dataset.meter) {
           openWire({ desk: target.dataset.meter, days: state.activityDays });
+        } else if (target.dataset.retainedSource) {
+          openWire({ source: target.dataset.retainedSource, retained: true });
         } else if (target.dataset.source) {
           openWire({ source: target.dataset.source });
         } else if (target.dataset.view) {
