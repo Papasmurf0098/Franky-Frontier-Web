@@ -1586,6 +1586,27 @@
       "feed_link_pattern": "https://github\\.com/docling-project/docling/releases/tag/v\\d{1,6}\\.\\d{1,6}\\.\\d{1,6}"
     },
     {
+      "name": "Qwen Code Releases",
+      "company": "Qwen Code",
+      "url": "https://github.com/QwenLM/qwen-code/releases.atom",
+      "kind": "feed",
+      "enabled": true,
+      "trust_tier": "Tier 1",
+      "desk": "Releases",
+      "wire_only": true,
+      "read_articles": false,
+      "category": "Releases",
+      "cadence_hours": 24,
+      "max_items": 3,
+      "device_access": "Laptop",
+      "technical_barrier": "Code",
+      "positive_keywords": [],
+      "negative_keywords": [],
+      "title_prefix": "Qwen Code ",
+      "exclude_title_pattern": "(?i)^(?!Release v\\d{1,6}\\.\\d{1,6}\\.\\d{1,6}$)",
+      "feed_link_pattern": "https://github\\.com/QwenLM/qwen-code/releases/tag/v\\d{1,6}\\.\\d{1,6}\\.\\d{1,6}"
+    },
+    {
       "name": "MLX Audio Releases",
       "company": "MLX Audio",
       "url": "https://github.com/Neywa-Labs/mlx-audio/releases.atom",
