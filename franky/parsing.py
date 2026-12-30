@@ -254,7 +254,11 @@ def parse_feed(text: str, feed_url: str, max_items: int = 8) -> List[Dict[str, s
                 ),
             }
         )
-    entries.sort(key=lambda entry: entry["published"], reverse=True)
+    # The feed can be out of order within a day. Compare normalized instants
+    # before applying the cap so morning stories cannot displace later ones.
+    # Date-only entries follow timed entries on the same day, stably in feed
+    # order; their stored timestamp remains empty.
+    entries.sort(key=lambda entry: (entry["published"], entry["published_at"]), reverse=True)
     return entries[: max(0, max_items)]
 
 
