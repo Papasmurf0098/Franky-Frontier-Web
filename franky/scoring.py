@@ -25,7 +25,7 @@ from __future__ import annotations
 import re
 from datetime import date, datetime
 from functools import lru_cache
-from typing import Dict, Iterable, List, Sequence
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 MAX_FRESHNESS_DAYS = 60
 HIGH_THRESHOLD = 4.2
@@ -141,6 +141,23 @@ def _at_home_use(headline: str, text: str, on_device: bool, usable: bool) -> str
     return TRY_IT if usable else NO_CLEAR_USE
 
 
+def freshness_evidence(item: Dict[str, str], today: date) -> Tuple[Optional[int], bool]:
+    """The shared dated/unknown age gate; no user relevance or similarity scoring."""
+    published = item.get("published") or ""
+    freshness_days = None
+    if published:
+        freshness_days = max(0, (today - datetime.strptime(published, "%Y-%m-%d").date()).days)
+    # Keep the old-signal gate for modification-only entries, without claiming
+    # publication freshness for a modification date alone.
+    age_bound = freshness_days
+    if age_bound is None and item.get("feed_updated"):
+        try:
+            age_bound = max(0, (today - datetime.strptime(item["feed_updated"], "%Y-%m-%d").date()).days)
+        except (TypeError, ValueError):
+            pass
+    return freshness_days, age_bound is not None and age_bound > MAX_FRESHNESS_DAYS
+
+
 def assess(item: Dict[str, str], source: Dict, prior_headlines: Sequence[str], today: date) -> Dict:
     """Score one collected item. Pure function: same input, same output."""
     headline = " ".join((item.get("title", ""), item.get("description", ""))).lower()
@@ -162,21 +179,11 @@ def assess(item: Dict[str, str], source: Dict, prior_headlines: Sequence[str], t
     trust = 5 if tier == "Tier 1" else 4 if tier == "Tier 2" else 3
 
     published = item.get("published") or ""
-    freshness_days = None
-    if published:
-        freshness_days = max(0, (today - datetime.strptime(published, "%Y-%m-%d").date()).days)
+    freshness_days, stale = freshness_evidence(item, today)
+    if freshness_days is not None:
         freshness = 5 if freshness_days <= 7 else 4 if freshness_days <= 30 else 3 if freshness_days <= MAX_FRESHNESS_DAYS else 2
     else:
         freshness = 3
-
-    # Keep the existing age gate for old modification-only feed signals, but
-    # never award publication freshness for an update date alone.
-    age_bound = freshness_days
-    if age_bound is None and item.get("feed_updated"):
-        try:
-            age_bound = max(0, (today - datetime.strptime(item["feed_updated"], "%Y-%m-%d").date()).days)
-        except (TypeError, ValueError):
-            pass
 
     # A hosted API can serve an open-weight model, but using it there isn't running it locally.
     on_device = has_any(text, ON_DEVICE) and not source.get("hosted_only")
@@ -234,7 +241,7 @@ def assess(item: Dict[str, str], source: Dict, prior_headlines: Sequence[str], t
         "repeat_marker": marker,
         "frontier": frontier,
         "freshness_days": freshness_days,
-        "stale": age_bound is not None and age_bound > MAX_FRESHNESS_DAYS,
+        "stale": stale,
         "flags": flags,
         "breakdown": {
             "freshness": freshness,

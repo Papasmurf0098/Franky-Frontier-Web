@@ -23,7 +23,7 @@ from .adapters import ADAPTERS, AdapterError
 from .fetcher import FetchError, Fetcher, RobotsBlocked, host_in_domain, site_domain
 from .parsing import FeedError, canonical_url, external_url, key_sentences, looks_like_feed, parse_feed, parse_page
 from .report import render_report
-from .scoring import assess, has_any, similarity
+from .scoring import assess, freshness_evidence, has_any, similarity
 from .store import Store
 from .timeutil import iso, now_utc, parse_ts
 
@@ -764,8 +764,10 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
             for result in results:
                 result.update(status="offline", detail="Couldn't reach it. The scan itself looks offline, so the next one will try again.")
 
-        with store.reader() as conn:
-            ledger = conn.execute("SELECT source_url, headline FROM findings").fetchall()
+        ledger = []
+        if any(result["items"] and not result["source"].get("wire_only") for result in results):
+            with store.reader() as conn:
+                ledger = conn.execute("SELECT source_url, headline FROM findings").fetchall()
 
         assessed: List[Dict] = []
         stale: List[Dict] = []
@@ -773,19 +775,27 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
         wire: List[Dict] = []
         wire_only: List[Dict] = []
         for result in results:
+            source = result["source"]
+            only_wire = source.get("wire_only")
             for item in result["items"]:
                 _tidy_item(item, local_day)
-                prior = [row["headline"] for row in ledger if row["source_url"] != item["url"]]
-                assessment = assess(item, result["source"], prior, local_day)
-                entry = {"item": item, "source": result["source"], "assessment": assessment, "also": []}
+                if only_wire:
+                    # Wire-only headlines need the same age gate, not a useless
+                    # relevance score or comparisons against all prior findings.
+                    _, too_old = freshness_evidence(item, local_day)
+                    assessment = {"stale": too_old}
+                else:
+                    prior = [row["headline"] for row in ledger if row["source_url"] != item["url"]]
+                    assessment = assess(item, source, prior, local_day)
+                entry = {"item": item, "source": source, "assessment": assessment, "also": []}
                 if assessment["stale"]:
                     stale.append(entry)
                     continue
                 # Everything fresh is news, including what the radar sets aside below.
                 wire.append(entry)
-                if result["source"].get("wire_only"):
+                if only_wire:
                     wire_only.append(entry)
-                elif result["source"].get("require_usable") and not assessment["usable"]:
+                elif source.get("require_usable") and not assessment["usable"]:
                     # A busy forum is mostly opinion, which isn't an opportunity.
                     set_aside.append(entry)
                 else:
