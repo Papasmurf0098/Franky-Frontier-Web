@@ -1412,8 +1412,13 @@
                     <p class="filter-hint">An exact source URL match does not confirm the claim.</p>
                   </div>
                   <div class="field">
+                    <label for="watchReview">Recorded scanner review age</label>
+                    <select id="watchReview"><option value="">Any review age</option></select>
+                    <p class="filter-hint">A saved scanner date, not a manual review or confirmation.</p>
+                  </div>
+                  <div class="field">
                     <label for="watchSort">Order</label>
-                    <select id="watchSort"><option value="">Watch type first</option><option value="newest">Newest added</option></select>
+                    <select id="watchSort"><option value="">Watch type first</option><option value="newest">Newest added</option><option value="oldest-review">Oldest recorded review first</option></select>
                   </div>
                   <button class="btn" id="clearWatchFilters" type="button" hidden>Clear watch filters</button>
                 </div>
@@ -1596,7 +1601,7 @@
       meta: {},
       watchExpanded: false,
       toolFilter: "",
-      watchFilters: { query: "", category: "", radar: "", sort: "" },
+      watchFilters: { query: "", category: "", radar: "", review: "", sort: "" },
       deskShown: {},
       timeline: false,
       wireObservationOrder: "event",
@@ -4235,10 +4240,29 @@
       return safeUrl(item.sourceUrl) ? state.findingsByUrl.get(item.sourceUrl) : undefined;
     }
 
+    const WATCH_REVIEW_GROUPS = [["recent","0–7 days"],["month","8–30 days"],["older","Over 30 days"],["unknown","Date unavailable"]];
+
+    function watchReviewAge(item, asOf = state.asOf) {
+      const raw = String(item.lastReviewed || "");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null;
+      const day = new Date(raw + "T00:00:00Z");
+      if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0,10) !== raw) return null;
+      const now = new Date(asOf);
+      if (!Number.isFinite(now.getTime())) return null;
+      const today = new Date(0);
+      today.setUTCFullYear(now.getFullYear(),now.getMonth(),now.getDate());
+      const age = (today - day) / 86400000;
+      return age >= 0 ? age : null;
+    }
+
+    function watchReviewGroup(age) {
+      return age === null ? "unknown" : age <= 7 ? "recent" : age <= 30 ? "month" : "older";
+    }
+
     function selectWatchRows(rows, filters) {
-      const { query, category, radar, sort } = filters;
+      const { query, category, radar, review, sort } = filters;
       const terms = String(query || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
-      const categoryCounts = new Map();
+      const categoryCounts = new Map(), reviewCounts = new Map(), ages = new Map();
       const matches = [];
       let categoryTotal = 0, linkedCount = 0, unlinkedCount = 0;
       for (const item of rows) {
@@ -4249,32 +4273,39 @@
         const linked = Boolean(matchingWatchFinding(item));
         const categoryOK = !category || item.category === category;
         const radarOK = !radar || (radar === "linked" ? linked : !linked);
-        if (radarOK) {
+        const age = watchReviewAge(item), group = watchReviewGroup(age);
+        ages.set(item, age);
+        const reviewOK = !review || group === review;
+        if (radarOK && reviewOK) {
           categoryTotal++;
           if (item.category) categoryCounts.set(item.category, (categoryCounts.get(item.category) || 0) + 1);
         }
-        if (categoryOK) {
+        if (categoryOK && reviewOK) {
           if (linked) linkedCount++;
           else unlinkedCount++;
         }
-        if (categoryOK && radarOK) matches.push(item);
+        if (categoryOK && radarOK) reviewCounts.set(group, (reviewCounts.get(group) || 0) + 1);
+        if (categoryOK && radarOK && reviewOK) matches.push(item);
       }
       matches.sort((a, b) =>
+        (sort === "oldest-review" ? (ages.get(b) ?? -1) - (ages.get(a) ?? -1) : 0) ||
         (sort === "newest" ? 0 : (WATCH_RANK[a.category] ?? 9) - (WATCH_RANK[b.category] ?? 9)) ||
         String(b.dateAdded || "").localeCompare(String(a.dateAdded || "")));
-      return { matches, categoryCounts, categoryTotal, linkedCount, unlinkedCount };
+      return { matches, categoryCounts, categoryTotal, linkedCount, unlinkedCount, reviewCounts };
     }
 
     function watchDate(label, value) {
       return parseDay(value) ? `${label} <time datetime="${safeText(value)}">${safeText(shortDay(value))}</time>` : "";
     }
 
-    function watchBody(item, includeRadar = true) {
+    function watchBody(item, includeRadar = true, showReviewAge = false) {
       const url = safeUrl(item.sourceUrl);
       const lead = safeText(item.sourceLead || "Source");
       const related = includeRadar && matchingWatchFinding(item);
       const added = watchDate("Added", item.dateAdded);
-      const reviewed = watchDate("Last reviewed (scanner)", item.lastReviewed);
+      const age = watchReviewAge(item);
+      const reviewed = age === null ? "" : watchDate("Last reviewed (scanner)", item.lastReviewed) +
+        (showReviewAge ? ` (${age === 0 ? "today" : age === 1 ? "1 day ago" : `${age} days ago`})` : "");
       const meta = [added, reviewed, safeText(item.status || "")].filter(Boolean).join(" · ");
       return `
         <div class="watch-body">
@@ -4322,7 +4353,7 @@
               <span class="chip is-category ${frontier ? "is-frontier" : ""}">${safeText(item.category || "Watch")}</span>
               <span class="watch-title">${safeText(item.item)}</span>
             </summary>
-            ${watchBody(item)}
+            ${watchBody(item, true, true)}
           </details>
         </li>`;
     }
@@ -4343,6 +4374,11 @@
         [`Also on Radar (${selection.linkedCount})`, "linked"],
         [`No exact Radar match (${selection.unlinkedCount})`, "unlinked"]
       ], filters.radar);
+      const reviewTotal = [...selection.reviewCounts.values()].reduce((a,b)=>a+b,0);
+      renderCountedOptions(byId("watchReview"), [
+        [`Any review age (${reviewTotal})`, ""],
+        ...WATCH_REVIEW_GROUPS.map(([key,label])=>[`${label} (${selection.reviewCounts.get(key)||0})`,key])
+      ], filters.review || "");
       const active = Object.values(filters).filter(Boolean).length;
       byId("watchActive").textContent = active ? `(${active})` : "";
       byId("clearWatchFilters").hidden = !active;
@@ -4354,9 +4390,22 @@
       const markup = shown.length ? shown.map(watchCard).join("") :
         `<li class="memo-text">${state.watchlist.length ? "No watch items match. Try fewer watch filters." : "Nothing on the watchlist yet."}</li>`;
       if (previousWatchMarkup !== markup) {
+        const focused = document.activeElement;
+        const previousDetail = els.watchGrid.contains(focused) ? focused.closest("details[data-watch-id]") : null;
+        const focusedId = previousDetail?.dataset.watchId;
+        const focusedTag = focusedId && focused.tagName;
+        const focusedHref = focusedId && focused.getAttribute("href");
+        const focusedFinding = focusedId && focused.getAttribute("data-finding");
         els.watchGrid.innerHTML = markup;
         previousWatchMarkup = markup;
         els.watchGrid.querySelectorAll("details").forEach(detail => { if (openIds.has(detail.dataset.watchId)) detail.open = true; });
+        if (focusedId) {
+          const detail = [...els.watchGrid.querySelectorAll("details[data-watch-id]")].find(x=>x.dataset.watchId===focusedId);
+          const exact = detail && [...detail.querySelectorAll("summary,button,a")].find(x=>
+            x.tagName===focusedTag && x.getAttribute("href")===focusedHref &&
+            x.getAttribute("data-finding")===focusedFinding);
+          (exact || detail?.querySelector("summary") || byId("watchTitle")).focus({preventScroll:true});
+        }
       }
       els.watchMore.hidden = items.length <= WATCH_PREVIEW;
       els.watchMore.textContent = state.watchExpanded ? "Show fewer" : `Show all ${items.length} matching`;
@@ -5083,6 +5132,7 @@
             updateRadarHistoryNote();
             renderTopStories();
             renderFeed();
+            renderWatchlist();
           }
           // Nothing new, but "3h ago" and the 24-hour counts keep aging.
           renderDesks();
@@ -5774,7 +5824,7 @@
         state.toolFilter = event.currentTarget.value;
         renderTools();
       });
-      [["watchSearch", "query"], ["watchCategory", "category"], ["watchRadar", "radar"], ["watchSort", "sort"]].forEach(([id, key]) => {
+      [["watchSearch", "query"], ["watchCategory", "category"], ["watchRadar", "radar"], ["watchReview", "review"], ["watchSort", "sort"]].forEach(([id, key]) => {
         const field = byId(id);
         field.addEventListener(key === "query" ? "input" : "change", () => {
           state.watchFilters[key] = key === "query" ? field.value.trim() : field.value;
@@ -5783,8 +5833,8 @@
         });
       });
       byId("clearWatchFilters").addEventListener("click", () => {
-        state.watchFilters = { query: "", category: "", radar: "", sort: "" };
-        ["watchSearch", "watchCategory", "watchRadar", "watchSort"].forEach(id => { byId(id).value = ""; });
+        state.watchFilters = { query: "", category: "", radar: "", review: "", sort: "" };
+        ["watchSearch", "watchCategory", "watchRadar", "watchReview", "watchSort"].forEach(id => { byId(id).value = ""; });
         state.watchExpanded = false;
         renderWatchlist();
         byId("watchSearch").focus();
