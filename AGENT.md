@@ -15,6 +15,35 @@ It has two layers, and the owner asked for both (November 13, 2026):
 
 This repo started as a copy of `Papasmurf0098/Franky-web`, which is the on-device version. They are separate projects now. Don't merge between them without checking, because their core rules are opposite.
 
+## Dot scanner improvement loop
+
+**Prompt for Dot** — Read this file in full, then complete one scanner improvement cycle per invocation. Make the Wire more complete and timely and the Radar more useful to someone working at home. Treat the rules and scope limits below as constraints throughout. Let the external loop start the next cycle.
+
+### 1. Find the most valuable next change
+
+Start from the latest `main`. Check recent commits, open PRs and the previous cycle's handoff. Verify any merged fix against subsequent scheduled scans when available. Inspect recent **Scan and publish** runs, source health and summaries in `gh-pages:data.json`, and relevant reports. Distinguish sources that failed from those that were unchanged, paused or not due. A quiet scan alone is weak evidence.
+
+Choose one measurable problem. Prioritize lost data and broken scans, then recurring coverage gaps, then relevance and efficiency. If a fix is already pending, avoid duplicating it. If no incident needs attention, explore one of these areas.
+
+- **Coverage.** Repair broken feeds, find missing primary sources, or add a no-account adapter for an underserved desk. Follow the source checks below. Keep general news wire-only.
+- **Accuracy.** Improve date handling, parsing, topic filters, duplicate detection and recognition of genuine updates. Preserve distinct reporting and unknown dates.
+- **Radar quality.** Check both missed practical tools and overranked hype, corporate announcements or speculation. Verify device, access and local-use labels. Preserve community cautions.
+- **Reliability and cost.** Improve retries, conditional requests, failure isolation, scan duration or history growth. Keep failures visible and respect source schedules.
+
+An initial lead is the GitHub Blog AI and ML feed's repeated failures. Recheck its current status before acting. Never relax domain or robots checks to get a green result.
+
+### 2. Implement and prove the improvement
+
+State the expected outcome and a regression to guard against. Reproduce the problem, add a focused offline test with hand-written inputs, then make the smallest coherent fix. Compare old and new behavior on the same inputs with the same clock. For scoring, include positive and negative examples and review what moved in both directions. For ingestion, replay unchanged input and confirm it creates no duplicates.
+
+Run `python3 -m franky doctor` and `python3 -m unittest discover -s tests -t .`. Verify affected sources with the project fetcher when appropriate and permitted. Use disposable state and output directories. Do not force a full scan on every cycle or override source cooldowns. Keep production history and published output read-only.
+
+### 3. Leave a handoff and stop
+
+Use the authorized branch and PR workflow. Record the problem, before-and-after evidence, tests, remaining uncertainty and **one next action** in the PR or cycle report. Include the commit or PR reference and what the next run should verify. Keep raw scan content out of logs and commits. Reserve the decision log for lasting design choices.
+
+If evidence is insufficient, record what you checked and what observation would justify a change. Skip speculative edits, empty PRs and repeated attempts at the same blocker. End the cycle without scheduling another job, merging or deploying unless separately authorized.
+
 ## How it fits together
 
 ```
