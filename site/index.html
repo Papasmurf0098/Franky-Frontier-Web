@@ -1562,6 +1562,12 @@
                 <p class="filter-hint" id="toolAccessHint">Curated device, platform focus and setup labels, not a compatibility test.</p>
                 <button class="btn" id="clearToolFilters" type="button" hidden>Clear tool filters</button>
               </div>
+              <div class="share-view">
+                <button class="btn" type="button" data-share-view="tools" aria-describedby="toolsShareHint">Copy tools view</button>
+                <span class="section-note" id="toolsShareHint">The view link includes tool search and filters; a tool link opens only that guide.</span>
+                <p class="section-note" id="toolsShareStatus" role="status" hidden></p>
+                <input id="toolsShareLink" type="text" readonly aria-label="Tools view link" hidden>
+              </div>
               <p class="watch-meta" id="toolStatus" role="status"></p>
               <ul class="rail-list" id="toolsGrid"></ul>
             </section>
@@ -5375,6 +5381,7 @@
         (!filter || (filter === "mode:local" && localCapableTool(tool)) ||
           (filter === "mode:releases" && configuredToolReleaseSource(tool)) ||
           (filter === "mode:connections" && toolConnectionRows(tool).length > 0) ||
+          (filter.startsWith("id:") && validToolId(filter.slice(3)) && tool.id===filter.slice(3)) ||
           (filter.startsWith("category:") && tool.category === filter.slice(9))));
       const terms=toolWords(query);
       return terms.length?rows.sort((a,b)=>toolQueryRank(a,terms)-toolQueryRank(b,terms)):rows;
@@ -5398,7 +5405,22 @@
       ];
       if (current.startsWith("category:") && !categories.includes(current.slice(9)))
         choices.push([`${current.slice(9)} (not on this edition’s shelf)`, current]);
+      if (current.startsWith("id:") && validToolId(current.slice(3))) {
+        const target=tools.find(tool=>tool.id===current.slice(3));
+        choices.push([target?`Exact tool: ${target.name} (${pool.filter(tool=>tool.id===target.id).length})`:
+          `Requested tool: ${current.slice(3)} (not on this edition’s shelf)`,current]);
+      }
       return choices;
+    }
+
+    function validToolId(value) {
+      return typeof value==="string" && /^[a-z0-9][a-z0-9-]{0,79}$/.test(value);
+    }
+
+    function validToolFilter(value) {
+      return ["mode:local","mode:releases","mode:connections"].includes(value) ||
+        (value.startsWith("category:") && validShareText(value.slice(9),160)) ||
+        (value.startsWith("id:") && validToolId(value.slice(3)));
     }
 
     const TOOL_NEWS_TERMS = new Map([
@@ -5499,12 +5521,13 @@
 
     function toolCard(tool) {
       const news = toolNewsPreview(tool), releases = toolReleasePreview(tool), connections=toolConnectionMarkup(tool), connectionCount=toolConnectionRows(tool).length;
+      const shareable=validToolId(tool.id);
       return `<li data-tool-card="${safeText(tool.id)}">
         <p class="tool-name">${tool.officialUrl ? `<a class="text-link tool-link" href="${safeText(tool.officialUrl)}" target="_blank" rel="noopener noreferrer" aria-label="${safeText(tool.name)} official documentation">${safeText(tool.name)} ${ICON_OUT}</a>` : safeText(tool.name)}</p>
         ${tool.useCase ? `<p class="tool-use">${safeText(tool.useCase)}</p>` : ""}
         ${tool.access ? `<p class="tool-access">${safeText(tool.access)}</p>` : ""}
         ${connectionCount ? `<p class="tool-access">${connectionCount} documented local connection${connectionCount===1?"":"s"}</p>` : ""}
-        ${tool.why || news || releases || connections ? `<details class="tool-detail" data-tool-id="${safeText(tool.id)}"><summary>Why this tool / news</summary>
+        ${tool.why || news || releases || connections || shareable ? `<details class="tool-detail" data-tool-id="${safeText(tool.id)}"><summary>Why this tool / news</summary>
           ${tool.why ? `<p class="tool-use">${safeText(tool.why)}</p>` : ""}
           ${connections}
           ${news ? `<p class="tool-access">${news.wire} latest Wire · ${news.radar} Radar (all), literal search ${safeText(news.query)}</p>
@@ -5512,6 +5535,7 @@
           ${releases ? `<p class="tool-access">${releases.wire} latest official release headline${releases.wire === 1 ? "" : "s"} · ${releases.retained === undefined ? "retained count unavailable" : `${releases.retained} retained`} (exact source, not verified availability)</p>
             <button class="btn tool-news-action" type="button" data-tool-releases="${safeText(tool.id)}">Browse official releases</button>
             <button class="btn tool-news-action" type="button" data-source-health="${safeText(releases.source)}">Check release source health</button>` : ""}
+          ${shareable ? `<button class="btn tool-news-action" type="button" data-tool-share="${safeText(tool.id)}" aria-label="Copy link to ${safeText(tool.name)} guide">Copy tool link</button>` : ""}
         </details>` : ""}
       </li>`;
     }
@@ -5519,7 +5543,7 @@
     function toolFocusKey(element) {
       const card=element?.closest?.("li[data-tool-card]");
       if (!card || !["SUMMARY","A","BUTTON"].includes(element.tagName)) return null;
-      const attribute=["data-tool-news","data-tool-releases","data-tool-related","data-tool-connection-guide","data-source-health","href"].find(name=>element.getAttribute(name)!==null)||"";
+      const attribute=["data-tool-news","data-tool-releases","data-tool-related","data-tool-connection-guide","data-tool-share","data-source-health","href"].find(name=>element.getAttribute(name)!==null)||"";
       return {id:card.dataset.toolCard,tag:element.tagName,attribute,value:attribute?element.getAttribute(attribute):""};
     }
 
@@ -5544,7 +5568,9 @@
       byId("clearToolQuery").hidden=!query;
       byId("clearToolFilters").hidden=!state.toolFilter && !state.toolAccessFilter && !query;
       const status = byId("toolStatus");
-      const message = `Showing ${tools.length} of ${state.tools.length} tools.`;
+      const requested=state.toolFilter.startsWith("id:")?state.toolFilter.slice(3):"";
+      const missing=requested && !state.tools.some(tool=>tool.id===requested);
+      const message = `Showing ${tools.length} of ${state.tools.length} tools.` + (missing?" Exact guide not on this edition’s shelf; clear the filter to browse other tools.":"");
       if (status.textContent !== message) status.textContent = message;
       const markup = tools.length ? tools.map(toolCard).join("") :
         `<li class="memo-text">${state.tools.length ? "No tools match this filter." : "No tools on the shelf yet."}</li>`;
@@ -5840,6 +5866,8 @@
       const lastSuccess = sourceTime(source.last_success);
       const failures = Math.max(0, Number(source.consecutive_failures) || 0);
       const retained=sourceRetainedCount(source,count,archiveCount);
+      const guide=releaseGuideForSource(source.name);
+      const guideLink=guide&&validToolId(guide.id)?makeSharedFragment("tools",{filter:`id:${guide.id}`}):"";
       return `
         <li class="tone-${info.tone}">
           <p class="source-name"><span class="dot" aria-hidden="true"></span>${safeText(source.name)}</p>
@@ -5855,6 +5883,7 @@
             : retained>(count||0) ? `<p><button class="text-link" type="button" data-retained-source="${safeText(source.name)}">${retained.toLocaleString()} retained Wire (recorded publisher name) ${ICON_OUT}</button></p>`
             : `<p class="source-history">${retained.toLocaleString()} retained Wire (recorded publisher name${retained?" · all in latest view":""})</p>`}
           ${radarCount ? `<p><button class="text-link" type="button" data-radar-source="${safeText(source.name)}">${radarCount} on Radar (all retained) ${ICON_OUT}</button></p>` : ""}
+          ${guideLink ? `<p><a class="text-link" data-source-tool-guide="${safeText(guide.id)}" href="${safeText(guideLink)}">Open ${safeText(guide.name)} tool guide</a></p>` : ""}
         </li>`;
     }
 
@@ -6261,7 +6290,7 @@
         const focused = els.sourceGrid.contains(document.activeElement) ? document.activeElement : null;
         const summaryName = focused?.closest("details[data-source-recent]")?.dataset.sourceRecent;
         const open = new Set([...els.sourceGrid.querySelectorAll("details[open][data-source-recent]")].map(el => el.dataset.sourceRecent));
-        const key = focused && ["source", "retainedSource", "radarSource", "sourceAttention"].find(name => focused.dataset[name]);
+        const key = focused && ["source", "retainedSource", "radarSource", "sourceAttention", "sourceToolGuide"].find(name => focused.dataset[name]);
         const name = key ? focused.dataset[key] : "";
         els.sourceGrid.innerHTML = markup;
         previousSourceMarkup = markup;
@@ -6270,7 +6299,7 @@
           const detail = [...els.sourceGrid.querySelectorAll("details[data-source-recent]")].find(el => el.dataset.sourceRecent === summaryName);
           (detail?.querySelector("summary") || filter).focus({ preventScroll: true });
         } else if (key) {
-          const replacement = [...els.sourceGrid.querySelectorAll("button")].find(button => button.dataset[key] === name);
+          const replacement = [...els.sourceGrid.querySelectorAll("button,a")].find(button => button.dataset[key] === name);
           (replacement || filter).focus({ preventScroll: true });
         }
       }
@@ -6660,9 +6689,9 @@
         hash === "scan-history" ? { page: "sources", anchor: "scanHistory" } :
         ["findings", "scan-memo", "watchlist", "tools"].includes(hash) ? { page: "radar", anchor: hash } : null;
       if (question < 0) return place;
-      if (!["radar", "wire", "timeline","watchlist"].includes(hash)) return null;
-      const watch=hash==="watchlist";
-      const invalid = { ...place, ...(watch?{sharePage:"watchlist"}:{}), invalidView: true };
+      if (!["radar", "wire", "timeline","watchlist","tools"].includes(hash)) return null;
+      const watch=hash==="watchlist", tools=hash==="tools";
+      const invalid = { ...place, ...(watch||tools?{sharePage:hash}:{}), invalidView: true };
       if (raw.length > SHARE_MAX_HASH) return invalid;
       const query = raw.slice(question + 1);
       try { decodeURIComponent(query.replace(/\+/g, " ")); }
@@ -6672,13 +6701,19 @@
       const keys = new Set();
       const values = {};
       const radar = hash === "radar";
-      const enums = watch ? SHARE_WATCH_ENUMS : radar ? SHARE_RADAR_ENUMS : SHARE_WIRE_ENUMS;
+      const enums = tools ? {access:TOOL_ACCESS_OPTIONS.map(row=>row[1])} : watch ? SHARE_WATCH_ENUMS : radar ? SHARE_RADAR_ENUMS : SHARE_WIRE_ENUMS;
       for (const [key, value] of params) {
         if (keys.has(key)) return invalid;
         keys.add(key);
         if (key === "v") continue;
         if (Object.hasOwn(enums, key)) {
           if (!enums[key].includes(value)) return invalid;
+        } else if (tools) {
+          if (key==="query") {
+            if (!validShareText(value,120)) return invalid;
+          } else if (key==="filter") {
+            if (!validToolFilter(value)) return invalid;
+          } else return invalid;
         } else if (watch) {
           if (key==="query") {
             if (!validShareText(value,exactSearchUrl(value)?2048:SHARE_MAX_SEARCH)) return invalid;
@@ -6704,6 +6739,7 @@
         } else return invalid;
         values[key] = value;
       }
+      if (tools) return {...place,sharePage:"tools",shared:values};
       if (watch) return values.runId&&values.sinceRun?invalid:{...place,sharePage:"watchlist",shared:values};
       if (values.runId && values.sinceRun || values.sinceGroup && !values.sinceRun) return invalid;
       if (!radar) {
@@ -6901,6 +6937,7 @@
     }
 
     function currentSharedValues(page) {
+      if (page==="tools") return {query:state.toolQuery,filter:state.toolFilter,access:state.toolAccessFilter};
       if (page==="watchlist") return {...state.watchFilters,scope:(state.watchScope==="all" || watchUsesFullWire())?"all":"latest",expanded:state.watchExpanded?"1":""};
       if (page === "radar") return { ...state.filters, sort: state.sort, layout: state.layout };
       const period = byId("wirePeriod").value;
@@ -6923,11 +6960,12 @@
       return values;
     }
 
-    async function copySharedView(page) {
+    async function copySharedView(page, override = null) {
+      const exactTool=page==="tools" && override?.filter?.startsWith("id:");
       const routeName = page === "wire" && state.timeline ? "timeline" : page;
       let link;
       try {
-        const fragment = makeSharedFragment(routeName, currentSharedValues(page));
+        const fragment = makeSharedFragment(routeName, override || currentSharedValues(page));
         const url = new URL(window.location.href);
         url.search = "";
         url.hash = fragment;
@@ -6939,9 +6977,9 @@
       try {
         if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") throw new Error("Clipboard unavailable");
         await navigator.clipboard.writeText(link);
-        setShareStatus(page, "View link copied. The copied link includes the selected filters and search.");
+        setShareStatus(page, exactTool?"Tool link copied. Other shelf filters and search are omitted.":"View link copied. The copied link includes the selected filters and search.");
       } catch {
-        setShareStatus(page, "Copy the selected view link manually. It includes the selected filters and search.", link);
+        setShareStatus(page, exactTool?"Copy the selected tool link manually. Other shelf filters and search are omitted.":"Copy the selected view link manually. It includes the selected filters and search.", link);
         const input = byId(`${page}ShareLink`);
         input.focus();
         input.select();
@@ -7099,6 +7137,17 @@
 
     function applySharedView(place) {
       const values = place.shared;
+      if (place.sharePage==="tools") {
+        state.toolQuery=values.query||"";
+        state.toolFilter=values.filter||"";
+        state.toolAccessFilter=values.access||"";
+        renderTools();
+        const exact=state.toolFilter.startsWith("id:")?state.toolFilter.slice(3):"";
+        const card=exact?[...els.toolsGrid.querySelectorAll("[data-tool-card]")].find(row=>row.dataset.toolCard===exact):null;
+        if (card?.querySelector("details")) card.querySelector("details").open=true;
+        setShareStatus("tools","Opened shared tools view. Results use the current edition’s curated shelf.");
+        return;
+      }
       if (place.sharePage==="watchlist") {
         assignWatchFilters(values);
         state.watchExpanded=values.expanded==="1";
@@ -7264,6 +7313,16 @@
           requestAnimationFrame(() => (historyLink.hasAttribute("data-history-wire") || historyLink.hasAttribute("data-history-wire-since") ? byId("desksTitle") : historyLink.hasAttribute("data-history-watch") || historyLink.hasAttribute("data-history-watch-since") ? byId("watchTitle") : els.feedTitle).focus({ preventScroll: true }));
           return;
         }
+        const sourceGuide=event.target.closest("a[data-source-tool-guide]");
+        if (sourceGuide && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+          event.preventDefault();
+          go(sourceGuide.hash.slice(1));
+          requestAnimationFrame(()=>{
+            const card=[...els.toolsGrid.querySelectorAll("[data-tool-card]")].find(row=>row.dataset.toolCard===sourceGuide.dataset.sourceToolGuide);
+            (card?.querySelector("summary")||byId("toolFilter")).focus({preventScroll:true});
+          });
+          return;
+        }
         const fullWire = event.target.closest('[data-page="home"] a[href="#wire"], [data-page="home"] a[href^="#desk-"]');
         if (fullWire && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
           event.preventDefault();
@@ -7299,8 +7358,11 @@
           toggleCompare(target.dataset.compareKey || target.dataset.removeCompare);
           renderComparison();
           syncCompareButtons();
-        } else if (["wire","radar","watchlist"].includes(target.dataset.shareView)) {
+        } else if (["wire","radar","watchlist","tools"].includes(target.dataset.shareView)) {
           void copySharedView(target.dataset.shareView);
+        } else if (target.hasAttribute("data-tool-share")) {
+          const id=target.dataset.toolShare;
+          if (validToolId(id) && state.tools.some(tool=>tool.id===id)) void copySharedView("tools",{filter:`id:${id}`});
         } else if (target.hasAttribute("data-tool-guide")) {
           const guide=releaseGuideForSource(byId("wireSource").value);
           if (guide?.id===target.dataset.toolGuide) {
