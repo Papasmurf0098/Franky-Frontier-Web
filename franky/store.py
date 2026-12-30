@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple
 
 from . import DATA_SCHEMA_VERSION
+from .catalog import is_hub_source, published_observation
 from .eligibility import authority_waits, eligibility
 from .timeutil import iso, now_utc, parse_ts
 
@@ -107,6 +108,14 @@ CREATE TABLE IF NOT EXISTS seen_items (
   outcome TEXT NOT NULL,
   first_seen TEXT NOT NULL,
   last_seen TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS catalog_observations (
+  url TEXT PRIMARY KEY,
+  source_url TEXT NOT NULL,
+  source_name TEXT NOT NULL,
+  observed_at TEXT NOT NULL,
+  metadata TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS source_state (
@@ -282,6 +291,9 @@ class Store:
         for source in observation_sources or []:
             if source.get("enabled", True) and source.get("name") and source.get("url"):
                 owners.setdefault(source["name"], set()).add(source["url"])
+        catalog_owners = {source["name"]: {source["url"]} for source in observation_sources or []
+                          if source.get("enabled", True) and is_hub_source(source) and source.get("url")
+                          and owners.get(source["name"]) == {source["url"]}}
         as_of = as_of or now_utc()
         with self.reader() as conn:
             findings = [dict(r) for r in conn.execute("SELECT * FROM findings ORDER BY date DESC, score DESC")]
@@ -302,6 +314,9 @@ class Store:
                 )
             ]
             sources = [dict(r) for r in conn.execute("SELECT * FROM source_state ORDER BY name")]
+            catalog = {r["url"]: dict(r) for r in conn.execute(
+                "SELECT c.* FROM catalog_observations c JOIN seen_items s ON s.url=c.url AND s.source_url=c.source_url"
+            )} if catalog_owners else {}
             wire = [
                 dict(r)
                 for r in conn.execute(
@@ -327,6 +342,11 @@ class Store:
                 # revision or new source-event date. Never rewrite stored rows.
                 row["later_observed_at"] = iso(last_seen)
 
+        for row in wire + findings:
+            observation = published_observation(row, catalog.get(row.get("url") or row.get("source_url")),
+                                                catalog_owners, as_of)
+            if observation is not None:
+                row["catalog_observation"] = observation
         headlines = wire if include_all_headlines else split_wire(wire)[0]
 
         for row in findings:

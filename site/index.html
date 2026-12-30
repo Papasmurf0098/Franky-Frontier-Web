@@ -1326,12 +1326,12 @@
                   <div class="field">
                     <label for="radarLicenseFilter">Recorded Hub license tag</label>
                     <select id="radarLicenseFilter" aria-describedby="radarLicenseHint"><option value="">All findings</option></select>
-                    <p class="filter-hint" id="radarLicenseHint">Model-card metadata, not verified rights or access.</p>
+                    <p class="filter-hint" id="radarLicenseHint">Latest saved catalog observation when available; otherwise capture. Not verified rights or access.</p>
                   </div>
                   <div class="field">
                     <label for="radarGateFilter">Recorded Hub access gate</label>
                     <select id="radarGateFilter" aria-describedby="radarGateHint"><option value="">All findings</option></select>
-                    <p class="filter-hint" id="radarGateHint">Recorded at capture, not current download permission.</p>
+                    <p class="filter-hint" id="radarGateHint">Latest saved observation when available; otherwise capture. Not current download permission.</p>
                   </div>
                   <div class="field">
                     <label for="radarWatchFilter">Watchlist context</label>
@@ -1770,6 +1770,22 @@
         captured && generated && later > captured && later <= generated ? value : "";
     }
 
+    function normalizeCatalogObservation(row, sourceName, url, schemaVersion, generatedAt) {
+      if (schemaVersion !== 3 || !HUB_CATALOG_NAMES.includes(sourceName) || !exactHubModelUrl({ url })) return null;
+      const raw = row.catalog_observation;
+      if (!raw || typeof raw !== "object" || Array.isArray(raw) || typeof raw.license_conflict !== "boolean") return null;
+      const observed = eligibilityMoment(raw.observed_at), captured = eligibilityMoment(row.captured_at);
+      const generated = eligibilityMoment(generatedAt);
+      if (observed === null || captured === null || generated === null || observed < captured || observed > generated) return null;
+      const token = value => typeof value === "string" && (!value || /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value));
+      if (![raw.license, raw.task, raw.library].every(token) || (raw.license_conflict && raw.license) ||
+          !["", "manual", "auto", "required", "not_gated"].includes(raw.gate)) return null;
+      const gates = { manual: "manual approval", auto: "automatic approval mode",
+        required: "account and request required", not_gated: "explicitly not gated" };
+      return Object.freeze({ observedAt: raw.observed_at, isLater: observed > captured, license: raw.license, licenseConflict: raw.license_conflict,
+        task: raw.task, library: raw.library, gating: gates[raw.gate] || "" });
+    }
+
     function normalizeHeadlines(rows, schemaVersion = 2, generatedAt = "") {
       return rows.map(item => {
         const publishedAt = pick(item, "published_at");
@@ -1793,6 +1809,7 @@
           publishedAt,
           capturedAt,
           laterObservedAt: schemaVersion === 3 ? laterObservation(item.later_observed_at, capturedAt, generatedAt) : "",
+          catalogObservation: normalizeCatalogObservation(item, sourceName, pick(item, "url"), schemaVersion, generatedAt),
           signal: evidence.text,
           hnDiscussionId: evidence.id,
           hnDiscussionPostedAt: evidence.postedAt,
@@ -1803,7 +1820,7 @@
       }).sort((a, b) => b.when - a.when);
     }
 
-    function normalizeFindings(rows) {
+    function normalizeFindings(rows, schemaVersion = 2, generatedAt = "") {
       return rows.map(item => {
         const sourceName = pick(item, "source_name");
         const evidence = hnMetadata(sourceName, pick(item, "notes"));
@@ -1819,6 +1836,7 @@
           sourceName,
           sourceTier: pick(item, "source_tier"),
           sourceUrl: pick(item, "source_url"),
+          catalogObservation: normalizeCatalogObservation(item, sourceName, pick(item, "source_url"), schemaVersion, generatedAt),
           access: pick(item, "device_access_technical_barrier"),
           priority: pick(item, "priority"),
           score: Number(pick(item, "score")) || 0,
@@ -1939,7 +1957,7 @@
       validateDataSnapshot(payload);
       return {
         headlines: normalizeHeadlines(payload.headlines, payload.schema_version, payload.generated_at),
-        findings: normalizeFindings(payload.findings),
+        findings: normalizeFindings(payload.findings, payload.schema_version, payload.generated_at),
         summaries: normalizeSummaries(payload.summaries),
         watchlist: normalizeWatchlist(payload.watchlist),
         tools: normalizeTools(payload.foundationalTools),
@@ -2112,13 +2130,13 @@
     ];
 
     function catalogTaskTag(item) {
-      return hubModelEvidence(item)?.task || "";
+      return effectiveHubEvidence(item)?.task || "";
     }
 
     const taskCache = new WeakMap();
     function taskEvidence(item) {
       if (!item || typeof item !== "object") return [];
-      const fields = [item.headline, item.summary, item.notes, item.signal, item.sourceName, item.sourceUrl || item.url];
+      const fields = [item.headline, item.summary, item.notes, item.signal, item.sourceName, item.sourceUrl || item.url, item.catalogObservation];
       const cached = taskCache.get(item);
       if (cached && fields.every((value, i) => value === cached.fields[i])) return cached.evidence;
       const evidence = [];
@@ -2132,7 +2150,7 @@
             break;
           }
         }
-        if (group.tags.includes(tag)) evidence.push({ id: group.id, term: tag, field: "Catalog task tag" });
+        if (group.tags.includes(tag)) evidence.push({ id: group.id, term: tag, field: item.catalogObservation?.isLater ? "Latest recorded catalog task tag" : "Catalog task tag" });
       }
       taskCache.set(item, { fields, evidence });
       return evidence;
@@ -2216,7 +2234,7 @@
       const gateCounts = new Map(["gated", "not-gated", "unknown"].map(key => [key, 0]));
       const matches = [];
       let total = 0, any = 0, taskTotal = 0, taskAny = 0, sourceTotal = 0, tierTotal = 0, statusTotal = 0;
-      let watchLinked = 0, watchUnlinked = 0, licenseTotal = 0, licenseAny = 0, licenseMissing = 0, licenseConflict = 0, gateTotal = 0;
+      let watchLinked = 0, watchUnlinked = 0, licenseTotal = 0, licenseAny = 0, licenseMissing = 0, licenseConflict = 0, gateTotal = 0, gateObserved = 0, gateCaptureOnly = 0;
       const { source, tier, status, mention, task, watch, license, gate } = state.filters;
       for (const item of items) {
         if (!matchesRadarBase(item, latestRunId)) continue;
@@ -2229,12 +2247,14 @@
         const statusOK = !status || item.status === status;
         const linked = state.watchByUrl.has(item.sourceUrl);
         const watchOK = !watch || (watch === "linked" ? linked : !linked);
-        const catalog = hubModelEvidence(item);
+        const catalog = effectiveHubEvidence(item);
         const licenseOK = matchesHubLicense(catalog, license);
         const gateOK = matchesHubGate(catalog, gate);
         if (sourceOK && tierOK && statusOK && taskOK && mentionOK && watchOK && licenseOK) {
           gateTotal++;
           if (catalog) {
+            if (catalog.isLater) gateObserved++;
+            else gateCaptureOnly++;
             const group = hubGateGroup(catalog);
             gateCounts.set(group, gateCounts.get(group) + 1);
           }
@@ -2276,7 +2296,7 @@
           if (statusOK) matches.push(item);
         }
       }
-      return { matches, counts, total, any, taskCounts, taskTotal, taskAny, sourceCounts, sourceTotal, tierCounts, tierTotal, statusCounts, statusTotal, watchLinked, watchUnlinked, licenseCounts, licenseTotal, licenseAny, licenseMissing, licenseConflict, gateTotal, gateCounts };
+      return { matches, counts, total, any, taskCounts, taskTotal, taskAny, sourceCounts, sourceTotal, tierCounts, tierTotal, statusCounts, statusTotal, watchLinked, watchUnlinked, licenseCounts, licenseTotal, licenseAny, licenseMissing, licenseConflict, gateTotal, gateCounts, gateObserved, gateCaptureOnly };
     }
 
     function radarSourceChoices(items, selection) {
@@ -2296,7 +2316,7 @@
     }
 
     function hubLicenseChoices(items, selection) {
-      const tags = [...new Set(items.map(item => hubModelEvidence(item)?.license).filter(Boolean))].sort((a,b) => a.localeCompare(b));
+      const tags = [...new Set(items.map(item => effectiveHubEvidence(item)?.license).filter(Boolean))].sort((a,b) => a.localeCompare(b));
       const choices = [
         [`All findings (${selection.licenseTotal})`, ""],
         [`Hub catalog only (${selection.licenseAny})`, "hub"],
@@ -2321,6 +2341,8 @@
       renderCountedOptions(els.radarGateFilter, [[`All findings (${selection.gateTotal})`, ""],
         ...Object.entries(HUB_GATE_LABELS).map(([key, label]) => [`${label} (${selection.gateCounts.get(key)})`, key])
       ], state.filters.gate);
+      const gateHint = byId("radarGateHint");
+      if (gateHint) gateHint.textContent = `Hub findings under other filters: ${selection.gateObserved} with a later catalog observation, ${selection.gateCaptureOnly} capture-only. Recorded evidence, not current download permission.`;
       renderCountedOptions(els.radarWatchFilter, [
         [`All findings (${selection.watchLinked + selection.watchUnlinked})`, ""],
         [`Also on Watchlist (${selection.watchLinked})`, "linked"],
@@ -2397,8 +2419,8 @@
         (ignoreMention || !mention || hasMention(sourceMentions(item), mention)) &&
         (!task || hasMention(taskEvidence(item), task)) &&
         (!watch || (watch === "linked" ? linked : !linked)) &&
-        (!license || matchesHubLicense(hubModelEvidence(item), license)) &&
-        (!gate || matchesHubGate(hubModelEvidence(item), gate));
+        (!license || matchesHubLicense(effectiveHubEvidence(item), license)) &&
+        (!gate || matchesHubGate(effectiveHubEvidence(item), gate));
     }
 
     // Compile once per query, not for every headline or Radar finding.
@@ -2468,6 +2490,19 @@
         ...(libraries.size > 1 ? { libraryConflict: true } : {}) }));
     }
 
+    function effectiveHubEvidence(item) {
+      const capture = hubModelEvidence(item);
+      if (!capture) return null;
+      const latest = item.catalogObservation;
+      return latest ? { ...latest, format: capture.format } : capture;
+    }
+
+    function catalogObservationTime(value) {
+      const label = new Date(value).toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric",
+        hour: "numeric", minute: "2-digit", second: "2-digit", timeZoneName: "short" });
+      return `<time datetime="${safeText(value)}" title="${safeText(value)}">${safeText(label)}</time>`;
+    }
+
     function hubLicenseLabel(tag, conflict = false) {
       return conflict ? "Conflicting recorded license tags; read model card" :
         tag === "other" ? "Other (custom license; read the model card)" : tag || "Not recorded";
@@ -2493,39 +2528,67 @@
 
     function hubDiscoveryChoice(key, value, items = state.findings) {
       if (key === "license" && /^tag:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value))
-        return items.some(item => matchesHubLicense(hubModelEvidence(item), value));
+        return items.some(item => matchesHubLicense(effectiveHubEvidence(item), value));
       if (key === "gate" && ["gated", "not-gated"].includes(value))
-        return items.some(item => matchesHubGate(hubModelEvidence(item), value));
+        return items.some(item => matchesHubGate(effectiveHubEvidence(item), value));
       return false;
     }
 
-    function hubModelDetail(item) {
-      const evidence = hubModelEvidence(item);
-      if (!evidence) return "";
+    function hubEvidenceFields(evidence, includeFormat = false) {
       const fields = [
         ["License tag", hubLicenseLabel(evidence.license, evidence.licenseConflict)],
-        ["Format lead", evidence.format || "Not recorded"],
         ["Task tag", evidence.taskConflict ? "Conflicting recorded task tags" : evidence.task || "Not recorded"],
         ["Library tag", evidence.libraryConflict ? "Conflicting recorded library tags" : evidence.library || "Not recorded"],
         ["Access gate", evidence.gating || "Not recorded"]
       ];
+      if (includeFormat) fields.splice(1, 0, ["Format lead at capture", evidence.format || "Not recorded"]);
+      return `<dl>${fields.map(([key,value]) => `<div><dt>${safeText(key)}</dt><dd>${safeText(value)}</dd></div>`).join("")}</dl>`;
+    }
+
+    function hubModelDetail(item) {
+      const capture = hubModelEvidence(item);
+      if (!capture) return "";
+      const evidence = effectiveHubEvidence(item);
       const actions = [];
       if (evidence.license) actions.push(`<button class="btn" type="button" data-hub-license="tag:${safeText(evidence.license)}">Find all with this recorded license tag</button>`);
       const gate = hubGateGroup(evidence);
       if (gate !== "unknown") actions.push(`<button class="btn" type="button" data-hub-gate="${gate}">Find all with this recorded gate status</button>`);
       return `<details class="watch-context hub-model-context">
-        <summary>Model catalog at capture</summary>
-        <dl>${fields.map(([key,value]) => `<div><dt>${safeText(key)}</dt><dd>${safeText(value)}</dd></div>`).join("")}</dl>
+        <summary>${evidence.isLater ? "Model catalog evidence" : "Model catalog at capture"}</summary>
+        ${evidence.isLater ? `<p class="watch-meta"><b>Latest recorded catalog observation</b> · ${catalogObservationTime(evidence.observedAt)}</p>
+        ${hubEvidenceFields(evidence)}<p class="card-note">Filters use this observation. Missing fields were not recorded in this listing; the initial evidence remains below.</p>
+        <p class="watch-meta"><b>Model catalog at capture</b></p>` : ""}
+        ${hubEvidenceFields(evidence.isLater ? capture : evidence, true)}
         <p class="card-note">Recorded catalog metadata, not verified rights, availability, device compatibility or memory fit. A missing access gate does not prove unrestricted download. Read the model card and license.</p>
         ${actions.length ? `<div class="mention-actions">${actions.join("")}</div>` : ""}
       </details>`;
     }
 
     function activeLicenseNote(item) {
-      if (!state.filters.license && !state.filters.gate) return "";
-      const evidence = hubModelEvidence(item);
+      if (!state.filters.license && !state.filters.gate && !item.catalogObservation) return "";
+      const evidence = effectiveHubEvidence(item);
       if (!evidence) return "";
-      return `<p class="mention-note"><b>Recorded Hub metadata</b> · License tag: ${safeText(hubLicenseLabel(evidence.license, evidence.licenseConflict))} · Access gate: ${safeText(evidence.gating || "Not recorded")}. Recheck model card.</p>`;
+      return `<p class="mention-note"><b>${evidence.isLater ? "Latest recorded Hub metadata" : evidence.observedAt ? "Recorded Hub metadata at capture" : "Recorded Hub metadata"}</b>${evidence.observedAt ? ` · ${catalogObservationTime(evidence.observedAt)}` : ""} · License tag: ${safeText(hubLicenseLabel(evidence.license, evidence.licenseConflict))} · Access gate: ${safeText(evidence.gating || "Not recorded")}. Recheck model card.</p>`;
+    }
+
+    function wireCatalogNote(item) {
+      const evidence = effectiveHubEvidence(item);
+      if (!evidence?.observedAt) return "";
+      return `<p class="card-note"><b>${evidence.isLater ? "Catalog observed again" : "Catalog observed at capture"}</b> ${catalogObservationTime(evidence.observedAt)} · License: ${safeText(hubLicenseLabel(evidence.license, evidence.licenseConflict))} · Gate: ${safeText(evidence.gating || "Not recorded")}${evidence.task ? ` · Task: ${safeText(evidence.task)}` : ""}${evidence.library ? ` · Library: ${safeText(evidence.library)}` : ""}. Recorded listing, not verified rights or availability.</p>`;
+    }
+
+    function captureSummaryMarkup(item) {
+      const label = item.catalogObservation ? "<b>At capture:</b> " : "";
+      return label + safeText(hnAttentionText(displaySummary(item), item));
+    }
+
+    function captureSignalMarkup(item) {
+      return (item.catalogObservation ? "<b>Capture signal:</b> " : "") +
+        safeText(hnAttentionText(displayCostText(item.signal, item), item));
+    }
+
+    function captureNotesMarkup(item, notes) {
+      return (item.catalogObservation ? "<b>Capture notes:</b> " : "") + safeText(notes);
     }
 
     function displayHeadline(item) {
@@ -2554,7 +2617,9 @@
       if (!search) return true;
       const terms = compiledSearchTerms(search);
       if (!terms.length) return true;
-      const text = [displayHeadline(item), displaySummary(item), item.sourceName, item.company, item.category, catalogTaskTag(item)]
+      const latest = item.catalogObservation;
+      const text = [displayHeadline(item), displaySummary(item), item.sourceName, item.company, item.category, catalogTaskTag(item),
+        latest?.license, latest?.gating, latest?.library]
         .filter(Boolean).join(" ").toLowerCase();
       return terms.every(term => text.includes(term));
     }
@@ -2957,7 +3022,7 @@
         <div class="spot-slide" inert>
         <p class="kicker"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.7 9.5A10 10 0 1 1 14.5 2.3M17.9 11A6 6 0 1 1 13 6.1M12 12 21 3M13 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0"/></svg>Radar spotlight ${scoreButton(item, true)}</p>
         <h2>${storyTitle(item)}</h2>
-        ${item.summary ? `<p class="spot-summary">${safeText(hnAttentionText(displaySummary(item), item))}</p>` : ""}
+        ${item.summary ? `<p class="spot-summary">${captureSummaryMarkup(item)}</p>` : ""}
         ${metaLine(item)}
         </div>`).join("");
       showSpot(0);
@@ -3319,8 +3384,9 @@
             ${byObservation ? `<time class="timeline-time" datetime="${safeText(item.laterObservedAt)}">${safeText(label)}</time>` : `<span class="timeline-time">${safeText(label)}</span>`}
             <div>
               <h4>${wireTitle(item)}</h4>
-              ${item.summary ? `<p class="timeline-summary">${safeText(hnAttentionText(displaySummary(item), item))}</p>` : ""}
-              ${item.signal ? `<p class="card-note">${safeText(hnAttentionText(displayCostText(item.signal, item), item))}</p>` : ""}
+              ${item.summary ? `<p class="timeline-summary">${captureSummaryMarkup(item)}</p>` : ""}
+              ${wireCatalogNote(item)}
+              ${item.signal ? `<p class="card-note">${captureSignalMarkup(item)}</p>` : ""}
             </div>
             <div class="timeline-source">
               <span class="wire-source">${safeText(item.sourceName || item.company)}</span>
@@ -3494,8 +3560,9 @@
       return `
         <li class="desk-item ${first ? "is-first" : ""}">
           <h4>${wireTitle(item)}</h4>
-          ${first && item.summary ? `<p class="desk-summary">${safeText(hnAttentionText(displaySummary(item), item))}</p>` : ""}
-          <p class="wire-meta"><span class="wire-source">${safeText(item.sourceName)}</span>${whenTag(item)}${wireObservationMarkup(item)}${item.signal ? `<span>${safeText(hnAttentionText(displayCostText(item.signal, item), item))}</span>` : ""}${hnDiscussionAction(item)}${wireScore(item)}</p>
+          ${first && item.summary ? `<p class="desk-summary">${captureSummaryMarkup(item)}</p>` : ""}
+          ${wireCatalogNote(item)}
+          <p class="wire-meta"><span class="wire-source">${safeText(item.sourceName)}</span>${whenTag(item)}${wireObservationMarkup(item)}${item.signal ? `<span>${captureSignalMarkup(item)}</span>` : ""}${hnDiscussionAction(item)}${wireScore(item)}</p>
         </li>`;
     }
 
@@ -3714,7 +3781,7 @@
         <h2 id="findingTitle" tabindex="-1">${safeText(displayHeadline(item))}</h2>
         ${metaLine(item)}
         ${chips(item)}
-        ${item.summary ? `<p>${safeText(hnAttentionText(displaySummary(item), item))}</p>` : ""}
+        ${item.summary ? `<p>${captureSummaryMarkup(item)}</p>` : ""}
         ${mentionDetails(item)}
         ${taskDetails(item)}
         ${hubModelDetail(item)}
@@ -3724,7 +3791,7 @@
         ${radarPublisherAction(item)}
         ${watchContextMarkup(item)}
         ${practicalGuidance(item) ? `<p class="use"><b>At home</b> · ${safeText(practicalGuidance(item))}</p>` : ""}
-        ${item.notes ? `<p class="card-note">${safeText(friendlyNotes(item.notes, item))}</p>` : ""}
+        ${item.notes ? `<p class="card-note">${captureNotesMarkup(item, friendlyNotes(item.notes, item))}</p>` : ""}
         <h3>Radar score <span>${item.score.toFixed(2)}</span></h3>
         ${rows ? `<dl>${rows}</dl>` : ""}
         <p class="card-note">The scanner weighs freshness, trust, commercial relevance and usefulness twice as heavily as novelty and low hype. Dates, keywords, practicality, engagement and similar prior titles can adjust the score. Priority also depends on usability and source type.</p>
@@ -3850,13 +3917,13 @@
         <article class="card">
           ${metaLine(item)}
           <h4>${storyTitle(item)}</h4>
-          ${item.summary ? `<p class="card-summary">${safeText(hnAttentionText(displaySummary(item), item))}</p>` : ""}
+          ${item.summary ? `<p class="card-summary">${captureSummaryMarkup(item)}</p>` : ""}
           ${activeMentionNote(item)}
           ${activeTaskNote(item)}
           ${activeLicenseNote(item)}
           ${activeWatchNote(item)}
           ${practicalGuidance(item) ? `<p class="use"><b>At home:</b> ${safeText(practicalGuidance(item))}</p>` : ""}
-          ${note ? `<p class="card-note">${safeText(note)}</p>` : ""}
+          ${note ? `<p class="card-note">${captureNotesMarkup(item, note)}</p>` : ""}
           ${chips(item)}
           ${scoreButton(item)}
         </article>`;
@@ -5002,8 +5069,10 @@
         if (mentions.length) lines.push(`   Source mentions: ${mentions.slice(0, 3).map(match => shortlistLine(match.term)).join(", ")} (not verified support)`);
         const tasks = taskEvidence(item);
         if (tasks.length) lines.push(`   Task leads: ${tasks.slice(0, 3).map(match => shortlistLine(match.term) + " (" + match.field + ")").join(", ")} (not verified capability)`);
-        const catalog = hubModelEvidence(item);
+        const latest = effectiveHubEvidence(item);
+        const catalog = latest?.isLater ? hubModelEvidence(item) : latest;
         if (catalog) lines.push(`   Hub catalog at capture: license tag ${shortlistLine(hubLicenseLabel(catalog.license, catalog.licenseConflict))}; access gate ${shortlistLine(catalog.gating || "not recorded")}. Recheck model card; no verified rights or availability.`);
+        if (latest?.isLater) lines.push(`   Latest observed catalog (${shortlistLine(latest.observedAt)}): license tag ${shortlistLine(hubLicenseLabel(latest.license, latest.licenseConflict))}; access gate ${shortlistLine(latest.gating || "not recorded")}; task ${shortlistLine(latest.task || "not recorded")}; library ${shortlistLine(latest.library || "not recorded")}. Not verified current access.`);
         if (item.sourceTier === "Tier 3") lines.push("   Community/Tier 3 lead: verify the publisher, access and claims.");
         if (openRouterCatalog(item)) lines.push("   Catalog rates at capture only; recheck current pricing and limits; paid add-ons or fallbacks may charge.");
         const url = safeUrl(item.sourceUrl);

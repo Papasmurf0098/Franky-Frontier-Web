@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from .adapters import ADAPTERS, AdapterError
+from .catalog import catalog_candidates, is_hub_source, metadata_only, prune_observations, save_observations
 from .eligibility import ERROR_RETRY_HOURS, FAILED_STATUSES, cadence_due_at
 from .fetcher import FetchError, Fetcher, RobotsBlocked, host_in_domain, site_domain
 from .parsing import FeedError, canonical_url, external_url, key_sentences, looks_like_feed, parse_feed, parse_page
@@ -421,6 +422,15 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
         if collected["off_domain"]:
             notes.append("%d off-domain links ignored" % collected["off_domain"])
         result["detail"] = "; ".join(notes)
+        if source["kind"] == "api" and is_hub_source(source):
+            # Re-use the one already-fetched response, including listings beyond
+            # the news cap. The adapter is pure; no model-card requests occur.
+            payload = json.loads(fetched.text)
+            accepted = _on_topic(_without_excluded_titles(ADAPTERS[source["adapter"]](payload), source), source)
+            result["catalog_candidates"] = catalog_candidates(source, payload, accepted)
+            result["items"] = [item for item in result["items"]
+                               if item.get("promote_wire") or not metadata_only(
+                                   store, source, store.seen_item(item["url"]), item["url"])]
     except RobotsBlocked as exc:
         result.update(status="robots_blocked", detail=exc.reason)
     except FetchError as exc:
@@ -832,7 +842,9 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
                 new_headlines += 1 if _save_headline(conn, entry, run_id, moment) else 0
             conn.execute("DELETE FROM headlines WHERE captured_at < ?", (iso(moment - timedelta(days=WIRE_KEEP_DAYS)),))
             for result in results:
+                save_observations(conn, result, moment)
                 _save_source_state(conn, result, states[result["source"]["url"]], moment)
+            prune_observations(conn)
             for item in skipped:
                 if item["status"] == "circuit_open":
                     conn.execute("UPDATE source_state SET status = 'circuit_open', detail = ? WHERE url = ?", (item["detail"], item["url"]))
