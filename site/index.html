@@ -673,6 +673,8 @@
     .compare-panel { display: grid; gap: 12px; padding: 12px; border-radius: var(--radius-s); background: rgba(255,255,255,.035); }
     .compare-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .compare-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); gap: 10px; }
+    #toolCompareGrid { grid-template-columns: minmax(0,1fr); }
+    #toolComparePanel { min-width: 0; overflow-wrap: anywhere; }
     .compare-card { min-width: 0; padding: 12px; display: grid; gap: 9px; border-radius: var(--radius-s); box-shadow: inset 0 0 0 1px var(--line); overflow-wrap: anywhere; }
     .compare-card h4 { font-size: .95rem; line-height: 1.35; }
     .compare-card dl { display: grid; gap: 4px; margin: 0; font-size: .8rem; }
@@ -1571,10 +1573,20 @@
               </div>
               <div class="share-view">
                 <button class="btn" type="button" data-share-view="tools" aria-describedby="toolsShareHint">Copy tools view</button>
+                <button class="btn" type="button" id="toolCompareToggle" aria-expanded="false" aria-controls="toolComparePanel">Compare tools</button>
                 <span class="section-note" id="toolsShareHint">The view link includes tool search and filters; a tool link opens only that guide.</span>
                 <p class="section-note" id="toolsShareStatus" role="status" hidden></p>
                 <input id="toolsShareLink" type="text" readonly aria-label="Tools view link" hidden>
               </div>
+              <section class="compare-panel" id="toolComparePanel" aria-labelledby="toolCompareTitle" hidden>
+                <h3 id="toolCompareTitle" tabindex="-1">Compare up to three tools</h3>
+                <p class="section-note">Choose from any shelf filter. Curated guides and recorded release context are not benchmark, cost, privacy or hardware-fit tests.</p>
+                <div class="compare-actions">
+                  <button class="btn" type="button" id="clearToolCompare">Clear selections</button>
+                </div>
+                <p class="section-note" id="toolCompareStatus" role="status"></p>
+                <div class="compare-grid" id="toolCompareGrid"></div>
+              </section>
               <p class="watch-meta" id="toolStatus" role="status"></p>
               <ul class="rail-list" id="toolsGrid"></ul>
             </section>
@@ -1780,6 +1792,9 @@
       findingsByUrl: new Map(),
       watchByUrl: new Map(),
       radarShown: RADAR_STEP,
+      toolCompareMode: false,
+      toolCompareIds: [],
+      toolCompareNotice: "",
       compareMode: false,
       compareKeys: [],
       compareNotice: "",
@@ -5560,6 +5575,100 @@
       (detail?.querySelector("summary")||card.querySelector("a,button"))?.focus({preventScroll:true});
     }
 
+    function exactTool(id) {
+      if (!validToolId(id)) return null;
+      const rows=state.tools.filter(tool=>tool.id===id);
+      return rows.length===1?rows[0]:null;
+    }
+
+    function toolComparisonRows() {
+      return state.toolCompareIds.map(id=>({id,tool:exactTool(id)}));
+    }
+
+    function toggleToolCompare(id) {
+      if (!state.toolCompareMode || !validToolId(id)) return false;
+      const index=state.toolCompareIds.indexOf(id);
+      if (index>=0) {
+        state.toolCompareIds.splice(index,1);
+        state.toolCompareNotice="Removed selection.";
+        return true;
+      }
+      if (!exactTool(id)) return false;
+      if (state.toolCompareIds.length>=COMPARE_LIMIT) {
+        state.toolCompareNotice="Three selected. Remove one before adding another.";
+        return false;
+      }
+      state.toolCompareIds.push(id);
+      state.toolCompareNotice="Added selection.";
+      return true;
+    }
+
+    function toolCompareButtons(tool) {
+      if (!state.toolCompareMode || !exactTool(tool.id)) return "";
+      const selected=state.toolCompareIds.includes(tool.id);
+      return `<div class="compare-choice-group">
+        <button class="btn compare-choice" type="button" data-tool-compare="${safeText(tool.id)}" aria-pressed="${selected}" aria-disabled="${!selected&&state.toolCompareIds.length>=COMPARE_LIMIT}" aria-label="Compare ${safeText(tool.name)}">Compare</button>
+        <button class="btn" type="button" data-tool-compare-jump="${safeText(tool.id)}"${selected&&state.toolCompareIds.length>=2?"":" hidden"}>View comparison</button>
+      </div>`;
+    }
+
+    function toolCompareCard({id,tool}) {
+      const remove=`<button class="btn" type="button" data-tool-compare-remove="${safeText(id)}" aria-label="Remove ${safeText(tool?.name||id)} from tool comparison">Remove selection</button>`;
+      if (!tool) return `<article class="compare-card" data-tool-compare-card="${safeText(id)}"><h4>${safeText(id)}</h4><p class="section-note">Exact guide not on this edition’s shelf or identity is ambiguous.</p>${remove}</article>`;
+      const field=(label,value)=>`<dt>${safeText(label)}</dt><dd>${safeText(value||"Not recorded")}</dd>`;
+      const releases=toolReleasePreview(tool), connections=toolConnectionRows(tool);
+      const releaseText=releases?`${releases.source} · ${releases.wire} latest Wire · ${releases.retained===undefined?"retained count unavailable":releases.retained+" retained"}`:"No mapped release channel in this edition";
+      const connected=connections.map(row=>`${row.clientName} → ${row.providerName}`).join(" · ");
+      const official=safeUrl(tool.officialUrl);
+      const parsed=official?new URL(official):null;
+      const docs=parsed?.protocol==="https:"&&!parsed.username&&!parsed.password?official:"";
+      return `<article class="compare-card" data-tool-compare-card="${safeText(id)}">
+        <h4>${safeText(tool.name)}</h4>
+        <dl>
+          ${field("Tool type",tool.category)}
+          ${field("Curated use",tool.useCase)}
+          ${field("Recorded setup labels",tool.access)}
+          ${field("Guide and caveats",tool.why)}
+          ${field("Configured release tracking",releaseText)}
+          ${field("Documented local connections",connected||"No curated connection recorded; not proof none exists")}
+        </dl>
+        ${docs?`<a class="text-link tool-link" href="${safeText(docs)}" target="_blank" rel="noopener noreferrer">Official documentation ${ICON_OUT}</a>`:""}
+        <button class="btn" type="button" data-tool-compare-guide="${safeText(id)}">Open guide</button>
+        ${remove}
+      </article>`;
+    }
+
+    let previousToolCompareMarkup=null;
+    function renderToolComparison(visibleTools=[]) {
+      const panel=byId("toolComparePanel");
+      if (!panel) return;
+      const rows=toolComparisonRows(),toggle=byId("toolCompareToggle");
+      toggle.setAttribute("aria-expanded",String(state.toolCompareMode));
+      toggle.textContent=state.toolCompareMode?"Hide tool comparison":`Compare tools${rows.length?" ("+rows.length+")":""}`;
+      toggle.disabled=!state.tools.length&&!rows.length&&!state.toolCompareMode;
+      panel.hidden=!state.toolCompareMode;
+      if (!state.toolCompareMode) return;
+      byId("clearToolCompare").disabled=!rows.length;
+      const outside=rows.filter(row=>row.tool&&!visibleTools.some(tool=>tool.id===row.id)).length;
+      const unavailable=rows.filter(row=>!row.tool).length;
+      const message=`${rows.length} of 3 selected.${outside?" "+outside+" outside current filters.":""}${unavailable?" "+unavailable+" exact guides unavailable in this edition.":""}${rows.length<2?" Choose at least two to compare.":""}${state.toolCompareNotice?" "+state.toolCompareNotice:""}`;
+      const status=byId("toolCompareStatus");
+      if (status.textContent!==message) status.textContent=message;
+      const grid=byId("toolCompareGrid"),markup=rows.map(toolCompareCard).join("");
+      if (previousToolCompareMarkup!==markup) {
+        const active=grid.contains(document.activeElement)?document.activeElement:null;
+        const attr=active&&["data-tool-compare-remove","data-tool-compare-guide","href"].find(name=>active.hasAttribute(name));
+        const value=attr?active.getAttribute(attr):"",id=active?.closest("[data-tool-compare-card]")?.dataset.toolCompareCard;
+        grid.innerHTML=markup;
+        previousToolCompareMarkup=markup;
+        if (active) {
+          const card=[...grid.querySelectorAll("[data-tool-compare-card]")].find(row=>row.dataset.toolCompareCard===id);
+          const replacement=attr&&card?[...card.querySelectorAll(`[${attr}]`)].find(node=>node.getAttribute(attr)===value):null;
+          (replacement||card?.querySelector("[data-tool-compare-remove]")||grid.querySelector("[data-tool-compare-remove]")||byId("toolCompareTitle")).focus({preventScroll:true});
+        }
+      }
+    }
+
     function toolCard(tool) {
       const news = toolNewsPreview(tool), releases = toolReleasePreview(tool), connections=toolConnectionMarkup(tool), connectionCount=toolConnectionRows(tool).length;
       const shareable=validToolId(tool.id);
@@ -5568,6 +5677,7 @@
         ${tool.useCase ? `<p class="tool-use">${safeText(tool.useCase)}</p>` : ""}
         ${tool.access ? `<p class="tool-access">${safeText(tool.access)}</p>` : ""}
         ${connectionCount ? `<p class="tool-access">${connectionCount} documented local connection${connectionCount===1?"":"s"}</p>` : ""}
+        ${toolCompareButtons(tool)}
         ${tool.why || news || releases || connections || shareable ? `<details class="tool-detail" data-tool-id="${safeText(tool.id)}"><summary>Why this tool / news</summary>
           ${tool.why ? `<p class="tool-use">${safeText(tool.why)}</p>` : ""}
           ${connections}
@@ -5584,7 +5694,7 @@
     function toolFocusKey(element) {
       const card=element?.closest?.("li[data-tool-card]");
       if (!card || !["SUMMARY","A","BUTTON"].includes(element.tagName)) return null;
-      const attribute=["data-tool-news","data-tool-releases","data-tool-related","data-tool-connection-guide","data-tool-share","data-source-health","href"].find(name=>element.getAttribute(name)!==null)||"";
+      const attribute=["data-tool-news","data-tool-releases","data-tool-related","data-tool-connection-guide","data-tool-share","data-tool-compare","data-tool-compare-jump","data-source-health","href"].find(name=>element.getAttribute(name)!==null)||"";
       return {id:card.dataset.toolCard,tag:element.tagName,attribute,value:attribute?element.getAttribute(attribute):""};
     }
 
@@ -5625,6 +5735,7 @@
         });
         if (focused) (restoreToolFocusTarget(els.toolsGrid,focused)||byId("toolFilter")).focus({preventScroll:true});
       }
+      renderToolComparison(tools);
     }
 
     /* ---------- Sources page ---------- */
@@ -7421,6 +7532,17 @@
         } else if (target.hasAttribute("data-tool-share")) {
           const id=target.dataset.toolShare;
           if (validToolId(id) && state.tools.some(tool=>tool.id===id)) void copySharedView("tools",{filter:`id:${id}`});
+        } else if (target.hasAttribute("data-tool-compare")) {
+          toggleToolCompare(target.dataset.toolCompare);
+          renderTools();
+        } else if (target.hasAttribute("data-tool-compare-jump")) {
+          byId("toolCompareTitle").focus({preventScroll:true});
+          byId("toolCompareTitle").scrollIntoView({block:"start"});
+        } else if (target.hasAttribute("data-tool-compare-remove")) {
+          toggleToolCompare(target.dataset.toolCompareRemove);
+          renderTools();
+        } else if (target.hasAttribute("data-tool-compare-guide")) {
+          openRelatedTool(target.dataset.toolCompareGuide);
         } else if (target.hasAttribute("data-tool-guide")) {
           const guide=releaseGuideForSource(byId("wireSource").value);
           if (guide?.id===target.dataset.toolGuide) {
@@ -7667,6 +7789,18 @@
       els.clearFilters.addEventListener("click", () => {
         clearFilters();
         if (els.clearFilters.hidden) byId("moreFilters").querySelector("summary").focus();
+      });
+      byId("toolCompareToggle").addEventListener("click",()=>{
+        state.toolCompareMode=!state.toolCompareMode;
+        state.toolCompareNotice="";
+        renderTools();
+        if (state.toolCompareMode) byId("toolCompareTitle").focus({preventScroll:true});
+      });
+      byId("clearToolCompare").addEventListener("click",()=>{
+        state.toolCompareIds=[];
+        state.toolCompareNotice="Cleared selections.";
+        renderTools();
+        byId("toolCompareTitle").focus({preventScroll:true});
       });
       byId("toolQuery").addEventListener("input",event=>{
         state.toolQuery=event.currentTarget.value.trim();
