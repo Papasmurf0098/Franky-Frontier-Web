@@ -23,15 +23,15 @@ The site appears at `https://<your-username>.github.io/<repo-name>/`, and it upd
 
 - **Home** pairs the five highest-ranked findings with a rolling **Just in** timeline. Select a priority badge to see what you could do at home and how the scanner scored the story. Use the dots or arrows to choose a story.
 - **Headline activity** shows the last 24 hours or the last 7 or 30 calendar days. Choose a bar to open those headlines on the Wire. The desk counts alongside it open the same period filtered to one desk.
-- **Wire** groups headlines by desk, newest first. Combine the search box with date, desk and source filters. **Show more** works during a search too.
+- **Wire** starts with six desks. Switch to **Timeline** for a single newest-first feed grouped by local day. Turn off **Show summaries** for a compact list. Both views share the same date, desk, source and search filters. **On radar** limits the results to headlines with a matching finding. Select a score to inspect it.
 - **Radar** shows findings in batches of 24, with filters for priority, device, scan and repeat coverage. Select any score for a breakdown. The scan memo, watchlist and tools are also here.
 - **Sources** lists enabled feeds with problems first. **Needs attention** isolates failures, paused feeds and unchecked sources. Select a headline count to read that source on the Wire.
 
-Press `/` to focus search. Search covers the Wire and Radar. Use **Pause motion** to stop all movement, or pause each tape, board and slideshow separately. The site respects the system's reduced motion setting.
+Press `/` to focus search. Search covers the Wire and Radar. Words can appear in any order. For an exact phrase, try `"open weights"`. Use **Pause motion** to stop all movement, or pause each tape, board and slideshow separately. The site respects the system's reduced motion setting.
 
 Charts cover the headlines available on the Wire, up to 150 per desk. The hourly chart excludes items without an exact publication time. Daily charts use local dates and count undated items when first seen. Desk totals include those items too.
 
-An open page checks for new data every 5 minutes, and whenever you come back to its tab.
+An open page checks for new data every 5 minutes, when you return to the tab and when the browser reconnects. If the first request fails, select **Try again** or wait for the next check. A failed refresh leaves the current stories available.
 
 ## What it reads
 

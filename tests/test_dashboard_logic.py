@@ -72,3 +72,43 @@ class DashboardLogic(unittest.TestCase):
             assert.ok(html.includes("4.25") && html.includes("4 / 5"));
             assert.ok(!/<script|<img|href=/.test(html));
         """)
+
+    def test_radar_match_requires_same_web_url(self):
+        self.check("""
+            const items = normalizeFindings([
+              {headline:"An announcement", source_url:"https://example.com/a", finding_id:"1"},
+              {headline:"An announcement", source_url:"javascript:alert(1)", finding_id:"2"},
+              {headline:"An announcement", source_url:"", finding_id:"3"}
+            ]);
+            state.findingsByUrl = indexFindings(items);
+            assert.equal(state.findingsByUrl.size, 1);
+            assert.ok(wireScore({url:"https://example.com/a"}).includes('data-finding="1"'));
+            assert.equal(wireScore({url:"https://example.com/b", headline:"An announcement"}), "");
+            assert.equal(wireScore({url:"javascript:alert(1)"}), "");
+        """)
+
+    def test_timeline_uses_local_day_and_identifies_missing_times(self):
+        self.check("""
+            const [item] = normalizeHeadlines([{published_at:"2026-11-03T03:00:00Z"}]);
+            const day = timelineStamp({date:"2026-11-02"});
+            assert.equal(timelineStamp(item).date, day.date);
+            assert.equal(day.label, "Time unknown");
+            assert.equal(timelineStamp({}).date, "Date unknown");
+            const seen = timelineStamp({capturedAt:"2026-11-03T03:00:00Z"});
+            assert.equal(seen.date, day.date);
+            assert.match(seen.label, /^Seen /);
+        """)
+
+    def test_search_supports_unordered_terms_and_exact_phrases(self):
+        self.check("""
+            const item = {headline:"New image model", sourceName:"Example News", summary:"Local release"};
+            state.filters.search = 'example "image model" new';
+            assert.ok(matchesSearch(item));
+            state.filters.search = 'Example "new model"';
+            assert.ok(!matchesSearch(item));
+            state.filters.search = 'model EXAMPLE local';
+            assert.ok(matchesSearch(item));
+            assert.ok(matchesFilters({...item, access: "Both | Code"}, ""));
+            state.filters.search = 'missing';
+            assert.ok(!matchesSearch(item));
+        """)

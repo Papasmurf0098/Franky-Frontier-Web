@@ -489,11 +489,95 @@
 
     /* ---------- Wire page: the desks, standing still ---------- */
 
-    .wire-options { grid-template-columns: repeat(3, minmax(0, 250px)) auto; justify-content: start; gap: 10px; }
-    .wire-options select { min-width: 0; font-size: .9rem; }
-    .desks:has(.desk:only-child) { grid-template-columns: minmax(0, 800px); }
+    .wire-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; }
+    .wire-heading .section-note { margin-top: 6px; }
+    .wire-views { display: flex; gap: 2px; padding: 4px; background: var(--glass-card); box-shadow: var(--edge); border-radius: 12px; }
+    .wire-views a { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 15px; border-radius: 9px; color: var(--text-soft); font-size: .9rem; font-weight: 500; }
+    .wire-views a:hover { background: var(--line); }
+    .wire-views a[aria-current] { background: #123638; color: var(--turquoise-400); }
+    .wire-options.field { grid-template-columns: minmax(140px, 190px) minmax(130px, 180px) minmax(145px, 300px) auto auto; justify-content: start; align-items: center; gap: 10px; }
+    .wire-options.field select { min-width: 0; font-size: .9rem; border-radius: 10px; }
+    .wire-options .btn { min-height: 42px; border-radius: 10px; }
+    .wire-options .btn[aria-pressed="true"] { box-shadow: inset 0 0 0 1px #257871; color: var(--turquoise-400); background: #113033; }
+    #resetWire { background: transparent; box-shadow: none; padding: 0 6px; color: var(--turquoise-400); }
+    #resetWire:hover { text-decoration: underline; }
+    .desks:has(.desk:only-child) { grid-template-columns: minmax(0, 840px); }
+    .timeline { width: 100%; }
+    .timeline-day { display: flex; align-items: center; gap: 14px; font-size: .84rem; color: var(--text); margin: 8px 0; }
+    .timeline-day::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--line), transparent); }
+    .timeline-day:not(:first-child) { margin-top: 28px; }
+    .timeline-item { display: grid; grid-template-columns: 100px minmax(0, 1fr) 160px; gap: 6px 28px; padding: 19px 0; align-items: baseline; }
+    .timeline-item + .timeline-item { box-shadow: inset 0 1px 0 var(--line-soft); }
+    .timeline-time { padding-right: 8px; position: relative; color: var(--text-faint); font-size: .84rem; font-variant-numeric: tabular-nums; }
+    .timeline-time::after { content: ""; position: absolute; right: -5px; top: .52em; width: 6px; height: 6px; border-radius: 50%; background: var(--turquoise-400); box-shadow: 0 0 0 4px rgba(53,226,208,.09); }
+    .timeline-item > div { min-width: 0; overflow-wrap: anywhere; }
+    .timeline-item h4 { font-size: clamp(1.06rem,1.4vw,1.25rem); letter-spacing: -.02em; line-height: 1.3; }
+    .timeline-summary { margin-top: 7px; font-size: .9rem; color: var(--text-soft); max-width: 86ch; overflow-wrap: anywhere; }
+    .timeline-source { display: grid; gap: 5px; font-size: .85rem; overflow-wrap: anywhere; }
+    .timeline-source .wire-source { font-weight: 600; }
+    .timeline-source .desk-tag { color: var(--text-faint); font-size: .77rem; }
+    .timeline-source .score-btn, .desk-item .score-btn { background: transparent; padding: 0; font-size: .78rem; width: fit-content; }
+    .desk-item .score-btn { margin-left: auto; }
+    .desk-item .wire-meta { align-items: center; overflow-wrap: anywhere; }
+    .wire-meta .score-btn::before { display: none; }
+    .timeline-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; }
+    .timeline-tools label { display: inline-flex; gap: 8px; align-items: center; font-size: .86rem; color: var(--text-soft); cursor: pointer; }
+    .timeline-tools input { accent-color: var(--turquoise-400); width: 16px; height: 16px; margin: 0; }
+    #timelineMore { justify-self: center; }
+    .desk-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+    .desk-nav .btn { min-height: 32px; gap: 7px; background: transparent; box-shadow: none; padding-inline: 9px; }
+    .desk-nav .btn:hover { color: var(--turquoise-400); background: var(--line-soft); }
+    .desk-nav .btn span { font-size: .74rem; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+    .desk-nav .btn:first-child { margin-left: -9px; }
+    .desk-head h3 { display: inline-flex; gap: 9px; align-items: center; }
+    .desk-head svg { color: var(--turquoise-400); }
+    .radar-jumps { display: flex; flex-wrap: wrap; gap: 6px 20px; }
+    .radar-jumps a { font-size: .86rem; color: var(--turquoise-400); padding-block: 3px; }
+    .radar-jumps a:hover { text-decoration: underline; }
+    .radar-jumps a::after { content: " ↓"; }
+    .filter-actions { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; }
+    .filter-actions .more-filters { flex: 1; min-width: 0; }
+    .filter-actions .btn { font-size: .8rem; }
+    .filter-actions:has(details[open]) { flex-wrap: wrap; }
+    .filter-actions details[open] { flex-basis: 100%; }
+    main:has(.load-error:not([hidden])) .page { display: none; }
+    .load-error { margin: 40px auto; max-width: 620px; }
+    .load-error p { margin: 12px auto 20px; }
+    @media (max-width: 940px) {
+      .wire-options.field { grid-template-columns: 1fr 1fr minmax(0, 1.6fr); }
+      .wire-options .btn { justify-self: start; }
+      .timeline-item { grid-template-columns: 90px minmax(0, 1fr); gap: 8px 24px; }
+      .timeline-source { grid-column: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+    }
+    @media (max-width: 680px) {
+      .wire-heading { gap: 10px; }
+      .wire-views { width: 100%; }
+      .wire-views a { flex: 1; }
+      .wire-options.field { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .wire-options.field select { padding-inline: 8px; }
+      .wire-options .btn { padding-inline: 10px; font-size: .8rem; min-height: 38px; justify-self: stretch; }
+      .timeline-item { grid-template-columns: minmax(0, 1fr); gap: 6px; padding-block: 16px; }
+      .timeline-time { padding-left: 15px; font-size: .76rem; }
+      .timeline-time::after { left: 0; right: auto; }
+      .timeline-source { grid-column: 1; font-size: .79rem; }
+      #resetWire { grid-column: 1 / -1; }
+      .timeline-tools { gap: 6px; }
+      .timeline-tools label, .timeline-tools .section-note { font-size: .78rem; }
+      .timeline-summary { font-size: .85rem; }
+      .desk-nav { display: none; }
+      .radar-jumps { gap: 6px 15px; }
+      .radar-jumps a { font-size: .8rem; }
+      .top-strip .top-item { padding: 13px 12px; grid-template-columns: 22px 1fr auto; align-items: start; }
+      .top-strip .top-item h3 { font-size: 1rem; grid-column: 2 / -1; }
+      .top-strip .top-item .score-btn { grid-column: 3; margin: 0; }
+      .top-strip .top-item .meta { align-self: center; }
+      .top-strip .top-item .meta, .top-strip .score-btn { font-size: .75rem; }
+      .top-strip { gap: 5px; }
+    }
+
+
+    .timeline.hide-summaries .timeline-summary { display: none; }
     .source-grid .text-link { margin: 4px 0 0 16px; border: 0; padding: 0; background: transparent; font-size: .78rem; }
-    .desk-nav { display: flex; flex-wrap: wrap; gap: 6px; }
     .desks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 36px 40px; align-items: start; }
     /* Desk columns have no box at all: a name, a count, and a list on the stone. */
     .desk { display: grid; gap: 4px; }
@@ -562,7 +646,6 @@
     .field label { font-size: 0.78rem; font-weight: 500; color: var(--text-faint); }
     .field select { padding: 0 14px; min-height: 42px; border-radius: var(--radius-s); }
     .field select option { background: var(--obsidian-800); }
-    .clear-row { margin-top: 12px; }
 
     .feed { display: grid; gap: 30px; }
     .group-title { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; font: 600 0.68rem/1.2 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--turquoise-400); }
@@ -739,9 +822,6 @@
       .stat-value { font-size: 1.5rem; }
       .stat-label { font-size: .74rem; }
       .tiles, .boards { grid-template-columns: minmax(0, 1fr); }
-      .wire-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .wire-options select { padding: 0 6px; }
-      #wireSource { grid-column: 1 / -1; }
       .ticker.is-board { height: 360px; }
       .ticker-label { padding-left: 16px; }
       .ticker-link { font-size: 0.82rem; }
@@ -828,7 +908,7 @@
       <label class="search">
         <span class="sr-only">Search every headline</span>
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="m10.6 10.6 3.4 3.4"/></svg>
-        <input id="searchFilter" type="search" placeholder="Search headlines" autocomplete="off" aria-keyshortcuts="/" />
+        <input id="searchFilter" type="search" placeholder="Search headlines" title="Search in any order or use quotes for a phrase" autocomplete="off" aria-keyshortcuts="/" />
         <kbd aria-hidden="true">/</kbd>
       </label>
       <button class="btn pause-all" id="pauseAll" type="button" aria-pressed="false">
@@ -853,6 +933,11 @@
   <div class="notice" id="notice" role="alert" hidden><div class="notice-inner wrap" id="noticeText"></div></div>
 
   <main id="main" tabindex="-1">
+    <section class="empty load-error" id="loadError" aria-labelledby="loadTitle" hidden>
+      <h2 id="loadTitle">Headlines unavailable</h2>
+      <p id="loadMessage" role="alert"></p>
+      <button class="btn" type="button" id="retryLoad">Try again</button>
+    </section>
 
     <!-- Home: the floor. Everything here moves. -->
     <div class="page" data-page="home">
@@ -999,9 +1084,19 @@
     <!-- The back pages stand still. Only the top tape moves here. -->
     <div class="page wrap" data-page="wire" hidden>
       <section class="section" aria-labelledby="desksTitle">
-        <div class="section-head is-page">
-          <h2 id="desksTitle">The wire</h2>
-          <p class="section-note"><span id="wireStatus" role="status">Loading headlines...</span> <a class="text-link" id="radarHits" href="#radar" hidden></a></p>
+        <div class="section-head is-page wire-heading">
+          <div>
+            <h2 id="desksTitle">The wire</h2>
+            <p class="section-note"><span id="wireStatus" role="status">Loading headlines...</span> <a class="text-link" id="radarHits" href="#radar" hidden></a></p>
+          </div>
+          <nav class="wire-views" aria-label="Wire layout">
+            <a href="#wire" aria-current="page">
+              <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M7 3v14m6-14v14"/></svg>Desks
+            </a>
+            <a href="#timeline">
+              <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 4h1m-1 6h1m-1 6h1M8 4h9m-9 6h9m-9 6h9"/></svg>Timeline
+            </a>
+          </nav>
         </div>
         <div class="wire-options field">
           <select id="wirePeriod" aria-label="Headline period">
@@ -1012,10 +1107,19 @@
           </select>
           <select id="wireDesk" aria-label="Filter by desk"><option value="">All desks</option></select>
           <select id="wireSource" aria-label="Filter by source"><option value="">All sources</option></select>
+          <button type="button" class="btn" id="wireScored" aria-pressed="false">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M21.7 9.5A10 10 0 1 1 14.5 2.3M17.9 11A6 6 0 1 1 13 6.1M12 12 21 3M13 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0"/></svg>
+            On radar <span id="wireScoredCount"></span>
+          </button>
           <button class="btn" id="resetWire" type="button" hidden>Clear filters</button>
         </div>
         <nav class="desk-nav" id="deskLinks" aria-label="Desks"></nav>
+        <div class="timeline-tools" id="timelineTools" hidden>
+          <span class="section-note" id="timelineCount" role="status"></span>
+          <label><input type="checkbox" id="showSummaries" checked />Show summaries</label>
+        </div>
         <div class="desks" id="deskGrid"></div>
+        <button class="btn" type="button" id="timelineMore" hidden></button>
       </section>
     </div>
 
@@ -1026,11 +1130,17 @@
           <p class="section-note">The headlines scored highest for something you can use at home.</p>
         </div>
 
+        <nav class="radar-jumps" aria-label="On the radar">
+          <a href="#findings">Findings</a>
+          <a href="#scan-memo">Scan memo</a>
+          <a href="#watchlist">Watchlist</a>
+          <a href="#tools">Tools</a>
+        </nav>
         <ol class="top-strip" id="topStories" hidden></ol>
 
         <div class="columns">
           <div>
-            <div class="feed-head">
+            <div class="feed-head" id="findings">
               <h3 id="feedTitle">More findings</h3>
               <p class="feed-status" id="filterStatus" role="status">Loading findings...</p>
             </div>
@@ -1055,8 +1165,9 @@
                   </div>
                 </div>
               </div>
+              <div class="filter-actions">
               <details class="more-filters" id="moreFilters">
-                <summary>More filters</summary>
+                <summary>More filters <span id="activeFilters"></span></summary>
                 <div class="filter-grid">
                   <div class="field">
                     <label for="priorityFilter">Priority</label>
@@ -1092,8 +1203,9 @@
                     <select id="runFilter"><option value="">All scans</option></select>
                   </div>
                 </div>
-                <div class="clear-row"><button class="btn" id="clearFilters" type="button">Clear all filters</button></div>
               </details>
+              <button class="btn" id="clearFilters" type="button" hidden>Clear all filters</button>
+              </div>
             </div>
 
             <div class="feed" id="findingsGrid"></div>
@@ -1101,7 +1213,7 @@
           </div>
 
           <aside class="rail" aria-label="Scan memo, watchlist, and tools">
-            <section class="panel glass" aria-labelledby="memoTitle">
+            <section class="panel glass" id="scan-memo" aria-labelledby="memoTitle">
               <h3 class="panel-title" id="memoTitle">Scan memo</h3>
               <div id="memo" style="display:grid;gap:12px"></div>
             </section>
@@ -1110,7 +1222,7 @@
               <ul class="rail-list" id="watchGrid"></ul>
               <button class="btn show-more" id="watchMore" type="button" hidden></button>
             </section>
-            <section class="panel glass" aria-labelledby="toolsTitle">
+            <section class="panel glass" id="tools" aria-labelledby="toolsTitle">
               <h3 class="panel-title" id="toolsTitle">Foundational tools</h3>
               <ul class="rail-list" id="toolsGrid"></ul>
             </section>
@@ -1165,6 +1277,7 @@
     const SPOT_STORIES = 5;
     const TILE_STORIES = 6;
     const TOP_STORIES = 4;
+    const TIMELINE_STEP = 24;
     const DESK_PREVIEW = 7;
     const DESK_STEP = 10;
     const RADAR_STEP = 24;
@@ -1212,6 +1325,9 @@
       meta: {},
       watchExpanded: false,
       deskShown: {},
+      timeline: false,
+      timelineShown: TIMELINE_STEP,
+      findingsByUrl: new Map(),
       radarShown: RADAR_STEP,
       asOf: Date.now(),
       activityDays: 1,
@@ -1449,9 +1565,21 @@
 
     async function loadFrankyData() {
       // GitHub Pages caches for a few minutes, and the query string asks for a fresh copy.
-      const response = await fetch(`${FRANKY_CONFIG.dataUrl}?t=${Date.now()}`, { cache: "no-store" });
-      if (!response.ok) throw new Error(`Data feed returned ${response.status}`);
-      const payload = await response.json();
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 25000);
+      let payload;
+      try {
+        const response = await fetch(`${FRANKY_CONFIG.dataUrl}?t=${Date.now()}`, {
+          cache: "no-store", signal: controller.signal
+        });
+        if (!response.ok) throw new Error(`Data feed returned ${response.status}`);
+        payload = await response.json();
+      } catch (error) {
+        if (controller.signal.aborted) throw new Error("The request timed out");
+        throw error;
+      } finally {
+        clearTimeout(timeout);
+      }
       return {
         headlines: normalizeHeadlines(payload.headlines || []),
         findings: normalizeFindings(payload.findings || []),
@@ -1525,18 +1653,17 @@
         const alsoBoth = ["laptop", "phone"].includes(wanted) && parts.includes("both");
         if (!parts.includes(wanted) && !alsoBoth) return false;
       }
-      const search = searchText();
-      if (search) {
-        const hay = `${item.headline} ${item.summary} ${item.company} ${item.category} ${item.sourceName}`.toLowerCase();
-        if (!hay.includes(search)) return false;
-      }
-      return true;
+      return matchesSearch(item);
     }
 
     function matchesSearch(item) {
       const search = searchText();
       if (!search) return true;
-      return `${item.headline} ${item.summary} ${item.sourceName} ${item.company}`.toLowerCase().includes(search);
+      const text = [item.headline, item.summary, item.sourceName, item.company, item.category]
+        .filter(Boolean).join(" ").toLowerCase();
+      // Quoted phrases stay together. Other words may appear in any field or order.
+      const terms = search.match(/"[^"]+"|[^\s"]+/g) || [];
+      return terms.every(term => text.includes(term.replace(/^"|"$/g, "")));
     }
 
     const isSearching = () => Boolean(state.filters.search);
@@ -2150,6 +2277,81 @@
 
     /* ---------- Wire page ---------- */
 
+    // A URL is the scanner's identity for a story. An identical headline from a
+    // different publisher is not enough to transfer a score or a warning.
+    function indexFindings(findings) {
+      const byUrl = new Map();
+      for (const item of findings) {
+        if (safeUrl(item.sourceUrl)) byUrl.set(item.sourceUrl, item);
+      }
+      return byUrl;
+    }
+
+    const deskIcons = {
+      Labs: "M8 3h8M10 3v7L4 20q0 1 1 1h14q1 0 1-1l-6-10V3M7 15h10",
+      Industry: "M3 21V7h7v14M10 3h10v18M2 21h20M14 7h2m-2 4h2m-2 4h2M6 11h1m-1 4h1",
+      Research: "M3 4q5-2 9 1 4-3 9-1v15q-5-2-9 1-4-3-9-1zM12 5v15",
+      Builders: "m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16",
+      Community: "M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM2 20a7 6 0 0 1 14 0M16 4a4 4 0 0 1 0 8m2 3q4 1 4 5",
+      Releases: "M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5"
+    };
+
+    function deskIcon(id) {
+      return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${deskIcons[id]}"/></svg>`;
+    }
+
+    function wireScore(item) {
+      const finding = state.findingsByUrl.get(item.url);
+      return finding ? scoreButton(finding) : "";
+    }
+
+    function timelineStamp(item) {
+      const published = parseMoment(item.publishedAt);
+      const day = published || parseDay(item.date);
+      const seen = day ? null : parseMoment(item.capturedAt);
+      const when = day || seen;
+      const date = when ? when.toLocaleDateString(undefined, {
+        weekday: "long", month: "short", day: "numeric", year: "numeric"
+      }) : "Date unknown";
+      const time = (published || seen)?.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+      return { date, label: seen ? `Seen ${time}` : time || (day ? "Time unknown" : "Undated") };
+    }
+
+    function renderTimeline(pool) {
+      const shown = pool.slice(0, state.timelineShown);
+      const remaining = pool.length - shown.length;
+      const groups = new Map();
+      for (const item of shown) {
+        const { date, label } = timelineStamp(item);
+        if (!groups.has(date)) groups.set(date, []);
+        groups.get(date).push(`
+          <li class="timeline-item">
+            <span class="timeline-time">${safeText(label)}</span>
+            <div>
+              <h4>${wireTitle(item)}</h4>
+              ${item.summary ? `<p class="timeline-summary">${safeText(item.summary)}</p>` : ""}
+              ${item.signal ? `<p class="card-note">${safeText(item.signal)}</p>` : ""}
+            </div>
+            <div class="timeline-source">
+              <span class="wire-source">${safeText(item.sourceName || item.company)}</span>
+              <span class="desk-tag">${safeText(item.desk)}</span>
+              ${wireScore(item)}
+            </div>
+          </li>`);
+      }
+      els.deskGrid.innerHTML = Array.from(groups, ([date, rows]) =>
+        `<h3 class="timeline-day">${safeText(date)}</h3><ol>${rows.join("")}</ol>`).join("");
+      byId("timelineCount").textContent = `Showing ${shown.length} of ${pool.length}`;
+      byId("timelineMore").hidden = !remaining;
+      byId("timelineMore").textContent = `Show ${Math.min(TIMELINE_STEP, remaining)} more headlines`;
+    }
+
+    function resetWireCount() {
+      state.deskShown = {};
+      state.timelineShown = TIMELINE_STEP;
+    }
+
+
     function renderWireOptions() {
       const select = byId("wireSource");
       const names = [...new Set(state.headlines.map(item => item.sourceName).filter(Boolean))];
@@ -2161,8 +2363,9 @@
     }
 
     function resetWire() {
-      state.deskShown = {};
+      resetWireCount();
       state.range = null;
+      byId("wireScored").setAttribute("aria-pressed", "false");
       byId("wirePeriod").value = "";
       byId("wireSlot")?.remove();
       byId("wireDesk").value = "";
@@ -2185,9 +2388,9 @@
       go(anchor || "wire");
     }
 
-    function renderDeskLinks(desks) {
+    function renderDeskLinks(desks, pool) {
       els.deskLinks.innerHTML = desks.map(desk =>
-        `<a class="btn" href="#desk-${desk.id}">${safeText(desk.id)}</a>`).join("");
+        `<a class="btn" href="#desk-${desk.id}">${safeText(desk.id)}<span>${pool.filter(item => item.desk === desk.id).length}</span></a>`).join("");
     }
 
     function deskItem(item, first) {
@@ -2195,7 +2398,7 @@
         <li class="desk-item ${first ? "is-first" : ""}">
           <h4>${wireTitle(item)}</h4>
           ${first && item.summary ? `<p class="desk-summary">${safeText(item.summary)}</p>` : ""}
-          <p class="wire-meta"><span class="wire-source">${safeText(item.sourceName)}</span>${whenTag(item)}${item.signal ? `<span>${safeText(item.signal)}</span>` : ""}</p>
+          <p class="wire-meta"><span class="wire-source">${safeText(item.sourceName)}</span>${whenTag(item)}${item.signal ? `<span>${safeText(item.signal)}</span>` : ""}${wireScore(item)}</p>
         </li>`;
     }
 
@@ -2205,14 +2408,26 @@
       const range = period === "slot" ? state.range : period ? periodRange(Number(period)) : null;
       const source = byId("wireSource").value;
       const deskId = byId("wireDesk").value;
-      const filtered = Boolean(searching || range || source || deskId);
-      const pool = state.headlines.filter(item =>
+      const onlyScored = byId("wireScored").getAttribute("aria-pressed") === "true";
+      const filtered = Boolean(searching || range || source || deskId || onlyScored);
+      const matches = state.headlines.filter(item =>
         (!source || item.sourceName === source) && (!deskId || item.desk === deskId)
         && (!range || inRange(item, range)) && matchesSearch(item));
+      const scored = matches.filter(item => state.findingsByUrl.has(item.url));
+      byId("wireScoredCount").textContent = scored.length;
+      const pool = onlyScored ? scored : matches;
       const total = state.headlines.length;
       const sources = new Set(pool.map(item => item.sourceName)).size;
       const desks = DESKS.filter(desk => !filtered || pool.some(item => item.desk === desk.id));
-      renderDeskLinks(desks);
+      renderDeskLinks(desks, pool);
+      els.deskGrid.classList.toggle("desks", !state.timeline);
+      els.deskGrid.classList.toggle("timeline", state.timeline);
+      byId("timelineMore").hidden = true;
+      byId("timelineTools").hidden = !state.timeline || !pool.length;
+      document.querySelectorAll(".wire-views a").forEach(link => {
+        if (link.hash === (state.timeline ? "#timeline" : "#wire")) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+      });
       byId("resetWire").hidden = !filtered;
       els.wireStatus.textContent = filtered
         ? `${pool.length} of ${total} headlines match.`
@@ -2222,7 +2437,7 @@
       const radarHits = searching ? state.findings.filter(item => matchesFilters(item, latestRunId)).length : 0;
       els.radarHits.hidden = !radarHits;
       els.radarHits.textContent = radarHits ? `${radarHits} on the radar` : "";
-      els.deskLinks.hidden = desks.length < 2 || !total;
+      els.deskLinks.hidden = state.timeline || desks.length < 2 || !total;
 
       if (!total) {
         els.deskGrid.innerHTML = `<div class="empty"><b>No headlines yet</b>The first scan hasn't finished. Scans run on GitHub every few hours.</div>`;
@@ -2232,6 +2447,7 @@
         els.deskGrid.innerHTML = `<div class="empty"><b>No matching headlines</b>Try a wider date range, a different source or a shorter search.</div>`;
         return;
       }
+      if (state.timeline) return renderTimeline(pool);
       els.deskGrid.innerHTML = desks.map(desk => {
         const items = pool.filter(item => item.desk === desk.id);
         const limit = state.deskShown[desk.id] || DESK_PREVIEW;
@@ -2240,7 +2456,7 @@
         return `
           <section class="desk" id="desk-${desk.id}" aria-labelledby="deskTitle-${desk.id}">
             <div class="desk-head">
-              <h3 id="deskTitle-${desk.id}">${safeText(desk.id)}</h3>
+              <h3 id="deskTitle-${desk.id}">${deskIcon(desk.id)}${safeText(desk.id)}</h3>
               <span class="desk-count">${items.length}</span>
             </div>
             <p class="desk-blurb">${safeText(desk.blurb)}</p>
@@ -2410,6 +2626,10 @@
     }
 
     function renderControls() {
+      const { priority, access, repeat, runId } = state.filters;
+      const active = [priority, access, repeat, runId].filter(Boolean).length;
+      byId("activeFilters").textContent = active ? `(${active})` : "";
+      els.clearFilters.hidden = !isFilteringRadar() && !byId("moreFilters").open;
       document.querySelectorAll("[data-view]").forEach(button => {
         button.setAttribute("aria-pressed", String(button.dataset.view === state.filters.view));
       });
@@ -2563,6 +2783,7 @@
       state.headlines = data.headlines;
       renderWireOptions();
       state.findings = data.findings;
+      state.findingsByUrl = indexFindings(data.findings);
       state.summaries = data.summaries;
       state.watchlist = data.watchlist;
       state.tools = data.tools;
@@ -2634,14 +2855,25 @@
 
     // Scans happen on GitHub, so an open page has to look for new data. Comparing the time the
     // data was generated also catches a tab that was asleep when the scan finished.
+    let loading = false;
+    let hasData = false;
+
     async function checkForUpdates() {
+      // Returning to the tab often fires both focus and visibilitychange.
+      if (loading) return;
+      loading = true;
+      const retry = byId("retryLoad");
+      retry.disabled = true;
+      retry.textContent = "Checking…";
       try {
         const data = await loadFrankyData();
-        if (data.meta.generatedAt !== state.meta.generatedAt) {
+        const firstLoad = !hasData;
+        if (firstLoad || data.meta.generatedAt !== state.meta.generatedAt) {
+          byId("loadError").hidden = true;
           applyData(data);
         } else {
           state.asOf = Date.now();
-          // Nothing new, but "3h ago" and the 24-hour counts keep aging, so those are redrawn.
+          // Nothing new, but "3h ago" and the 24-hour counts keep aging.
           renderDesks();
           renderStats();
           renderActivity();
@@ -2649,8 +2881,22 @@
           TICKERS.forEach(renderTicker);
         }
         showStatus();
+        hasData = true;
+        if (firstLoad) route();
       } catch (error) {
-        showNotice(`Couldn't check for new data (${error.message}). Showing what was last loaded. This page tries again on its own.`);
+        if (hasData) {
+          showNotice(`Couldn't check for new data (${error.message}). Showing what was last loaded. This page tries again on its own.`);
+        } else {
+          const top = byId("ticker");
+          top.classList.add("is-empty");
+          top.querySelector(".ticker-track").innerHTML = `<p class="ticker-empty">No data yet.</p>`;
+          byId("loadMessage").textContent = `${error.message}. Try again now or leave this tab open. It checks every five minutes.`;
+          byId("loadError").hidden = false;
+        }
+      } finally {
+        loading = false;
+        retry.disabled = false;
+        retry.textContent = "Try again";
       }
     }
 
@@ -2662,8 +2908,9 @@
       try { hash = decodeURIComponent(window.location.hash.slice(1)); }
       catch { return null; }
       if (PAGES.includes(hash)) return { page: hash, anchor: "" };
-      if (/^desk-\w+$/.test(hash)) return { page: "wire", anchor: hash };
-      if (hash === "watchlist") return { page: "radar", anchor: hash };
+      if (hash.startsWith("desk-") && DESK_IDS.includes(hash.slice(5))) return { page: "wire", anchor: hash };
+      if (hash === "timeline") return { page: "wire", anchor: "", timeline: true };
+      if (["findings", "scan-memo", "watchlist", "tools"].includes(hash)) return { page: "radar", anchor: hash };
       // Anything else, like the skip link's #main, leaves the current page showing.
       return null;
     }
@@ -2685,7 +2932,11 @@
     function route() {
       const place = readHash();
       if (place) {
-        if (place.anchor.startsWith("desk-") && !byId(place.anchor)) {
+        if (place.page === "wire" && state.timeline !== Boolean(place.timeline)) {
+          state.timeline = Boolean(place.timeline);
+          renderDesks();
+        }
+        if (place.anchor.startsWith("desk-") && hasData && !byId(place.anchor)) {
           resetWire();
           els.searchFilter.value = state.filters.search = "";
           renderFilteredViews();
@@ -2771,7 +3022,7 @@
       });
       els.searchFilter.addEventListener("input", () => {
         if (!["wire", "radar"].includes(state.page)) resetWire();
-        state.deskShown = {};
+        resetWireCount();
         state.filters.search = els.searchFilter.value.trim();
         renderFilteredViews();
         // Results are on the wire and the radar. From anywhere else, a search opens the wire.
@@ -2789,10 +3040,25 @@
         els.findingsGrid.querySelectorAll(".card h4 a")[previous]?.focus({ preventScroll: true });
       });
       document.querySelector(".wire-options").addEventListener("change", () => {
-        state.deskShown = {};
+        resetWireCount();
         renderDesks();
       });
-      byId("resetWire").addEventListener("click", () => openWire());
+      byId("resetWire").addEventListener("click", () => openWire({ anchor: state.timeline ? "timeline" : "wire" }));
+      byId("wireScored").addEventListener("click", event => {
+        const button = event.currentTarget;
+        button.setAttribute("aria-pressed", String(button.getAttribute("aria-pressed") !== "true"));
+        resetWireCount();
+        renderDesks();
+      });
+      byId("showSummaries").addEventListener("change", event => {
+        els.deskGrid.classList.toggle("hide-summaries", !event.target.checked);
+      });
+      byId("timelineMore").addEventListener("click", () => {
+        const previous = state.timelineShown;
+        state.timelineShown += TIMELINE_STEP;
+        renderDesks();
+        els.deskGrid.querySelectorAll(".timeline-item h4 a")[previous]?.focus({ preventScroll: true });
+      });
       document.addEventListener("keydown", event => {
         if (event.key !== "/" || event.ctrlKey || event.altKey || event.metaKey ||
             byId("findingDialog").open || event.target.matches("input, select, textarea, [contenteditable]")) return;
@@ -2800,6 +3066,7 @@
         els.searchFilter.focus();
         els.searchFilter.select();
       });
+      byId("moreFilters").addEventListener("toggle", renderControls);
       els.clearFilters.addEventListener("click", () => clearFilters());
       els.watchMore.addEventListener("click", () => {
         state.watchExpanded = !state.watchExpanded;
@@ -2808,36 +3075,21 @@
       window.addEventListener("hashchange", route);
     }
 
-    async function init() {
-      try {
-        bindTickers();
-        bindHome();
-        bindEvents();
-        showPage((readHash() || { page: "home" }).page, "");
-        tickClock();
-        setInterval(tickClock, 1000);
-        applyData(await loadFrankyData());
-        showStatus();
-        // The data has arrived, so a link straight to a desk can find it now.
-        route();
-        setInterval(checkForUpdates, CHECK_EVERY_MS);
-        // Browsers slow or pause timers in background tabs, so also check on coming back.
-        document.addEventListener("visibilitychange", () => {
-          if (!document.hidden) checkForUpdates();
-        });
-        window.addEventListener("focus", checkForUpdates);
-      } catch (error) {
-        console.error(error);
-        const top = byId("ticker");
-        top.classList.add("is-empty");
-        top.querySelector(".ticker-track").innerHTML = `<p class="ticker-empty">No data yet.</p>`;
-        els.scanStatus.textContent = "No data yet";
-        byId("main").innerHTML = `
-          <div class="page wrap"><div class="empty">
-            <b>Franky Frontier couldn't load its data</b>
-            If this site was only just set up, the first scan may not have finished yet. Try again in a few minutes. (${safeText(error.message)})
-          </div></div>`;
-      }
+    function init() {
+      bindTickers();
+      bindHome();
+      bindEvents();
+      showPage((readHash() || { page: "home" }).page, "");
+      tickClock();
+      setInterval(tickClock, 1000);
+      byId("retryLoad").addEventListener("click", checkForUpdates);
+      setInterval(checkForUpdates, CHECK_EVERY_MS);
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) checkForUpdates();
+      });
+      window.addEventListener("focus", checkForUpdates);
+      window.addEventListener("online", checkForUpdates);
+      checkForUpdates();
     }
 
     init();
