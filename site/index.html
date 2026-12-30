@@ -748,6 +748,8 @@
     .tool-use { font-size: 0.84rem; color: var(--text-soft); }
     .tool-access { font-size: 0.76rem; color: var(--text-faint); }
     .tool-filter { margin: 8px 0; }
+    .tool-connections { display: grid; gap: 8px; margin-block: 8px; }
+    .tool-connection { display: grid; justify-items: start; gap: 3px; }
     .tool-filter select { width: 100%; min-width: 0; min-height: 44px; }
     .tool-link { min-height: 32px; }
     .tool-news-action { min-height: 44px; width: fit-content; max-width: 100%; margin-top: 4px; white-space: normal; overflow-wrap: anywhere; }
@@ -5071,14 +5073,65 @@
         radar: state.findings.filter(item => matchesSearch(item, search)).length };
     }
 
+    // Exact documented integration pairs, not inferred from product keywords.
+    const TOOL_CONNECTIONS = [
+      {client:"anythingllm",provider:"ollama",detail:"Configure a separate Ollama local model provider. Choose an embedding provider separately.",docs:"https://docs.anythingllm.com/setup/llm-configuration/local/ollama"},
+      {client:"anythingllm",provider:"lm-studio",detail:"Run LM Studio's local inference server and select a compatible model in AnythingLLM.",docs:"https://docs.anythingllm.com/setup/llm-configuration/local/lmstudio"},
+      {client:"llm-cli",provider:"ollama",detail:"Use the documented llm-ollama plugin with a configured Ollama model.",docs:"https://llm.datasette.io/en/stable/plugins/directory.html"},
+      {client:"llm-cli",provider:"lm-studio",detail:"Use the documented llm-lmstudio plugin or a configured compatible endpoint.",docs:"https://llm.datasette.io/en/stable/plugins/directory.html"}
+    ];
+
+    function toolConnectionRows(tool) {
+      if (!state.tools.some(row=>row.id===tool.id)) return [];
+      return TOOL_CONNECTIONS.filter(row=>row.client===tool.id||row.provider===tool.id).map(row=>{
+        const client=state.tools.find(x=>x.id===row.client),provider=state.tools.find(x=>x.id===row.provider);
+        return client&&provider&&safeUrl(row.docs)?{...row,clientName:client.name,providerName:provider.name,
+          target:tool.id===row.client?provider:client}:null;
+      }).filter(Boolean);
+    }
+
+    function toolConnectionMarkup(tool) {
+      const rows=toolConnectionRows(tool);
+      return !rows.length?"":`<div class="tool-connections">
+        <p class="tool-access"><b>Documented local connections</b> · setup required; not a hardware, privacy or availability guarantee.</p>
+        ${rows.map(row=>`<div class="tool-connection">
+          <p class="tool-use"><b>${safeText(row.clientName)} → ${safeText(row.providerName)}</b> · ${safeText(row.detail)}</p>
+          <button class="btn tool-news-action" type="button" data-tool-related="${safeText(row.target.id)}" title="Show this tool; only incompatible tool filters clear">Show ${safeText(row.target.name)}</button>
+          <a class="text-link tool-link" data-tool-connection-guide="${safeText(row.client+":"+row.provider)}" href="${safeText(safeUrl(row.docs))}" target="_blank" rel="noopener noreferrer" aria-label="Setup guide for ${safeText(row.clientName)} with ${safeText(row.providerName)}">Setup guide ${ICON_OUT}</a>
+        </div>`).join("")}
+      </div>`;
+    }
+
+    function relatedToolFilters(tool, filter, access) {
+      return {filter:selectToolRows([tool],filter).length?filter:"",access:matchesToolAccess(tool,access)?access:""};
+    }
+
+    function openRelatedTool(id) {
+      const target=state.tools.find(row=>row.id===id);
+      if (!target) return;
+      const selected=relatedToolFilters(target,state.toolFilter,state.toolAccessFilter);
+      if (selected.filter!==state.toolFilter || selected.access!==state.toolAccessFilter) {
+        state.toolFilter=selected.filter;
+        state.toolAccessFilter=selected.access;
+        renderTools();
+      }
+      const card=[...els.toolsGrid.querySelectorAll("li[data-tool-card]")].find(row=>row.dataset.toolCard===id);
+      if (!card) return;
+      const detail=card.querySelector("details");
+      if (detail) detail.open=true;
+      card.scrollIntoView({block:"start"});
+      (detail?.querySelector("summary")||card.querySelector("a,button"))?.focus({preventScroll:true});
+    }
+
     function toolCard(tool) {
-      const news = toolNewsPreview(tool), releases = toolReleasePreview(tool);
+      const news = toolNewsPreview(tool), releases = toolReleasePreview(tool), connections=toolConnectionMarkup(tool);
       return `<li data-tool-card="${safeText(tool.id)}">
         <p class="tool-name">${tool.officialUrl ? `<a class="text-link tool-link" href="${safeText(tool.officialUrl)}" target="_blank" rel="noopener noreferrer" aria-label="${safeText(tool.name)} official documentation">${safeText(tool.name)} ${ICON_OUT}</a>` : safeText(tool.name)}</p>
         ${tool.useCase ? `<p class="tool-use">${safeText(tool.useCase)}</p>` : ""}
         ${tool.access ? `<p class="tool-access">${safeText(tool.access)}</p>` : ""}
-        ${tool.why || news || releases ? `<details class="tool-detail" data-tool-id="${safeText(tool.id)}"><summary>Why this tool / news</summary>
+        ${tool.why || news || releases || connections ? `<details class="tool-detail" data-tool-id="${safeText(tool.id)}"><summary>Why this tool / news</summary>
           ${tool.why ? `<p class="tool-use">${safeText(tool.why)}</p>` : ""}
+          ${connections}
           ${news ? `<p class="tool-access">${news.wire} latest Wire · ${news.radar} Radar (all), literal search ${safeText(news.query)}</p>
             <button class="btn tool-news-action" type="button" data-tool-news="${safeText(tool.id)}">Search retained Wire</button>` : ""}
           ${releases ? `<p class="tool-access">${releases.wire} latest official release headline${releases.wire === 1 ? "" : "s"} · ${releases.retained === undefined ? "retained count unavailable" : `${releases.retained} retained`} (exact source, not verified availability)</p>
@@ -5091,7 +5144,7 @@
     function toolFocusKey(element) {
       const card=element?.closest?.("li[data-tool-card]");
       if (!card || !["SUMMARY","A","BUTTON"].includes(element.tagName)) return null;
-      const attribute=["data-tool-news","data-tool-releases","data-source-health","href"].find(name=>element.getAttribute(name)!==null)||"";
+      const attribute=["data-tool-news","data-tool-releases","data-tool-related","data-tool-connection-guide","data-source-health","href"].find(name=>element.getAttribute(name)!==null)||"";
       return {id:card.dataset.toolCard,tag:element.tagName,attribute,value:attribute?element.getAttribute(attribute):""};
     }
 
@@ -6568,6 +6621,8 @@
           syncCompareButtons();
         } else if (target.dataset.shareView === "wire" || target.dataset.shareView === "radar") {
           void copySharedView(target.dataset.shareView);
+        } else if (target.hasAttribute("data-tool-related")) {
+          openRelatedTool(target.dataset.toolRelated);
         } else if (target.hasAttribute("data-tool-releases")) {
           const releases = toolReleasePreview({id:target.dataset.toolReleases});
           if (releases) openWire({ retained: true, source: releases.source });
