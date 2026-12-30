@@ -666,6 +666,10 @@
     .card h4 { font: 600 1.12rem/1.28 var(--sans); letter-spacing: -0.02em; }
     .card-summary { font-size: 0.92rem; color: var(--text-soft); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
     .card-note { font-size: 0.78rem; color: var(--text-faint); }
+    .mention-note { font-size: 0.8rem; color: var(--text-soft); overflow-wrap: anywhere; }
+    .mention-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .mention-actions .btn { min-height: 44px; max-width: 100%; white-space: normal; }
+    .filter-hint { color: var(--text-faint); font-size: .75rem; line-height: 1.4; margin: 0; }
     .card .chips { margin-top: auto; padding-top: 4px; }
 
     .feed.is-list .cards { grid-template-columns: minmax(0, 1fr); gap: 0; }
@@ -1151,7 +1155,7 @@
         <div class="columns">
           <div>
             <div class="feed-head" id="findings">
-              <h3 id="feedTitle">More findings</h3>
+              <h3 id="feedTitle" tabindex="-1">More findings</h3>
               <p class="feed-status" id="filterStatus" role="status">Loading findings...</p>
             </div>
 
@@ -1210,6 +1214,11 @@
                   <div class="field">
                     <label for="categoryFilter">Category</label>
                     <select id="categoryFilter"><option value="">All categories</option></select>
+                  </div>
+                  <div class="field">
+                    <label for="mentionFilter">Source mentions</label>
+                    <select id="mentionFilter" aria-describedby="mentionHint"><option value="">All findings</option></select>
+                    <p class="filter-hint" id="mentionHint">Platform or runtime terms, not verified support.</p>
                   </div>
                   <div class="field">
                     <label for="radarPeriod">Finding date</label>
@@ -1368,7 +1377,7 @@
       activityDays: 1,
       range: null,
       statsCounted: false,
-      filters: { view: "all", runId: "", priority: "", access: "", barrier: "", category: "", period: "", repeat: "", search: "" },
+      filters: { view: "all", runId: "", priority: "", access: "", barrier: "", category: "", mention: "", period: "", repeat: "", search: "" },
       sort: "top",
       layout: "cards"
     };
@@ -1405,6 +1414,7 @@
       deviceFilter: byId("deviceFilter"),
       barrierFilter: byId("barrierFilter"),
       categoryFilter: byId("categoryFilter"),
+      mentionFilter: byId("mentionFilter"),
       radarPeriod: byId("radarPeriod"),
       repeatFilter: byId("repeatFilter"),
       searchFilter: byId("searchFilter"),
@@ -1758,8 +1768,102 @@
       return day >= first && day <= today;
     }
 
-    function matchesFilters(item, latestRunId) {
-      const { view, runId, priority, access, barrier, category, period, repeat } = state.filters;
+    // These are literal source mentions, not inferred compatibility. Keep categories
+    // intentionally narrow, and never use our own generated advice as source evidence.
+    const MENTION_GROUPS = [
+      { id: "apple", label: "Apple silicon / Mac / MLX", pattern: /\b(?:apple silicon|macos|mac os(?: x)?|macbook(?: pro| air)?|mlx(?:-lm)?)\b/i },
+      { id: "ios", label: "iPhone / iPad / iOS", pattern: /\b(?:iPhone|iPad(?:OS)?|iOS)\b/ },
+      { id: "android", label: "Android", pattern: /\bAndroid\b/i },
+      { id: "windows", label: "Windows", pattern: /\bWindows\b/ },
+      { id: "linux", label: "Linux", pattern: /\bLinux\b/i },
+      { id: "gguf", label: "GGUF", pattern: /\bGGUF\b/i },
+      { id: "ollama", label: "Ollama", pattern: /\bOllama\b/i },
+      { id: "llamacpp", label: "llama.cpp", pattern: /\bllama\.cpp\b/i },
+      { id: "onnx", label: "ONNX", pattern: /\bONNX\b/i },
+      { id: "webgpu", label: "WebGPU", pattern: /\bWebGPU\b/i },
+      { id: "cuda", label: "CUDA", pattern: /\bCUDA\b/i }
+    ];
+
+    // Normalized findings are replaced on each snapshot. Weak keys avoid retaining
+    // old editions; compare source fields too in case a caller changes an object.
+    const mentionCache = new WeakMap();
+    function sourceMentions(item) {
+      if (!item || typeof item !== "object") return [];
+      const cached = mentionCache.get(item);
+      if (cached && cached.headline === item.headline && cached.summary === item.summary) return cached.evidence;
+      const evidence = [];
+      for (const { id, pattern } of MENTION_GROUPS) {
+        for (const [field, value] of [["Headline", item.headline], ["Summary", item.summary]]) {
+          if (typeof value !== "string") continue;
+          const match = value.match(pattern);
+          if (match) {
+            evidence.push({ id, field, term: match[0] });
+            break;
+          }
+        }
+      }
+      mentionCache.set(item, { headline: item.headline, summary: item.summary, evidence });
+      return evidence;
+    }
+
+    function hasMention(mentions, choice) {
+      return !choice || (choice === "any" ? mentions.length > 0 : mentions.some(item => item.id === choice));
+    }
+
+    function selectRadarRows(items, latestRunId) {
+      const counts = new Map(MENTION_GROUPS.map(group => [group.id, 0]));
+      const matches = [];
+      let total = 0, any = 0;
+      for (const item of items) {
+        if (!matchesFilters(item, latestRunId, true)) continue;
+        total++;
+        const mentions = sourceMentions(item);
+        if (mentions.length) any++;
+        mentions.forEach(mention => counts.set(mention.id, counts.get(mention.id) + 1));
+        if (hasMention(mentions, state.filters.mention)) matches.push(item);
+      }
+      return { matches, counts, total, any };
+    }
+
+    function renderMentionOptions(selection) {
+      const select = els.mentionFilter;
+      const choices = [
+        [`All findings (${selection.total})`, ""],
+        [`Any listed mention (${selection.any})`, "any"],
+        ...MENTION_GROUPS.map(group => [`${group.label} (${selection.counts.get(group.id)})`, group.id])
+      ];
+      const current = state.filters.mention || "";
+      const unchanged = select.options.length === choices.length && choices.every(([label, value], i) =>
+        select.options[i].text === label && select.options[i].value === value);
+      if (!unchanged) select.replaceChildren(...choices.map(([label, value]) => new Option(label, value)));
+      select.value = current;
+    }
+
+    function mentionDetails(item) {
+      const mentions = sourceMentions(item);
+      if (!mentions.length) return "";
+      const labels = mentions.map(match => `${safeText(match.term)} (${match.field})`).join(" · ");
+      return `<p class="mention-note"><b>Source mentions</b> · ${labels}. Mentions may be questions, comparisons or missing support, not verified compatibility.</p>`;
+    }
+
+    function mentionActions(item) {
+      const mentions = sourceMentions(item);
+      if (!mentions.length) return "";
+      const ids = new Set(mentions.map(match => match.id));
+      return `<div class="mention-actions">${MENTION_GROUPS.filter(group => ids.has(group.id)).map(group =>
+        `<button class="btn" type="button" data-mention-jump="${group.id}">Find all ${safeText(group.label)} mentions</button>`).join("")}</div>`;
+    }
+
+    function activeMentionNote(item) {
+      const choice = state.filters.mention;
+      if (!choice) return "";
+      const mentions = sourceMentions(item).filter(match => choice === "any" || match.id === choice);
+      if (!mentions.length) return "";
+      return `<p class="mention-note"><b>Source mentions</b> · ${mentions.map(match => safeText(match.term)).join(" · ")}</p>`;
+    }
+
+    function matchesFilters(item, latestRunId, ignoreMention = false) {
+      const { view, runId, priority, access, barrier, category, mention, period, repeat } = state.filters;
       const parts = accessParts(item).map(part => part.toLowerCase());
       if (view === "high" && item.priority !== "High") return false;
       if (view === "latest" && (!latestRunId || item.runId !== latestRunId)) return false;
@@ -1778,6 +1882,7 @@
         const alsoBoth = ["laptop", "phone"].includes(wanted) && parts.includes("both");
         if (!parts.includes(wanted) && !alsoBoth) return false;
       }
+      if (!ignoreMention && mention && !hasMention(sourceMentions(item), mention)) return false;
       return matchesSearch(item);
     }
 
@@ -1804,8 +1909,8 @@
 
     const isSearching = () => Boolean(state.filters.search);
     const isFilteringRadar = () => {
-      const { view, runId, priority, access, barrier, category, period, repeat, search } = state.filters;
-      return view !== "all" || Boolean(runId || priority || access || barrier || category || period || repeat || search);
+      const { view, runId, priority, access, barrier, category, mention, period, repeat, search } = state.filters;
+      return view !== "all" || Boolean(runId || priority || access || barrier || category || mention || period || repeat || search);
     };
 
     const radarTop = () => [...state.findings].sort(byTop);
@@ -2778,6 +2883,8 @@
         ${metaLine(item)}
         ${chips(item)}
         ${item.summary ? `<p>${safeText(item.summary)}</p>` : ""}
+        ${mentionDetails(item)}
+        ${mentionActions(item)}
         ${practicalGuidance(item) ? `<p class="use"><b>At home</b> · ${safeText(practicalGuidance(item))}</p>` : ""}
         ${item.notes ? `<p class="card-note">${safeText(friendlyNotes(item.notes))}</p>` : ""}
         <h3>Radar score <span>${item.score.toFixed(2)}</span></h3>
@@ -2810,6 +2917,7 @@
           ${metaLine(item)}
           <h4>${storyTitle(item)}</h4>
           ${item.summary ? `<p class="card-summary">${safeText(item.summary)}</p>` : ""}
+          ${activeMentionNote(item)}
           ${practicalGuidance(item) ? `<p class="use"><b>At home:</b> ${safeText(practicalGuidance(item))}</p>` : ""}
           ${note ? `<p class="card-note">${safeText(note)}</p>` : ""}
           ${chips(item)}
@@ -2850,7 +2958,9 @@
       const filtering = isFilteringRadar();
       const latestRunId = getLatestFindingRunId();
       const sorter = state.sort === "newest" ? byNewest : byTop;
-      const matches = state.findings.filter(item => matchesFilters(item, latestRunId)).sort(sorter);
+      const selection = selectRadarRows(state.findings, latestRunId);
+      renderMentionOptions(selection);
+      const matches = selection.matches.sort(sorter);
       // The ranked strip is already on the page, so the feed starts after it.
       const shownUp = els.topStories.hidden ? new Set() : new Set(topStories().map(item => item.id));
       const items = matches.filter(item => !shownUp.has(item.id));
@@ -2872,7 +2982,7 @@
       }
       if (!items.length) {
         els.findingsGrid.innerHTML = filtering
-          ? `<div class="empty"><b>Nothing on the radar matches</b>Try fewer filters or a different search.</div>`
+          ? `<div class="empty"><b>Nothing on the radar matches</b>Try fewer filters or a different search.${state.filters.mention ? ` <button class="btn" type="button" data-clear-mention>Clear source mention only</button>` : ""}</div>`
           : `<div class="empty"><b>That's everything</b>All findings are in the top stories above.</div>`;
         return;
       }
@@ -2884,8 +2994,8 @@
     }
 
     function renderControls() {
-      const { priority, access, barrier, category, period, repeat, runId } = state.filters;
-      const active = [priority, access, barrier, category, period, repeat, runId].filter(Boolean).length;
+      const { priority, access, barrier, category, mention, period, repeat, runId } = state.filters;
+      const active = [priority, access, barrier, category, mention, period, repeat, runId].filter(Boolean).length;
       byId("activeFilters").textContent = active ? `(${active})` : "";
       els.clearFilters.hidden = !isFilteringRadar() && !byId("moreFilters").open;
       document.querySelectorAll("[data-view]").forEach(button => {
@@ -3268,17 +3378,33 @@
       renderFilteredViews();
     }
 
-    function clearFilters(view = "all") {
-      state.filters = { view, runId: "", priority: "", access: "", barrier: "", category: "", period: "", repeat: "", search: "" };
+    function clearFilters(view = "all", mention = "") {
+      state.filters = { view, runId: "", priority: "", access: "", barrier: "", category: "", mention, period: "", repeat: "", search: "" };
       els.runFilter.value = "";
       els.priorityFilter.value = "";
       els.deviceFilter.value = "";
       els.barrierFilter.value = "";
       els.categoryFilter.value = "";
+      els.mentionFilter.value = mention;
       els.radarPeriod.value = "";
       els.repeatFilter.value = "";
       els.searchFilter.value = "";
       renderFilteredViews();
+    }
+
+    function clearMention() {
+      state.filters.mention = "";
+      els.mentionFilter.value = "";
+      renderFilteredViews();
+    }
+
+    function openMention(id) {
+      if (!MENTION_GROUPS.some(group => group.id === id)) return;
+      byId("findingDialog").close();
+      clearFilters("all", id);
+      byId("moreFilters").open = true;
+      go("findings");
+      requestAnimationFrame(() => els.feedTitle.focus({ preventScroll: true }));
     }
 
     function bindEvents() {
@@ -3295,6 +3421,12 @@
         if (target.hasAttribute("data-finding")) {
           const item = state.findings.find(row => row.id === target.dataset.finding);
           if (item) showFinding(item);
+        } else if (target.dataset.mentionJump) {
+          openMention(target.dataset.mentionJump);
+        } else if (target.hasAttribute("data-clear-mention")) {
+          clearMention();
+          byId("moreFilters").open = true;
+          els.mentionFilter.focus();
         } else if (target.dataset.days) {
           state.activityDays = Number(target.dataset.days);
           renderActivity();
@@ -3329,7 +3461,7 @@
           renderFilteredViews(false);
         }
       });
-      [[els.runFilter, "runId"], [els.priorityFilter, "priority"], [els.deviceFilter, "access"], [els.barrierFilter, "barrier"], [els.categoryFilter, "category"], [els.radarPeriod, "period"], [els.repeatFilter, "repeat"]].forEach(([element, key]) => {
+      [[els.runFilter, "runId"], [els.priorityFilter, "priority"], [els.deviceFilter, "access"], [els.barrierFilter, "barrier"], [els.categoryFilter, "category"], [els.mentionFilter, "mention"], [els.radarPeriod, "period"], [els.repeatFilter, "repeat"]].forEach(([element, key]) => {
         element.addEventListener("change", () => {
           state.filters[key] = element.value;
           renderFilteredViews();
