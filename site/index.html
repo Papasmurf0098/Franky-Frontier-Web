@@ -591,6 +591,7 @@
 
 
     .timeline.hide-summaries .timeline-summary { display: none; }
+    .wire-radar-search { min-height: 44px; padding: 0 4px; border: 0; background: transparent; }
     .source-grid .text-link { margin: 4px 0 0 16px; border: 0; padding: 0; background: transparent; font-size: .78rem; }
     .desks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 36px 40px; align-items: start; }
     /* Desk columns have no box at all: a name, a count, and a list on the stone. */
@@ -655,6 +656,10 @@
 
     .more-filters summary { display: inline-flex; align-items: center; gap: 10px; min-height: 36px; font-size: 0.86rem; font-weight: 500; color: var(--text-faint); }
     .more-filters summary:hover { color: var(--text); }
+    .quick-view-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 8px; margin: 8px 0; }
+    .quick-view-grid .btn { justify-content: space-between; align-items: center; min-height: 44px; text-align: left; border-radius: var(--radius-s); gap: 8px; white-space: normal; overflow-wrap: anywhere; }
+    .quick-view-count { flex: none; color: var(--text-faint); font-size: .77rem; }
+    .more-filters .quick-view-summary { min-height: 44px; }
     .filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 10px; margin-top: 10px; }
     .field { display: grid; gap: 5px; }
     .field label { font-size: 0.78rem; font-weight: 500; color: var(--text-faint); }
@@ -1118,7 +1123,7 @@
         <div class="section-head is-page wire-heading">
           <div>
             <h2 id="desksTitle">The wire</h2>
-            <p class="section-note"><span id="wireStatus" role="status">Loading headlines...</span> <a class="text-link" id="radarHits" href="#radar" hidden></a></p>
+            <p class="section-note"><span id="wireStatus" role="status">Loading headlines...</span> <a class="text-link" id="radarHits" href="#radar" hidden></a> <span id="radarEmptyHits" hidden></span> <button class="text-link wire-radar-search" id="radarAllHits" type="button" data-open-radar-search title="Show all Radar matches and clear other Radar filters" hidden></button></p>
           </div>
           <nav class="wire-views" aria-label="Wire layout">
             <a href="#wire" aria-current="page">
@@ -1189,7 +1194,7 @@
 
             <div class="controls">
               <div class="controls-row">
-                <div class="tabs" role="group" aria-label="Quick views">
+                <div class="tabs" role="group" aria-label="Radar views">
                   <button class="tab" type="button" data-view="all" aria-pressed="true">All</button>
                   <button class="tab" type="button" data-view="high" aria-pressed="false">High priority</button>
                   <button class="tab" type="button" data-view="latest" aria-pressed="false">Latest findings</button>
@@ -1207,6 +1212,12 @@
                   </div>
                 </div>
               </div>
+              <details class="more-filters" id="quickViews">
+                <summary class="quick-view-summary">At-home quick views</summary>
+                <p class="filter-hint">Last 30 calendar days. Counts are for the whole view; choosing one replaces current filters and search. Mentions are not verified compatibility.</p>
+                <div class="quick-view-grid" id="quickViewGrid"></div>
+              </details>
+              <p class="section-note" role="status" id="quickViewStatus" hidden></p>
               <div class="filter-actions">
               <details class="more-filters" id="moreFilters">
                 <summary>More filters <span id="activeFilters"></span></summary>
@@ -1438,6 +1449,8 @@
 
     const ICON_OUT = `<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 8.5 3.5M4 3.5h4.5V8"/></svg>`;
 
+    const RADAR_DEFAULT_FILTERS = Object.freeze({ view: "all", runId: "", priority: "", access: "", barrier: "", category: "", mention: "", source: "", tier: "", period: "", repeat: "", search: "" });
+
     const state = {
       page: "home",
       headlines: [],
@@ -1463,7 +1476,8 @@
       sharedSelection: {},
       sourceHealthQuery: "",
       sourceHealthExact: false,
-      filters: { view: "all", runId: "", priority: "", access: "", barrier: "", category: "", mention: "", source: "", tier: "", period: "", repeat: "", search: "" },
+      filters: { ...RADAR_DEFAULT_FILTERS },
+      quickViewApplied: null,
       sort: "top",
       layout: "cards"
     };
@@ -1901,6 +1915,49 @@
 
     const RADAR_TIERS = ["Tier 1", "Tier 2", "Tier 3"];
 
+    // These are transparent filter combinations, not separate rankings or saved preferences.
+    const RADAR_QUICK_VIEWS = [
+      { id: "mac", label: "Apple / Mac / MLX mentions", filters: { access: "Laptop", mention: "apple" } },
+      { id: "gguf", label: "GGUF laptop mentions", filters: { access: "Laptop", mention: "gguf" } },
+      { id: "ios", label: "iPhone / iPad / iOS mentions", filters: { access: "Phone", mention: "ios" } },
+      { id: "automation", label: "No-code automation", filters: { category: "Automation / Workflow Updates", barrier: "No-code" } },
+      { id: "openrouter", label: "OpenRouter listings ($0 rates at capture)", filters: { source: "OpenRouter: Free models" } }
+    ];
+
+    function quickViewFilters(id) {
+      const preset = RADAR_QUICK_VIEWS.find(row => row.id === id);
+      return preset ? { ...RADAR_DEFAULT_FILTERS, ...preset.filters, period: "30" } : null;
+    }
+
+    function quickViewCounts(items, latestRunId) {
+      return new Map(RADAR_QUICK_VIEWS.map(preset => {
+        const filters = quickViewFilters(preset.id);
+        return [preset.id, items.filter(item => matchesFilters(item, latestRunId, false, filters)).length];
+      }));
+    }
+
+    function quickViewMarkup(counts) {
+      return RADAR_QUICK_VIEWS.map(preset => {
+        const count = counts.get(preset.id) || 0;
+        return `<button class="btn" type="button" data-quick-view="${preset.id}"><span>${safeText(preset.label)}</span><span class="quick-view-count">${count} finding${count === 1 ? "" : "s"}</span></button>`;
+      }).join("");
+    }
+
+    let quickCountCache = null;
+    function renderQuickViews() {
+      if (!byId("quickViews")?.open) return;
+      const grid = byId("quickViewGrid");
+      const day = new Date(state.asOf).toDateString();
+      if (!quickCountCache || quickCountCache.rows !== state.findings || quickCountCache.day !== day) {
+        quickCountCache = { rows: state.findings, day, markup: quickViewMarkup(quickViewCounts(state.findings, getLatestFindingRunId())) };
+      }
+      if (grid.dataset.signature === quickCountCache.markup) return;
+      const focused = grid.contains(document.activeElement) ? document.activeElement.dataset.quickView : "";
+      grid.dataset.signature = quickCountCache.markup;
+      grid.innerHTML = quickCountCache.markup;
+      if (focused) [...grid.querySelectorAll("button")].find(button => button.dataset.quickView === focused)?.focus({ preventScroll: true });
+    }
+
     function selectRadarRows(items, latestRunId) {
       const counts = new Map(MENTION_GROUPS.map(group => [group.id, 0]));
       const sourceCounts = new Map();
@@ -1988,8 +2045,8 @@
       return `<p class="mention-note"><b>Source mentions</b> · ${mentions.map(match => safeText(match.term)).join(" · ")}</p>`;
     }
 
-    function matchesRadarBase(item, latestRunId) {
-      const { view, runId, priority, access, barrier, category, period, repeat } = state.filters;
+    function matchesRadarBase(item, latestRunId, filters = state.filters) {
+      const { view, runId, priority, access, barrier, category, period, repeat } = filters;
       const parts = accessParts(item).map(part => part.toLowerCase());
       if (view === "high" && item.priority !== "High") return false;
       if (view === "latest" && (!latestRunId || item.runId !== latestRunId)) return false;
@@ -2008,12 +2065,12 @@
         const alsoBoth = ["laptop", "phone"].includes(wanted) && parts.includes("both");
         if (!parts.includes(wanted) && !alsoBoth) return false;
       }
-      return matchesSearch(item);
+      return matchesSearch(item, String(filters.search || "").toLowerCase());
     }
 
-    function matchesFilters(item, latestRunId, ignoreMention = false) {
-      const { source, tier, mention } = state.filters;
-      return matchesRadarBase(item, latestRunId) &&
+    function matchesFilters(item, latestRunId, ignoreMention = false, filters = state.filters) {
+      const { source, tier, mention } = filters;
+      return matchesRadarBase(item, latestRunId, filters) &&
         (!source || item.sourceName === source) && (!tier || item.sourceTier === tier) &&
         (ignoreMention || !mention || hasMention(sourceMentions(item), mention));
     }
@@ -2021,8 +2078,7 @@
     // Compile once per query, not for every headline or Radar finding.
     let compiledQuery = null;
     let compiledTerms = [];
-    function compiledSearchTerms() {
-      const search = searchText();
+    function compiledSearchTerms(search = searchText()) {
       if (search !== compiledQuery) {
         compiledQuery = search;
         // Quoted phrases stay together. Other words may appear in any field or order.
@@ -2065,8 +2121,9 @@
         .replace("Listed at $0 text pricing", "At capture: listed $0 text pricing; recheck current pricing and availability");
     }
 
-    function matchesSearch(item) {
-      const terms = compiledSearchTerms();
+    function matchesSearch(item, search = searchText()) {
+      if (!search) return true;
+      const terms = compiledSearchTerms(search);
       if (!terms.length) return true;
       const text = [displayHeadline(item), displaySummary(item), item.sourceName, item.company, item.category]
         .filter(Boolean).join(" ").toLowerCase();
@@ -2939,6 +2996,37 @@
         </li>`;
     }
 
+    function wireRadarMatchCounts(items, latestRunId, filters = state.filters) {
+      const search = String(filters.search || "").toLowerCase();
+      if (!search) return { total: 0, filtered: 0 };
+      const otherFilters = { ...filters, search: "" };
+      let total = 0, filtered = 0;
+      for (const item of items) {
+        if (!matchesSearch(item, search)) continue;
+        total++;
+        if (matchesFilters(item, latestRunId, false, otherFilters)) filtered++;
+      }
+      return { total, filtered };
+    }
+
+    function radarSearchLinkLabels({ total, filtered }) {
+      if (total > filtered) return {
+        current: filtered ? `${filtered} with Radar filters` : "",
+        broader: `${total} across all Radar findings`,
+        empty: filtered ? "" : "0 with Radar filters"
+      };
+      return { current: filtered ? `${filtered} on the radar` : "", broader: "", empty: "" };
+    }
+
+    function renderRadarSearchLinks(counts) {
+      const labels = radarSearchLinkLabels(counts);
+      for (const [element, label] of [[els.radarHits, labels.current], [byId("radarAllHits"), labels.broader],
+        [byId("radarEmptyHits"), labels.empty]]) {
+        element.hidden = !label;
+        if (element.textContent !== label) element.textContent = label;
+      }
+    }
+
     function renderDesks() {
       const searching = isSearching();
       const period = byId("wirePeriod").value;
@@ -2969,9 +3057,7 @@
         : `${total} headlines from ${sources} sources, newest first.`;
       // One search covers the radar too, so say what it found there.
       const latestRunId = getLatestFindingRunId();
-      const radarHits = searching ? state.findings.filter(item => matchesFilters(item, latestRunId)).length : 0;
-      els.radarHits.hidden = !radarHits;
-      els.radarHits.textContent = radarHits ? `${radarHits} on the radar` : "";
+      renderRadarSearchLinks(searching ? wireRadarMatchCounts(state.findings, latestRunId) : { total: 0, filtered: 0 });
       els.deskLinks.hidden = state.timeline || desks.length < 2 || !total;
 
       if (!total) {
@@ -3170,15 +3256,39 @@
       historyNote.textContent = outside ? `${outside} finding${outside === 1 ? " is" : "s are"} outside the last 60 calendar days. Use More filters to focus on recent findings.` : "";
     }
 
-    function radarRecoveryActions(selection) {
+    function missingRadarSelections(items, filters = state.filters) {
+      return [["category", "category", "category"], ["source", "publisher", "sourceName"], ["runId", "scan", "runId"]]
+        .filter(([key, , field]) => filters[key] && !items.some(item => item[field] === filters[key]))
+        .map(([key, label]) => ({ key, label, value: filters[key] }));
+    }
+
+    function radarMissingMarkup(missing) {
+      if (!missing.length) return "";
+      const names = missing.map(({ label, value }) => `${safeText(label)}: ${safeText(value)}`).join(" · ");
+      return `<p class="section-note">Not in this edition: ${names}. Your selections were kept.</p>` +
+        missing.map(({ key, label }) => ` <button class="btn" type="button" data-recover-facet="${key}">Clear unavailable ${label}</button>`).join("");
+    }
+
+    function radarRecoveryActions(selection, items = state.findings, latestRunId = getLatestFindingRunId(), excludedKeys = []) {
       const { source, tier, mention } = state.filters;
-      const choices = [
+      const excluded = new Set(excludedKeys);
+      const candidates = [
         ["source", "publisher", source && selection.sourceTotal],
         ["tier", "saved tier", tier && selection.tierTotal],
         ["mention", "source mention", mention && selection.total]
-      ].filter(([, , count]) => count > 0);
-      return choices.map(([key, label, count]) =>
-        ` <button class="btn" type="button" data-recover-facet="${key}">Clear ${label} (${count})</button>`).join("");
+      ];
+      // When no results match, preview removing each other active hidden facet
+      // without changing state. Keep suggestions bounded to the three best counts.
+      for (const [key, label] of [["priority", "priority"], ["access", "device"], ["barrier", "technical level"],
+        ["category", "category"], ["period", "date range"], ["repeat", "repeat coverage"], ["runId", "scan"]]) {
+        if (!state.filters[key] || excluded.has(key)) continue;
+        const filters = { ...state.filters, [key]: "" };
+        candidates.push([key, label, items.filter(item => matchesFilters(item, latestRunId, false, filters)).length]);
+      }
+      return candidates.filter(([key, , count]) => !excluded.has(key) && count > 0)
+        .sort((a, b) => b[2] - a[2]).slice(0, 3)
+        .map(([key, label, count]) =>
+          ` <button class="btn" type="button" data-recover-facet="${key}">Clear ${label} (${count})</button>`).join("");
     }
 
     function renderFeed() {
@@ -3188,6 +3298,7 @@
       const selection = selectRadarRows(state.findings, latestRunId);
       renderMentionOptions(selection);
       renderRadarSourceOptions(selection);
+      renderQuickViews();
       const matches = selection.matches.sort(sorter);
       const shortlistButton = byId("copyRadarShortlist");
       shortlistButton.disabled = !matches.length;
@@ -3204,7 +3315,8 @@
       if (left > 0) more.textContent = `Show ${Math.min(RADAR_STEP, left)} more of ${left}`;
       els.findingsGrid.classList.toggle("is-list", state.layout === "list");
       const shown = Math.min(items.length, state.radarShown);
-      els.filterStatus.textContent = `Showing ${shown} of ${items.length}${filtering ? " matching" : ""} findings.`;
+      const missing = filtering && !items.length ? missingRadarSelections(state.findings) : [];
+      els.filterStatus.textContent = `Showing ${shown} of ${items.length}${filtering ? " matching" : ""} findings.${missing.length ? " Selected filters are not in this edition." : ""}`;
 
       if (!total) {
         els.filterStatus.textContent = "";
@@ -3213,7 +3325,7 @@
       }
       if (!items.length) {
         els.findingsGrid.innerHTML = filtering
-          ? `<div class="empty"><b>Nothing on the radar matches</b>Try fewer filters or a different search.${radarRecoveryActions(selection) || (state.filters.mention ? ` <button class="btn" type="button" data-clear-mention>Clear source mention only</button>` : "")}</div>`
+          ? `<div class="empty"><b>Nothing on the radar matches</b>Try fewer filters or a different search.${radarMissingMarkup(missing)}${radarRecoveryActions(selection, state.findings, latestRunId, missing.map(row => row.key)) || (state.filters.mention ? ` <button class="btn" type="button" data-clear-mention>Clear source mention only</button>` : "")}</div>`
           : `<div class="empty"><b>That's everything</b>All findings are in the top stories above.</div>`;
         return;
       }
@@ -3270,6 +3382,11 @@
     }
 
     function renderControls() {
+      if (state.quickViewApplied && Object.keys(RADAR_DEFAULT_FILTERS).some(key => state.filters[key] !== state.quickViewApplied[key])) {
+        state.quickViewApplied = null;
+        byId("quickViewStatus").hidden = true;
+        byId("quickViewStatus").textContent = "";
+      }
       const facets = activeRadarFacets();
       byId("activeFilters").textContent = facets.length ? `(${facets.length})` : "";
       renderActiveFacets(facets);
@@ -3567,6 +3684,7 @@
       state.wireFull = false;
       state.headlines = data.headlines;
       state.findings = data.findings;
+      quickCountCache = null;
       updateRadarHistoryNote();
       state.findingsByUrl = indexFindings(data.findings);
       state.summaries = data.summaries;
@@ -3876,7 +3994,7 @@
     }
 
     function assignRadarFilters(values = {}, shared = false) {
-      state.filters = { view: "all", runId: "", priority: "", access: "", barrier: "", category: "", mention: "", source: "", tier: "", period: "", repeat: "", search: "" };
+      state.filters = { ...RADAR_DEFAULT_FILTERS };
       for (const key of Object.keys(state.filters)) {
         if (Object.hasOwn(values, key)) state.filters[key] = values[key];
       }
@@ -3897,6 +4015,35 @@
       els.radarPeriod.value = state.filters.period;
       els.repeatFilter.value = state.filters.repeat;
       els.searchFilter.value = state.filters.search;
+    }
+
+    function openAllRadarSearch() {
+      const search = state.filters.search;
+      if (!search) return;
+      // The visitor explicitly chose all Radar search matches. Ordinary page
+      // navigation still preserves any previously selected Radar filters.
+      assignRadarFilters({ search });
+      byId("moreFilters").open = false;
+      byId("quickViews").open = false;
+      renderFilteredViews();
+      go("findings");
+      requestAnimationFrame(() => els.feedTitle.focus({ preventScroll: true }));
+    }
+
+    function applyQuickView(id) {
+      const values = quickViewFilters(id);
+      const preset = RADAR_QUICK_VIEWS.find(row => row.id === id);
+      if (!values || !preset || !hasData) return;
+      // Dynamic categories from a preset are as explicit as an incoming share link.
+      assignRadarFilters(values, true);
+      state.quickViewApplied = values;
+      byId("quickViews").open = false;
+      byId("moreFilters").open = false;
+      renderFilteredViews();
+      const status = byId("quickViewStatus");
+      status.textContent = `Applied ${preset.label}. Previous filters and search were replaced.`;
+      status.hidden = false;
+      byId("quickViews").querySelector("summary").focus({ preventScroll: true });
     }
 
     function clearFilters(view = "all", mention = "") {
@@ -4092,6 +4239,10 @@
         } else if (target.hasAttribute("data-finding")) {
           const item = state.findings.find(row => row.id === target.dataset.finding);
           if (item) showFinding(item);
+        } else if (target.hasAttribute("data-open-radar-search")) {
+          openAllRadarSearch();
+        } else if (target.dataset.quickView) {
+          applyQuickView(target.dataset.quickView);
         } else if (target.dataset.removeFacet) {
           const strip = byId("activeFacetStrip");
           const previous = Array.from(strip.querySelectorAll("button")).indexOf(target);
@@ -4221,6 +4372,7 @@
         els.searchFilter.focus();
         els.searchFilter.select();
       });
+      byId("quickViews").addEventListener("toggle", renderQuickViews);
       byId("moreFilters").addEventListener("toggle", renderControls);
       els.clearFilters.addEventListener("click", () => {
         clearFilters();
