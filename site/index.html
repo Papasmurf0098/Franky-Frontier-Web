@@ -503,6 +503,7 @@
     .share-view .section-note { margin: 0; overflow-wrap: anywhere; }
     .share-view input, .share-view textarea { flex: 1 1 100%; min-width: 0; max-width: 100%; color: var(--text); background: var(--glass-card); border: 0; box-shadow: var(--edge); padding: 10px 12px; border-radius: 9px; min-height: 44px; font-size: 16px; }
     .share-view textarea { min-height: 140px; max-height: 36vh; resize: vertical; }
+    #watchQuickReview, [data-watch-list] { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
     .share-view [role="status"] { flex-basis: 100%; }
     .wire-options.field { grid-template-columns: minmax(140px, 190px) minmax(130px, 180px) minmax(145px, 300px) auto auto; justify-content: start; align-items: center; gap: 10px; }
     .wire-options.field select { min-width: 0; font-size: .9rem; border-radius: 10px; }
@@ -1465,6 +1466,8 @@
             </section>
             <section class="panel glass" id="watchlist" aria-labelledby="watchTitle">
               <h3 class="panel-title" id="watchTitle" tabindex="-1">Watchlist</h3>
+              <button class="btn" id="watchQuickReview" type="button" aria-describedby="watchQuickReviewHint">Older high-priority leads</button>
+              <p class="filter-hint" id="watchQuickReviewHint">Saved High priority, last scanner review over 30 days ago. Replaces watch filters; not a deadline.</p>
               <details class="more-filters watch-refine" id="watchRefine">
                 <summary>Filter watchlist <span id="watchActive"></span></summary>
                 <div class="filter-grid">
@@ -1509,9 +1512,12 @@
               </div>
               <div class="share-view">
                 <button class="btn" type="button" data-share-view="watchlist" aria-describedby="watchlistShareHint">Copy Watchlist view</button>
-                <span class="section-note" id="watchlistShareHint">Link includes watch filters, search and Wire context scope.</span>
+                <button class="btn" id="copyWatchChecklist" type="button" disabled aria-describedby="watchlistShareHint">Copy follow-up checklist</button>
+                <span class="section-note" id="watchlistShareHint">Link includes filters, search and Wire scope; checklist omits search text.</span>
                 <p class="section-note" id="watchlistShareStatus" role="status" hidden></p>
                 <input id="watchlistShareLink" type="text" readonly aria-label="Watchlist view link" hidden>
+                <p class="section-note" id="watchChecklistStatus" role="status" hidden></p>
+                <textarea id="watchChecklistText" readonly aria-label="Watchlist follow-up checklist" hidden></textarea>
               </div>
               <p class="section-note" id="watchStatus" role="status"></p>
               <ul class="rail-list" id="watchGrid"></ul>
@@ -5047,11 +5053,30 @@
       return `<section class="watch-context-record"><p><b>${safeText(item.item)}</b> · ${safeText(item.category || "Watch")}</p>${watchBody(item, includeRadar)}</section>`;
     }
 
+    function watchRecordValues(url) {
+      const exact=exactSearchUrl(url);
+      if (!exact) return null;
+      return {query:exact,scope:(state.watchScope==="all"||watchUsesFullWire())?"all":"latest",
+        expanded:watchRowsFor(exact).length>WATCH_PREVIEW?"1":""};
+    }
+
+    function watchListLink(url) {
+      const values=watchRecordValues(url);
+      if (!values || !watchRowsFor(values.query).length) return "";
+      try { return makeSharedFragment("watchlist",values); } catch { return ""; }
+    }
+
+    function watchListAction(url) {
+      const link=watchListLink(url);
+      return link?`<a class="btn" data-watch-list href="${safeText(link)}">Open matching Watchlist items</a>`:"";
+    }
+
     function watchContextMarkup(item) {
       const rows = watchRowsFor(item.sourceUrl);
       return rows.length ? `<details class="watch-context">
         <summary>Watchlist context (${rows.length})</summary>
         <p class="watch-meta">Same recorded source URL, not confirmation.</p>
+        ${watchListAction(item.sourceUrl)}
         ${rows.map(row => watchContextRecord(row)).join("")}
       </details>` : "";
     }
@@ -5060,6 +5085,7 @@
       const rows = watchRowsFor(item.sourceUrl);
       return `<h2 id="findingTitle" tabindex="-1">Watchlist context</h2>
         <p class="card-note">Same recorded source URL, not confirmation. The Watchlist records what still needs checking.</p>
+        ${watchListAction(item.sourceUrl)}
         ${(rows.length ? rows : [item]).map(row => watchContextRecord(row, true)).join("")}`;
     }
 
@@ -5082,11 +5108,23 @@
         </li>`;
     }
 
+    function watchReviewShortcutFilters() {
+      return {...WATCH_DEFAULT_FILTERS,priority:"High",review:"older",sort:"oldest-review"};
+    }
+
+    function watchReviewShortcutCount(rows) {
+      return selectWatchRows(rows,watchReviewShortcutFilters()).matches.length;
+    }
+
     let previousWatchMarkup = null;
     function renderWatchlist() {
       const filters = state.watchFilters;
       const selection = selectWatchRows(state.watchlist, filters);
       const items = selection.matches;
+      byId("watchQuickReview").textContent=`Older high-priority leads (${watchReviewShortcutCount(state.watchlist)})`;
+      const copyButton=byId("copyWatchChecklist");
+      copyButton.disabled=!items.length;
+      copyButton.textContent=items.length?`Copy follow-up checklist (${Math.min(10,items.length)})`:"Copy follow-up checklist";
       const categories = [...new Set(state.watchlist.map(item => item.category).filter(Boolean))].sort((a,b) =>
         (WATCH_RANK[a] ?? 9) - (WATCH_RANK[b] ?? 9) || a.localeCompare(b));
       const choices = [[`All types (${selection.categoryTotal})`, ""],
@@ -6119,15 +6157,36 @@
       state.watchExpanded=false;
     }
 
+    function openWatchRecordList(url,source="",savedView=null) {
+      const exact=watchRecordValues(url);
+      if (!exact) { go("watchlist"); requestAnimationFrame(()=>byId("watchTitle").focus({preventScroll:true})); return; }
+      let fragment;
+      try { fragment=makeSharedFragment("watchlist",savedView||exact); }
+      catch {
+        savedView=null;
+        try { fragment=makeSharedFragment("watchlist",exact); }
+        catch {
+          // Long exact URLs still work in the current page even if too long for a share link.
+          assignWatchFilters(exact);
+          state.watchExpanded=exact.expanded==="1";
+          byId("watchRefine").open=true;
+          setWatchWireScope(exact.scope);
+        }
+      }
+      go(fragment?fragment.slice(1):"watchlist");
+      requestAnimationFrame(()=>{
+        const item=state.watchlist.find(row=>row.sourceUrl===exact.query && (!source||row.sourceLead===source));
+        const detail=item && [...byId("watchGrid").querySelectorAll("details[data-watch-id]")].find(row=>row.dataset.watchId===item.id);
+        if (!detail && savedView) { openWatchRecordList(url,source); return; }
+        if (detail) detail.open=true;
+        (detail?.querySelector("summary") || byId("watchTitle")).focus({preventScroll:true});
+        detail?.scrollIntoView({block:"start"});
+      });
+    }
+
     function openExactWatchSearch() {
-      const exact = exactSearchUrl(searchText());
-      if (!exact || !exactWatchSearchRows().length) return;
-      assignWatchFilters({query:exact});
-      byId("watchRefine").open = true;
-      renderWatchlist();
-      window.location.hash = "#watchlist";
-      showPage("radar", "watchlist");
-      byId("watchTitle").focus({preventScroll:true});
+      const exact=exactSearchUrl(searchText());
+      if (exact && exactWatchSearchRows().length) openWatchRecordList(exact);
     }
 
     function renderAll() {
@@ -6146,7 +6205,7 @@
     function applyData(data) {
       state.asOf = Date.now();
       const reloadFull = state.wireFull || wireLoadDisplay;
-      const reloadContext = reloadFull || state.watchScope==="all" || (state.watchScope!=="latest" && state.wireAll!==null) || Boolean(wireController);
+      const reloadContext = reloadFull || state.watchScope==="all" || state.wireAll!==null || Boolean(wireController);
       if (wireController) wireController.abort();
       wireController = null;
       wireLoadDisplay = false;
@@ -6764,6 +6823,56 @@
       }
     }
 
+    function buildWatchChecklist() {
+      const filters=state.watchFilters, matches=selectWatchRows(state.watchlist,filters).matches, items=matches.slice(0,10);
+      if (!items.length) return {count:0,total:0,text:""};
+      const labels=[];
+      if (filters.category) labels.push(`Type: ${shortlistLine(filters.category,160)}`);
+      if (filters.priority) labels.push(`Saved priority: ${filters.priority==="unknown"?"Not recorded":shortlistLine(filters.priority)}`);
+      if (filters.radar) labels.push(`Radar: ${filters.radar==="linked"?"Exact URL match":"No exact URL match"}`);
+      const wireLabels={linked:"Matching headline",unlinked:"No exact match in retained Wire",unknown:"Archive or identity unknown"};
+      if (Object.hasOwn(wireLabels,filters.wire)) labels.push(`Wire: ${wireLabels[filters.wire]}`);
+      const reviewLabel=WATCH_REVIEW_GROUPS.find(([key])=>key===filters.review)?.[1];
+      if (reviewLabel) labels.push(`Scanner review: ${reviewLabel}`);
+      if (filters.query) labels.push("Search applied (query omitted)");
+      const order=filters.sort==="newest"?"Newest added":filters.sort==="oldest-review"?"Oldest recorded review first":"Watch type first";
+      const lines=["Franky Frontier — Watchlist follow-up checklist",
+        `Snapshot: ${shortlistLine(state.meta.generatedAt)||"Unknown"}`,
+        `First ${items.length} of ${matches.length} matching saved watch items · ${order}`,
+        `Filters: ${labels.length?labels.join(" · "):"None"}`,
+        watchUsesFullWire()?"Wire context: all retained headlines checked.":"Wire context: latest headlines only; older matches unknown.",
+        "Saved scanner priority and review dates are not deadlines or personal review. Source matches are not confirmation; recheck the original sources."];
+      items.forEach((item,index)=>{
+        const priority=watchPriorityGroup(item), age=watchReviewAge(item), context=watchWireState(item);
+        const lead=shortlistLine(item.sourceLead), why=shortlistLine(hnAttentionText(item.why,item),180), needs=shortlistLine(item.needs,240);
+        const contextLabel=context.group==="linked"?"Matching Wire headline (exact URL and recorded publisher)":context.group==="unlinked"?"No exact match in retained Wire":"Archive or identity unknown";
+        lines.push("",`${index+1}. [ ] ${shortlistLine(item.item,220)||"Unnamed watch item"}`,
+          `   Saved watch priority: ${priority==="unknown"?"Not recorded":priority} · ${shortlistLine(item.category)||"Type not recorded"}`,
+          `   Last scanner review: ${age===null?"Date unavailable":item.lastReviewed+" ("+age+" days ago)"}`);
+        if (why) lines.push(`   Why watched: ${why}`);
+        lines.push(`   Needs confirmation: ${needs||"Not recorded"}`,
+          `   ${matchingWatchFinding(item)?"Same recorded Radar URL":"No exact Radar match"} · ${contextLabel}`);
+        if (lead) lines.push(`   Recorded source: ${lead}`);
+        const url=safeUrl(item.sourceUrl);
+        if (url) lines.push(`   Source URL: ${url}`);
+      });
+      return {count:items.length,total:matches.length,text:lines.join("\n")};
+    }
+
+    async function copyWatchChecklist() {
+      const {count,total,text}=buildWatchChecklist(), status=byId("watchChecklistStatus"), field=byId("watchChecklistText");
+      status.hidden=false;field.hidden=true;field.value="";
+      if (!count) { status.textContent="No matching watch items to copy."; return; }
+      try {
+        if (!navigator.clipboard || typeof navigator.clipboard.writeText!=="function") throw new Error("Clipboard unavailable");
+        await navigator.clipboard.writeText(text);
+        status.textContent=`Copied ${count} of ${total} matching watch items.`;
+      } catch {
+        status.textContent=`Select and copy the checklist of ${count} of ${total} matching watch items manually.`;
+        field.value=text;field.hidden=false;field.focus();field.select();
+      }
+    }
+
     function applySharedView(place) {
       const values = place.shared;
       if (place.sharePage==="watchlist") {
@@ -6895,11 +7004,20 @@
         (target || els.feedTitle).scrollIntoView({block:"center"});
       });
       document.addEventListener("click", event => {
+        const watchList=event.target.closest("a[data-watch-list]");
+        if (watchList && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+          event.preventDefault();
+          const values=parseViewHash(watchList.hash)?.shared;
+          const dialog=byId("findingDialog");
+          if (dialog.open) dialog.close();
+          if (values?.query) openWatchRecordList(values.query);
+          return;
+        }
         const watchLink = event.target.closest("a[data-watch-wire]");
         if (watchLink && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
           event.preventDefault();
           const values = parseViewHash(watchLink.hash)?.shared;
-          returnedWatch = values ? { url: values.recordUrl, source: values.recordSource } : null;
+          returnedWatch = values ? { url: values.recordUrl, source: values.recordSource,view:watchLink.closest("#watchlist")?currentSharedValues("watchlist"):null } : null;
           const dialog = byId("findingDialog");
           if (dialog.open) dialog.close();
           go(watchLink.hash.slice(1));
@@ -7144,14 +7262,8 @@
       });
       byId("returnWatchlist").addEventListener("click", () => {
         const exact = returnedWatch || { url: state.wireRecordUrl, source: state.wireRecordSource };
-        const item = state.watchlist.find(row => row.sourceUrl === exact.url && row.sourceLead === exact.source);
         returnedWatch = null;
-        go("watchlist");
-        requestAnimationFrame(() => {
-          const detail = item && [...byId("watchGrid").querySelectorAll("details[data-watch-id]")].find(row => row.dataset.watchId === item.id);
-          if (detail) detail.open = true;
-          (detail?.querySelector("summary") || byId("watchTitle")).focus();
-        });
+        openWatchRecordList(exact.url,exact.source,exact.view||null);
       });
       byId("watchArchive").addEventListener("click", () => {
         setWatchWireScope(watchUsesFullWire() || (state.watchScope!=="latest" && wireController) ? "latest" : "all");
@@ -7237,6 +7349,12 @@
           renderWatchlist();
         });
       });
+      byId("watchQuickReview").addEventListener("click",()=>{
+        assignWatchFilters(watchReviewShortcutFilters());
+        byId("watchRefine").open=true;
+        renderWatchlist();
+      });
+      byId("copyWatchChecklist").addEventListener("click",()=>void copyWatchChecklist());
       byId("clearWatchFilters").addEventListener("click", () => {
         assignWatchFilters();
         renderWatchlist();
