@@ -1200,6 +1200,7 @@
             <option value="30">Last 30 days</option>
           </select>
           <select id="wireDesk" aria-label="Filter by desk"><option value="">All desks</option></select>
+          <select id="wireEventType" aria-label="Filter by recorded source event type"><option value="">All event types</option></select>
           <select id="wireFamily" aria-label="Filter by recorded publisher family, not story subject" title="Recorded publisher family (not story subject)"><option value="">All publisher families</option></select>
           <select id="wireSource" aria-label="Filter by source, with matching headline counts"><option value="">All sources</option></select>
           <button type="button" class="btn" id="wireScored" aria-pressed="false">
@@ -1210,6 +1211,7 @@
           <button type="button" class="btn" id="wireObserved" aria-pressed="false" aria-describedby="wireObservationNote">Observed again <span id="wireObservedCount"></span></button>
           <button class="btn" id="resetWire" type="button" hidden>Clear filters</button>
         </div>
+        <p class="section-note" id="wireEventTypeNote" hidden>Source channel or recorded event type, not confirmation of availability or publication time. Some release feeds supply modification dates only.</p>
         <p class="section-note" id="wireFamilyNote" hidden>Publisher family groups recorded sources, not the subject of a story.</p>
         <div class="source-lookup" id="wireRunFilter" hidden>
           <p class="section-note" id="wireRunNote"></p>
@@ -2854,6 +2856,28 @@
       ["Hacker News: Claude, GPT and Gemini", "HN posted"]
     ]);
 
+    // Exact, documented channels; title mentions never change the event type.
+    const OFFICIAL_RELEASE_CHANNELS = new Set([
+      "Ollama Releases","Open WebUI Releases","ComfyUI Releases","Transformers Releases",
+      "Claude Code Releases","vLLM Releases","LLM CLI Releases","MLX Audio Releases",
+      "MCP Inspector Releases","Piper Releases","Hermes Agent Stable Releases"
+    ]);
+    const WIRE_EVENT_LABELS = {
+      release: "Official release channels", catalog: "Model catalog listings",
+      paper: "Featured research papers", discussion: "Hacker News posts",
+      repo: "GitHub repository creations", other: "Other recorded sources"
+    };
+    function wireEventType(item) {
+      const name=item?.sourceName;
+      if (OFFICIAL_RELEASE_CHANNELS.has(name)) return "release";
+      const event=SOURCE_EVENT_LABELS.get(name);
+      if (event==="Listed" || event==="Hub repo created") return "catalog";
+      if (event==="Featured") return "paper";
+      if (event==="HN posted") return "discussion";
+      if (event==="Repo created") return "repo";
+      return "other";
+    }
+
     function sourceEventLabel(item) {
       if (item.url && HN_SOURCES.has(item.sourceName) && (item.laterObservedAt ||
           (item.hnDiscussionPostedAt && item.hnDiscussionPostedAt !== item.publishedAt)))
@@ -3712,10 +3736,10 @@
 
     // Count what each source would show under every filter except the source itself.
     // This also provides the exact result pool, so the selector and results cannot disagree.
-    function selectWireRows(items, { source, family, desk, range, onlyScored, onlyWatched, onlyObserved, runId, recordUrl, recordSource }) {
+    function selectWireRows(items, { source, family, eventType, desk, range, onlyScored, onlyWatched, onlyObserved, runId, recordUrl, recordSource }) {
       const pool = [];
-      const sourceCounts = new Map(), familyCounts = new Map();
-      let scoredCount = 0, watchedCount = 0, observedCount = 0, potentialTotal = 0, familyTotal = 0;
+      const sourceCounts = new Map(), familyCounts = new Map(), eventCounts = new Map(Object.keys(WIRE_EVENT_LABELS).map(key=>[key,0]));
+      let scoredCount = 0, watchedCount = 0, observedCount = 0, potentialTotal = 0, familyTotal = 0, eventTotal = 0;
       for (const item of items) {
         const name = item.sourceName, familyName = recordedPublisherFamily(item);
         if (name && !sourceCounts.has(name)) sourceCounts.set(name, 0);
@@ -3726,24 +3750,29 @@
         const isObserved = Boolean(item.laterObservedAt);
         const sourceMatches = !source || name === source;
         const familyMatches = !family || familyName === family;
-        if (familyMatches && sourceMatches && isScored && (!onlyWatched || isWatched) && (!onlyObserved || isObserved)) scoredCount++;
-        if (familyMatches && sourceMatches && isWatched && (!onlyScored || isScored) && (!onlyObserved || isObserved)) watchedCount++;
-        if (familyMatches && sourceMatches && isObserved && (!onlyScored || isScored) && (!onlyWatched || isWatched)) observedCount++;
+        const event = wireEventType(item), eventMatches = !eventType || eventType===event;
+        if (eventMatches && familyMatches && sourceMatches && isScored && (!onlyWatched || isWatched) && (!onlyObserved || isObserved)) scoredCount++;
+        if (eventMatches && familyMatches && sourceMatches && isWatched && (!onlyScored || isScored) && (!onlyObserved || isObserved)) watchedCount++;
+        if (eventMatches && familyMatches && sourceMatches && isObserved && (!onlyScored || isScored) && (!onlyWatched || isWatched)) observedCount++;
         if ((onlyScored && !isScored) || (onlyWatched && !isWatched) || (onlyObserved && !isObserved)) continue;
-        if (familyMatches) {
+        if (eventMatches && familyMatches) {
           potentialTotal++;
           if (name) sourceCounts.set(name, sourceCounts.get(name) + 1);
         }
-        if (sourceMatches) {
+        if (eventMatches && sourceMatches) {
           familyTotal++;
           if (familyName) familyCounts.set(familyName,familyCounts.get(familyName)+1);
         }
-        if (sourceMatches && familyMatches) pool.push(item);
+        if (sourceMatches && familyMatches) {
+          eventTotal++;
+          eventCounts.set(event,eventCounts.get(event)+1);
+          if (eventMatches) pool.push(item);
+        }
       }
-      return { pool, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal, familyCounts, familyTotal };
+      return { pool, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal, familyCounts, familyTotal,eventCounts,eventTotal };
     }
 
-    function renderWireOptions(sourceCounts, potentialTotal, familyCounts = new Map(), familyTotal = 0) {
+    function renderWireOptions(sourceCounts, potentialTotal, familyCounts = new Map(), familyTotal = 0, eventCounts=new Map(),eventTotal=0) {
       const select = byId("wireSource");
       const current = select.value;
       const choices = [["All sources (" + potentialTotal + ")", ""]];
@@ -3758,6 +3787,11 @@
         select.replaceChildren(...choices.map(([label, value]) => new Option(label, value)));
         select.value = current;
       }
+      const eventSelect=byId("wireEventType");
+      if (eventSelect) renderCountedOptions(eventSelect,[
+        [`All event types (${eventTotal})`,""],
+        ...Object.entries(WIRE_EVENT_LABELS).map(([key,label])=>[`${label} (${eventCounts.get(key)||0})`,key])
+      ],eventSelect.value);
       const familySelect = byId("wireFamily");
       if (familySelect) {
         const currentFamily=familySelect.value;
@@ -3785,6 +3819,7 @@
       byId("wireDesk").value = "";
       byId("wireSource").value = "";
       if (byId("wireFamily")) byId("wireFamily").value="";
+      if (byId("wireEventType")) byId("wireEventType").value="";
     }
 
     function chooseWireSource(source) {
@@ -3802,11 +3837,11 @@
       select.value=family||"";
     }
 
-    function openWire({ days, desk, source, family, range, anchor, retained = false, search = "", runId = "" } = {}) {
+    function openWire({ days, desk, source, family, eventType, range, anchor, retained = false, search = "", runId = "" } = {}) {
       resetWire();
       state.wireRun = scanRunId(runId);
       // Home charts and source counts describe the fast latest view, not the full archive.
-      if (!retained && (days || desk || source || family || range || state.page === "home") && (state.wireFull || wireController)) useLatestWire();
+      if (!retained && (days || desk || source || family || eventType || range || state.page === "home") && (state.wireFull || wireController)) useLatestWire();
       els.searchFilter.value = state.filters.search = search;
       if (range) {
         const option = new Option(range.label, "slot");
@@ -3818,6 +3853,7 @@
       byId("wireDesk").value = desk || "";
       chooseWireSource(source);
       chooseWireFamily(family);
+      if (byId("wireEventType")) byId("wireEventType").value=eventType||"";
       renderFilteredViews();
       go(anchor || "wire");
       if (retained) void expandWire();
@@ -3873,7 +3909,9 @@
       const searching = isSearching();
       const period = byId("wirePeriod").value;
       const range = period === "slot" ? state.range : period ? periodRange(Number(period)) : null;
-      const source = byId("wireSource").value, family = byId("wireFamily")?.value || "";
+      const source = byId("wireSource").value, family = byId("wireFamily")?.value || "", eventType=byId("wireEventType")?.value||"";
+      const eventNote=byId("wireEventTypeNote");
+      if (eventNote) eventNote.hidden=!eventType;
       const familyNote=byId("wireFamilyNote");
       if (familyNote) familyNote.hidden=!family;
       const deskId = byId("wireDesk").value;
@@ -3883,9 +3921,9 @@
       const onlyObserved = observedButton.getAttribute("aria-pressed") === "true";
       const observationAvailable = state.meta.schemaVersion === DATA_SCHEMA_VERSION;
       const runId = state.wireRun, recordUrl = state.wireRecordUrl, recordSource = state.wireRecordSource;
-      const filtered = Boolean(searching || range || source || family || deskId || onlyScored || onlyWatched || onlyObserved || runId || recordUrl);
+      const filtered = Boolean(searching || range || source || family || eventType || deskId || onlyScored || onlyWatched || onlyObserved || runId || recordUrl);
       const items = wireHeadlines();
-      const { pool: matchedPool, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal, familyCounts, familyTotal } = selectWireRows(items, { source, family, desk: deskId, range, onlyScored, onlyWatched, onlyObserved, runId, recordUrl, recordSource });
+      const { pool: matchedPool, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal, familyCounts, familyTotal,eventCounts,eventTotal } = selectWireRows(items, { source, family, eventType, desk: deskId, range, onlyScored, onlyWatched, onlyObserved, runId, recordUrl, recordSource });
       const byObservation = onlyObserved && observationAvailable && state.wireObservationOrder === "latest";
       const pool = wireDisplayRows(matchedPool, byObservation);
       byId("wireObservationOrderField").hidden = !onlyObserved || !observationAvailable;
@@ -3910,7 +3948,7 @@
         byId("wireRecordNote").textContent = recordUrl
           ? `Exact saved headline URL and recorded publisher: ${recordSource}. ${state.wireFull ? "Full retained Wire loaded." : "Latest view only; older matches may require loading the full Wire."}` : "";
       }
-      renderWireOptions(sourceCounts, potentialTotal, familyCounts, familyTotal);
+      renderWireOptions(sourceCounts, potentialTotal, familyCounts, familyTotal,eventCounts,eventTotal);
       const total = items.length;
       const sources = new Set(pool.map(item => item.sourceName).filter(Boolean)).size;
       const desks = DESKS.filter(desk => !filtered || pool.some(item => item.desk === desk.id));
@@ -5060,6 +5098,35 @@
       return { attempts, exact, nameOnly, exactCount, nameCount, other, notListed, missing };
     }
 
+    function sourceCandidateEvidence(source, evidence = sourceRecentEvidence(source)) {
+      const raw = source.recent_checks?.candidate_metrics;
+      if (!evidence || !raw || typeof raw!=="object" || Array.isArray(raw)) return null;
+      const parse = (value,reads) => {
+        if (!value || typeof value!=="object" || Array.isArray(value)) return null;
+        const {checks,missing,seen,candidates,zero}=value;
+        if ([checks,missing,seen,candidates,zero].some(x=>scanCount(x)===null) ||
+            checks+missing!==reads || zero>checks || candidates>seen ||
+            (checks===0 && (seen!==0 || candidates!==0 || zero!==0)) ||
+            (zero===checks && candidates!==0)) return null;
+        return {checks,missing,seen,candidates,zero};
+      };
+      const exact=parse(raw.exact,evidence.exact.read),nameOnly=parse(raw.name_only,evidence.nameOnly.read);
+      return exact || nameOnly ? {exact,nameOnly} : null;
+    }
+
+    function sourceCandidateMarkup(source,evidence) {
+      const counts=sourceCandidateEvidence(source,evidence);
+      if (!counts) return "";
+      const line=(label,v)=>{
+        if (!v) return "";
+        const available=v.checks ? `${v.seen.toLocaleString()} examined · ${v.candidates.toLocaleString()} passed forward · ${v.zero} of ${v.checks} successful reads passed no candidates forward.` : "No usable counts recorded.";
+        const missing=v.missing ? ` ${v.missing} successful read${v.missing===1?"":"s"} with counts unavailable.` : "";
+        return `<p><b>${label}:</b> ${available}${missing}</p>`;
+      };
+      return `<p class="watch-meta">Source-level candidate counts before global scoring and de-duplication, not final published outputs. Read outcomes may include partial article errors; source limits differ.</p>
+        ${line("Exact URL candidates",counts.exact)}${line("Name-only candidates",counts.nameOnly)}`;
+    }
+
     function sourceHistoryIssueCount(source) {
       const evidence = sourceRecentEvidence(source);
       if (!evidence || !(evidence.exactCount + evidence.nameCount)) return null;
@@ -5080,6 +5147,7 @@
         <p>Across ${attempts} saved scan attempts, not actual job activity.</p>
         <p><b>Exact configured URL:</b> ${safeText(line(exact))}</p>
         <p><b>Matching recorded name only:</b> ${safeText(line(nameOnly))}${nameCount ? ". Older records lack the URL; source continuity is not verified." : "."}</p>
+        ${sourceCandidateMarkup(source,evidence)}
         ${other ? `<p>${other} different or unverified URL excluded.</p>` : ""}
         ${notListed ? `<p>${notListed} attempts did not list this source name.</p>` : ""}
         ${missing ? `<p>${missing} attempts with coverage unavailable.</p>` : ""}
@@ -5622,7 +5690,7 @@
       layout: ["cards", "list"]
     };
     const SHARE_WIRE_ENUMS = {
-      period: ["1", "7", "30", "slot"], desk: DESK_IDS,
+      period: ["1", "7", "30", "slot"], desk: DESK_IDS, eventType: Object.keys(WIRE_EVENT_LABELS),
       scope: ["all"], scored: ["1"], watched: ["1"], observed: ["1"], observationOrder: ["latest"], summaries: ["0"], precise: ["1"]
     };
 
@@ -5851,7 +5919,7 @@
       if (page === "radar") return { ...state.filters, sort: state.sort, layout: state.layout };
       const period = byId("wirePeriod").value;
       const values = {
-        period, desk: byId("wireDesk").value, source: byId("wireSource").value, family: byId("wireFamily")?.value||"",
+        period, desk: byId("wireDesk").value, source: byId("wireSource").value, family: byId("wireFamily")?.value||"", eventType: byId("wireEventType")?.value||"",
         scored: byId("wireScored").getAttribute("aria-pressed") === "true" ? "1" : "",
         watched: byId("wireWatched").getAttribute("aria-pressed") === "true" ? "1" : "",
         observed: byId("wireObserved").getAttribute("aria-pressed") === "true" ? "1" : "",
@@ -6011,6 +6079,7 @@
         byId("wireDesk").value = values.desk || "";
         chooseWireSource(values.source);
         chooseWireFamily(values.family);
+        if (byId("wireEventType")) byId("wireEventType").value=values.eventType||"";
         byId("wireScored").setAttribute("aria-pressed", String(values.scored === "1"));
         byId("wireWatched").setAttribute("aria-pressed", String(values.watched === "1"));
         byId("wireObserved").setAttribute("aria-pressed", String(values.observed === "1"));

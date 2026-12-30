@@ -60,7 +60,8 @@ def source_outcomes(raw) -> Optional[List[Dict]]:
                 bucket = "invalid_timing"
             elif retry:
                 bucket = "server_wait"
-        result.append({"name": name, "bucket": bucket, "url": row.get("url")})
+        result.append({"name": name, "bucket": bucket, "url": row.get("url"),
+                       "seen": safe_count(row.get("seen")), "emitted": safe_count(row.get("emitted"))})
     return result
 
 
@@ -88,7 +89,8 @@ def summarize_source_history(rows: List[Dict], configs: List[Dict]) -> Dict[str,
     by_name = {source["name"]: source["url"] for source in active
                if name_counts[source["name"].casefold()] == 1 and url_counts[source["url"]] == 1}
     stats = {url: {"attempts": 0, "exact": dict.fromkeys(BUCKETS, 0), "name_only": dict.fromkeys(BUCKETS, 0),
-                  "other_url": 0, "not_listed": 0, "missing_coverage": 0} for url in by_name.values()}
+                  "other_url": 0, "not_listed": 0, "missing_coverage": 0,
+                  "candidate_metrics": {}} for url in by_name.values()}
     attempts = missing = 0
     for row in rows:
         run_id = row.get("run_id")
@@ -104,10 +106,24 @@ def summarize_source_history(rows: List[Dict], configs: List[Dict]) -> Dict[str,
             if not url:
                 continue
             recorded = outcome["url"]
-            if recorded == url:
-                stats[url]["exact"][outcome["bucket"]] += 1
-            elif recorded in (None, ""):
-                stats[url]["name_only"][outcome["bucket"]] += 1
+            group = "exact" if recorded == url else "name_only" if recorded in (None, "") else ""
+            if group:
+                stats[url][group][outcome["bucket"]] += 1
+                if outcome["bucket"] == "read":
+                    # These are source collector counts, before global scoring,
+                    # retention and de-duplication, with different per-source caps.
+                    metric = stats[url]["candidate_metrics"].setdefault(group,
+                        {"checks": 0, "missing": 0, "seen": 0, "candidates": 0, "zero": 0})
+                    seen, candidates = outcome["seen"], outcome["emitted"]
+                    if (seen is None or candidates is None or candidates > seen
+                            or safe_count(metric["seen"] + seen) is None
+                            or safe_count(metric["candidates"] + candidates) is None):
+                        metric["missing"] += 1
+                    else:
+                        metric["checks"] += 1
+                        metric["seen"] += seen
+                        metric["candidates"] += candidates
+                        metric["zero"] += int(candidates == 0)
             else:
                 # A historical name can outlive a changed feed URL. Do not
                 # transfer that result to the currently configured source.
@@ -115,6 +131,8 @@ def summarize_source_history(rows: List[Dict], configs: List[Dict]) -> Dict[str,
     for result in stats.values():
         result["attempts"] = attempts
         result["missing_coverage"] = missing
+        if not result["candidate_metrics"]:
+            result.pop("candidate_metrics")
         result["not_listed"] = attempts - missing - result["other_url"] - sum(result["exact"].values()) - sum(result["name_only"].values())
     return stats
 
