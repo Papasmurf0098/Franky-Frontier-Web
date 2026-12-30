@@ -95,3 +95,19 @@ class DocumentedToolConnections(unittest.TestCase):
           state.sources=[];assert.equal(configuredToolReleaseSource(comfy),"");
           state.tools=[webui,comfy];assert.equal(toolConnectionRows(webui).length,0);
         """)
+
+    def test_mlx_lm_and_whisper_cpp_are_distinct_tools_not_release_or_provider_claims(self):
+        self.check("""
+          const lm={id:"mlx-lm",name:"MLX-LM",access:"Laptop | Code | Runs locally | Apple Silicon-focused"},
+            whisper={id:"whisper",name:"Whisper",access:"Laptop | Code | Runs locally"},
+            cpp={id:"whisper-cpp",name:"whisper.cpp",access:"Laptop | Code | Runs locally"};
+          state.tools=[lm,whisper,cpp];
+          assert.equal(TOOL_NEWS_TERMS.get(lm.id),"MLX-LM");
+          assert.equal(TOOL_NEWS_TERMS.get(cpp.id),"whisper.cpp");
+          assert.equal(TOOL_RELEASE_SOURCES.has(lm.id),false);
+          assert.equal(TOOL_RELEASE_SOURCES.has(cpp.id),false);
+          assert.equal(toolConnectionRows(lm).length,0);
+          assert.equal(toolConnectionRows(cpp).length,0);
+          assert.deepEqual(selectToolRows(state.tools,"","platform:apple-silicon").map(x=>x.id),["mlx-lm"]);
+          assert.equal(selectToolRows(state.tools,"","","whisper.cpp")[0].id,"whisper-cpp");
+        """)

@@ -209,6 +209,22 @@
       "core_use_case": "Build repeatable node-based workflows for image and supported multimodal generation",
       "accessibility": "Laptop | Low-code | Runs locally",
       "why_foundational": "Visual workflow editor and inference engine with supported local Desktop/manual setups, including Apple Silicon. Workflows need compatible model files, assets, custom nodes and dependencies; hardware and runtime support depend on the workflow. Custom nodes execute code, so use trusted packages and review permissions; partner API nodes and Comfy Cloud can transmit data or require credits. No verified model fit, output quality or offline setup.\nOfficial source: https://docs.comfy.org/"
+    },
+    {
+      "tool_id": "mlx-lm",
+      "tool_name": "MLX-LM",
+      "category": "Local models",
+      "core_use_case": "Run, quantize and experiment with compatible language models on Apple Silicon",
+      "accessibility": "Laptop | Code | Runs locally | Apple Silicon-focused",
+      "why_foundational": "Python and CLI toolkit for Apple Silicon text generation, supported model conversion, prompt caching and fine-tuning. Obtain compatible weights separately; RAM, context and tuning needs vary. Check model licenses, remote-code trust and installed macOS/runtime requirements. The optional HTTP server is not recommended for production because its security checks are basic; keep access restricted. No hardware-fit or offline-setup guarantee.\nOfficial source: https://github.com/ml-explore/mlx-lm"
+    },
+    {
+      "tool_id": "whisper-cpp",
+      "tool_name": "whisper.cpp",
+      "category": "Speech",
+      "core_use_case": "Transcribe compatible audio locally using the C/C++ implementation of Whisper",
+      "accessibility": "Laptop | Code | Runs locally",
+      "why_foundational": "Distinct from the original Python Whisper implementation: C/C++ local automatic speech recognition with supported CPU/GPU builds, including Apple Silicon Metal and optional Core ML. Obtain supported model files and check the installed CLI's audio format and dependencies; quantization and language/model choices can affect accuracy. A local server or recording integration needs appropriate access controls. No measured speed, accuracy or hardware-fit claim.\nOfficial source: https://github.com/ggml-org/whisper.cpp"
     }
   ]
 }
