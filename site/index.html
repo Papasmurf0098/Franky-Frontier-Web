@@ -1477,6 +1477,11 @@
                     <select id="watchCategory"><option value="">All types</option></select>
                   </div>
                   <div class="field">
+                    <label for="watchPriority">Saved watch priority</label>
+                    <select id="watchPriority"><option value="">Any watch priority</option></select>
+                    <p class="filter-hint">Recorded scanner priority, not confirmed importance.</p>
+                  </div>
+                  <div class="field">
                     <label for="watchRadar">Matching Radar record</label>
                     <select id="watchRadar"><option value="">All watch items</option></select>
                     <p class="filter-hint">An exact source URL match does not confirm the claim.</p>
@@ -1501,6 +1506,12 @@
               <div class="watch-archive">
                 <button class="btn" id="watchArchive" type="button" disabled aria-describedby="watchArchiveNote">Check retained Wire context</button>
                 <p class="section-note" id="watchArchiveNote" role="status"></p>
+              </div>
+              <div class="share-view">
+                <button class="btn" type="button" data-share-view="watchlist" aria-describedby="watchlistShareHint">Copy Watchlist view</button>
+                <span class="section-note" id="watchlistShareHint">Link includes watch filters, search and Wire context scope.</span>
+                <p class="section-note" id="watchlistShareStatus" role="status" hidden></p>
+                <input id="watchlistShareLink" type="text" readonly aria-label="Watchlist view link" hidden>
               </div>
               <p class="section-note" id="watchStatus" role="status"></p>
               <ul class="rail-list" id="watchGrid"></ul>
@@ -1699,6 +1710,7 @@
 
     const RADAR_DEFAULT_FILTERS = Object.freeze({ view: "all", runId: "", sinceRun: "", sinceGroup: "", priority: "", status: "", access: "", barrier: "", category: "", mention: "", task: "", source: "", family: "", tier: "", period: "", repeat: "", watch: "", license: "", gate: "", homeScore: "", context: "", search: "" });
 
+    const WATCH_DEFAULT_FILTERS=Object.freeze({query:"",category:"",priority:"",radar:"",wire:"",review:"",sort:""});
     const state = {
       page: "home",
       headlines: [],
@@ -1714,7 +1726,8 @@
       toolFilter: "",
       toolAccessFilter: "",
       toolQuery: "",
-      watchFilters: { query: "", category: "", radar: "", wire: "", review: "", sort: "" },
+      watchFilters: {...WATCH_DEFAULT_FILTERS},
+      watchScope: "auto",
       deskShown: {},
       timeline: false,
       wireObservationOrder: "event",
@@ -3786,20 +3799,36 @@
         latestWireNote);
     }
 
+    function watchUsesFullWire() {
+      return state.watchScope!=="latest" && state.wireAll!==null;
+    }
+
     function updateWatchArchive() {
       const button = byId("watchArchive"), note = byId("watchArchiveNote");
       if (button && note) {
-        const moveFocus = state.wireAll !== null && document.activeElement === button;
-        button.hidden = state.wireAll !== null;
-        if (moveFocus) byId("watchTitle")?.focus({ preventScroll: true });
+        const complete=watchUsesFullWire(), pending=state.watchScope!=="latest" && Boolean(wireController);
+        button.hidden=false;
         button.disabled = !state.meta.generatedAt;
-        button.textContent = wireController ? "Cancel loading Wire context" : "Check retained Wire context";
-        const message = state.wireAll !== null
-          ? `All ${state.wireAll.length.toLocaleString()} retained headlines checked for exact Watchlist matches.`
-          : watchArchiveMessage || "Latest headlines checked. Older retained matches are unknown until the full Wire loads.";
+        button.textContent = complete ? "Use latest Wire context" : pending ? "Use latest Wire context" :
+          state.wireAll!==null?"Use retained Wire context":"Check retained Wire context";
+        const message = complete ? `All ${state.wireAll.length.toLocaleString()} retained headlines checked for exact Watchlist matches.` :
+          state.watchScope==="latest" && state.wireAll!==null ? "Latest Wire context selected; retained context is available but not selected." :
+          state.watchScope==="latest" ? "Latest headlines checked. Older retained matches are unknown." :
+          watchArchiveMessage || "Latest headlines checked. Older retained matches are unknown until the full Wire loads.";
         if (note.textContent !== message) note.textContent = message;
       }
       if (byId("watchGrid")) renderWatchlist();
+    }
+
+    function setWatchWireScope(scope) {
+      state.watchScope=scope==="all"?"all":"latest";
+      if (state.watchScope==="all") {
+        updateWatchArchive();
+        void expandWire(false);
+      } else {
+        if (wireController && !wireLoadDisplay) useLatestWire();
+        else updateWatchArchive();
+      }
     }
 
     function useLatestWire(message = "") {
@@ -4906,7 +4935,7 @@
     let watchWireIndexRows = null, watchWireIndex = new Map();
     function watchWireState(item) {
       const url = item.sourceUrl, source = item.sourceLead;
-      const complete = state.wireAll !== null;
+      const complete = watchUsesFullWire();
       const rows = complete ? state.wireAll : state.headlines;
       if (!safeUrl(url) || typeof source !== "string" || !source.trim()) return { group: "unknown", row: null };
       if (watchWireIndexRows !== rows) {
@@ -4940,11 +4969,15 @@
       return age === null ? "unknown" : age <= 7 ? "recent" : age <= 30 ? "month" : "older";
     }
 
+    function watchPriorityGroup(item) {
+      return Object.hasOwn(PRIORITY_RANK,item.priority)?item.priority:"unknown";
+    }
+
     function selectWatchRows(rows, filters) {
-      const { query, category, radar, wire, review, sort } = filters;
+      const { query, category, priority, radar, wire, review, sort } = filters;
       const exact = exactSearchUrl(query);
       const terms = exact ? [] : String(query || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
-      const categoryCounts = new Map(), reviewCounts = new Map(), wireCounts = new Map(), ages = new Map();
+      const categoryCounts = new Map(), priorityCounts=new Map(), reviewCounts = new Map(), wireCounts = new Map(), ages = new Map();
       const matches = [];
       let categoryTotal = 0, linkedCount = 0, unlinkedCount = 0;
       for (const item of rows) {
@@ -4955,29 +4988,31 @@
         }
         const linked = Boolean(matchingWatchFinding(item));
         const categoryOK = !category || item.category === category;
+        const priorityGroup=watchPriorityGroup(item), priorityOK=!priority || priority===priorityGroup;
         const radarOK = !radar || (radar === "linked" ? linked : !linked);
         const age = watchReviewAge(item), group = watchReviewGroup(age);
         ages.set(item, age);
         const reviewOK = !review || group === review;
         const wireGroup = watchWireState(item).group;
         const wireOK = !wire || wire === wireGroup;
-        if (radarOK && reviewOK && wireOK) {
+        if (priorityOK && radarOK && reviewOK && wireOK) {
           categoryTotal++;
           if (item.category) categoryCounts.set(item.category, (categoryCounts.get(item.category) || 0) + 1);
         }
-        if (categoryOK && reviewOK && wireOK) {
+        if (categoryOK && priorityOK && reviewOK && wireOK) {
           if (linked) linkedCount++;
           else unlinkedCount++;
         }
-        if (categoryOK && radarOK && wireOK) reviewCounts.set(group, (reviewCounts.get(group) || 0) + 1);
-        if (categoryOK && radarOK && reviewOK) wireCounts.set(wireGroup, (wireCounts.get(wireGroup) || 0) + 1);
-        if (categoryOK && radarOK && reviewOK && wireOK) matches.push(item);
+        if (categoryOK && radarOK && reviewOK && wireOK) priorityCounts.set(priorityGroup,(priorityCounts.get(priorityGroup)||0)+1);
+        if (categoryOK && priorityOK && radarOK && wireOK) reviewCounts.set(group, (reviewCounts.get(group) || 0) + 1);
+        if (categoryOK && priorityOK && radarOK && reviewOK) wireCounts.set(wireGroup, (wireCounts.get(wireGroup) || 0) + 1);
+        if (categoryOK && priorityOK && radarOK && reviewOK && wireOK) matches.push(item);
       }
       matches.sort((a, b) =>
         (sort === "oldest-review" ? (ages.get(b) ?? -1) - (ages.get(a) ?? -1) : 0) ||
         (sort === "newest" ? 0 : (WATCH_RANK[a.category] ?? 9) - (WATCH_RANK[b.category] ?? 9)) ||
         String(b.dateAdded || "").localeCompare(String(a.dateAdded || "")));
-      return { matches, categoryCounts, categoryTotal, linkedCount, unlinkedCount, reviewCounts, wireCounts };
+      return { matches, categoryCounts, categoryTotal, priorityCounts, linkedCount, unlinkedCount, reviewCounts, wireCounts };
     }
 
     function watchDate(label, value) {
@@ -4997,6 +5032,7 @@
       return `
         <div class="watch-body">
           ${meta ? `<p class="watch-meta">${meta}</p>` : ""}
+          <p class="watch-meta">Saved watch priority: ${watchPriorityGroup(item)==="unknown"?"Not recorded":safeText(watchPriorityGroup(item))}</p>
           ${item.why ? `<p>${safeText(hnAttentionText(item.why, item))}</p>` : ""}
           ${item.needs ? `<p><b>Needs confirmation:</b> ${safeText(item.needs)}</p>` : ""}
           ${item.category === "Momentum" ? '<p class="watch-meta">Momentum reflects title similarity, not independent confirmation.</p>' : ""}
@@ -5057,6 +5093,9 @@
         ...categories.map(name => [`${name} (${selection.categoryCounts.get(name) || 0})`, name])];
       if (filters.category && !categories.includes(filters.category)) choices.push([`${filters.category} (not in this edition)`, filters.category]);
       renderCountedOptions(byId("watchCategory"), choices, filters.category);
+      const priorityTotal=[...selection.priorityCounts.values()].reduce((a,b)=>a+b,0);
+      renderCountedOptions(byId("watchPriority"),[[`Any watch priority (${priorityTotal})`,""],
+        ...["High","Medium","Low","unknown"].map(key=>[`${key==="unknown"?"Not recorded":key} (${selection.priorityCounts.get(key)||0})`,key])],filters.priority||"");
       renderCountedOptions(byId("watchRadar"), [
         [`All watch items (${selection.linkedCount + selection.unlinkedCount})`, ""],
         [`Also on Radar (${selection.linkedCount})`, "linked"],
@@ -5066,7 +5105,7 @@
       renderCountedOptions(byId("watchWire"), [
         [`Any Wire context (${wireTotal})`, ""],
         [`Matching Wire headline (${selection.wireCounts.get("linked")||0})`, "linked"],
-        [state.wireAll !== null ? `No exact match in full Wire (${selection.wireCounts.get("unlinked")||0})` : "No exact match — load full Wire", "unlinked"],
+        [watchUsesFullWire() ? `No exact match in full Wire (${selection.wireCounts.get("unlinked")||0})` : "No exact match — load full Wire", "unlinked"],
         [`Archive or identity unknown (${selection.wireCounts.get("unknown")||0})`, "unknown"]
       ], filters.wire || "");
       const reviewTotal = [...selection.reviewCounts.values()].reduce((a,b)=>a+b,0);
@@ -6072,13 +6111,18 @@
       }
     }
 
+    function assignWatchFilters(values={}) {
+      state.watchFilters={...WATCH_DEFAULT_FILTERS};
+      for (const key of Object.keys(state.watchFilters)) if (Object.hasOwn(values,key)) state.watchFilters[key]=values[key];
+      byId("watchSearch").value=state.watchFilters.query;
+      byId("watchSort").value=state.watchFilters.sort;
+      state.watchExpanded=false;
+    }
+
     function openExactWatchSearch() {
       const exact = exactSearchUrl(searchText());
       if (!exact || !exactWatchSearchRows().length) return;
-      state.watchFilters = { query: exact, category: "", radar: "", wire: "", review: "", sort: "" };
-      byId("watchSearch").value = exact;
-      ["watchCategory", "watchRadar", "watchWire", "watchReview", "watchSort"].forEach(id => { byId(id).value = ""; });
-      state.watchExpanded = false;
+      assignWatchFilters({query:exact});
       byId("watchRefine").open = true;
       renderWatchlist();
       window.location.hash = "#watchlist";
@@ -6102,7 +6146,7 @@
     function applyData(data) {
       state.asOf = Date.now();
       const reloadFull = state.wireFull || wireLoadDisplay;
-      const reloadContext = reloadFull || state.wireAll !== null || Boolean(wireController);
+      const reloadContext = reloadFull || state.watchScope==="all" || (state.watchScope!=="latest" && state.wireAll!==null) || Boolean(wireController);
       if (wireController) wireController.abort();
       wireController = null;
       wireLoadDisplay = false;
@@ -6336,6 +6380,9 @@
       sort: ["top", "newest", "home"],
       layout: ["cards", "list"]
     };
+    const SHARE_WATCH_ENUMS={priority:["High","Medium","Low","unknown"],radar:["linked","unlinked"],
+      wire:["linked","unlinked","unknown"],review:["recent","month","older","unknown"],
+      sort:["newest","oldest-review"],scope:["all","latest"],expanded:["1"]};
     const SHARE_WIRE_ENUMS = {
       period: ["1", "7", "30", "slot"], desk: DESK_IDS, eventType: Object.keys(WIRE_EVENT_LABELS),
       scope: ["all"], scored: ["1"], watched: ["1"], observed: ["1"], observationOrder: ["latest","capture"], summaries: ["0"], precise: ["1"]
@@ -6371,8 +6418,9 @@
         hash === "scan-history" ? { page: "sources", anchor: "scanHistory" } :
         ["findings", "scan-memo", "watchlist", "tools"].includes(hash) ? { page: "radar", anchor: hash } : null;
       if (question < 0) return place;
-      if (!["radar", "wire", "timeline"].includes(hash)) return null;
-      const invalid = { ...place, invalidView: true };
+      if (!["radar", "wire", "timeline","watchlist"].includes(hash)) return null;
+      const watch=hash==="watchlist";
+      const invalid = { ...place, ...(watch?{sharePage:"watchlist"}:{}), invalidView: true };
       if (raw.length > SHARE_MAX_HASH) return invalid;
       const query = raw.slice(question + 1);
       try { decodeURIComponent(query.replace(/\+/g, " ")); }
@@ -6382,13 +6430,19 @@
       const keys = new Set();
       const values = {};
       const radar = hash === "radar";
-      const enums = radar ? SHARE_RADAR_ENUMS : SHARE_WIRE_ENUMS;
+      const enums = watch ? SHARE_WATCH_ENUMS : radar ? SHARE_RADAR_ENUMS : SHARE_WIRE_ENUMS;
       for (const [key, value] of params) {
         if (keys.has(key)) return invalid;
         keys.add(key);
         if (key === "v") continue;
         if (Object.hasOwn(enums, key)) {
           if (!enums[key].includes(value)) return invalid;
+        } else if (watch) {
+          if (key==="query") {
+            if (!validShareText(value,exactSearchUrl(value)?2048:SHARE_MAX_SEARCH)) return invalid;
+          } else if (key==="category") {
+            if (!validShareText(value,160)) return invalid;
+          } else return invalid;
         } else if (key === "search") {
           if (!validShareText(value, SHARE_MAX_SEARCH)) return invalid;
         } else if (!radar && key === "recordUrl") {
@@ -6406,6 +6460,7 @@
         } else return invalid;
         values[key] = value;
       }
+      if (watch) return {...place,sharePage:"watchlist",shared:values};
       if (values.runId && values.sinceRun || values.sinceGroup && !values.sinceRun) return invalid;
       if (!radar) {
         if (Boolean(values.recordUrl) !== Boolean(values.recordSource)) return invalid;
@@ -6455,9 +6510,9 @@
       if (place) {
         if (place.invalidView || place.shared) {
           if (place.invalidView) {
-            setShareStatus(place.page, "This view link is invalid or unsupported. Filters were not changed.");
+            setShareStatus(place.sharePage||place.page, "This view link is invalid or unsupported. Filters were not changed.");
           } else if (!hasData) {
-            setShareStatus(place.page, "Waiting for scan data before opening the shared view.");
+            setShareStatus(place.sharePage||place.page, "Waiting for scan data before opening the shared view.");
           } else {
             applySharedView(place);
           }
@@ -6566,6 +6621,7 @@
     }
 
     function currentSharedValues(page) {
+      if (page==="watchlist") return {...state.watchFilters,scope:(state.watchScope==="all" || watchUsesFullWire())?"all":"latest",expanded:state.watchExpanded?"1":""};
       if (page === "radar") return { ...state.filters, sort: state.sort, layout: state.layout };
       const period = byId("wirePeriod").value;
       const values = {
@@ -6710,6 +6766,14 @@
 
     function applySharedView(place) {
       const values = place.shared;
+      if (place.sharePage==="watchlist") {
+        assignWatchFilters(values);
+        state.watchExpanded=values.expanded==="1";
+        byId("watchRefine").open=Object.values(state.watchFilters).some(Boolean);
+        setWatchWireScope(values.scope==="all"?"all":"latest");
+        setShareStatus("watchlist","Opened shared Watchlist. Results use the current scan and scanner review age is recalculated.");
+        return;
+      }
       if (place.page === "radar") {
         assignRadarFilters(values, true);
         state.sort = values.sort || "top";
@@ -6893,7 +6957,7 @@
           toggleCompare(target.dataset.compareKey || target.dataset.removeCompare);
           renderComparison();
           syncCompareButtons();
-        } else if (target.dataset.shareView === "wire" || target.dataset.shareView === "radar") {
+        } else if (["wire","radar","watchlist"].includes(target.dataset.shareView)) {
           void copySharedView(target.dataset.shareView);
         } else if (target.hasAttribute("data-tool-guide")) {
           const guide=releaseGuideForSource(byId("wireSource").value);
@@ -7090,8 +7154,7 @@
         });
       });
       byId("watchArchive").addEventListener("click", () => {
-        if (wireController) useLatestWire();
-        else void expandWire(false);
+        setWatchWireScope(watchUsesFullWire() || (state.watchScope!=="latest" && wireController) ? "latest" : "all");
       });
       byId("wireScope").addEventListener("click", () => {
         if (wireController || state.wireFull) useLatestWire();
@@ -7166,7 +7229,7 @@
         renderTools();
         byId("toolFilter").focus({preventScroll:true});
       });
-      [["watchSearch", "query"], ["watchCategory", "category"], ["watchRadar", "radar"], ["watchWire", "wire"], ["watchReview", "review"], ["watchSort", "sort"]].forEach(([id, key]) => {
+      [["watchSearch", "query"], ["watchCategory", "category"], ["watchPriority","priority"], ["watchRadar", "radar"], ["watchWire", "wire"], ["watchReview", "review"], ["watchSort", "sort"]].forEach(([id, key]) => {
         const field = byId(id);
         field.addEventListener(key === "query" ? "input" : "change", () => {
           state.watchFilters[key] = key === "query" ? field.value.trim() : field.value;
@@ -7175,9 +7238,7 @@
         });
       });
       byId("clearWatchFilters").addEventListener("click", () => {
-        state.watchFilters = { query: "", category: "", radar: "", wire: "", review: "", sort: "" };
-        ["watchSearch", "watchCategory", "watchRadar", "watchWire", "watchReview", "watchSort"].forEach(id => { byId(id).value = ""; });
-        state.watchExpanded = false;
+        assignWatchFilters();
         renderWatchlist();
         byId("watchSearch").focus();
       });
