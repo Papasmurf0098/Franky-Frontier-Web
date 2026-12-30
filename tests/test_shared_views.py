@@ -140,7 +140,7 @@ class SharedViews(unittest.TestCase):
         self.check("""
             const controls={
               wirePeriod:{value:"slot"},wireDesk:{value:"Labs"},wireSource:{value:"Example News"},
-              wireScored:{getAttribute:()=>"true"},showSummaries:{checked:false}
+              wireScored:{getAttribute:()=>"true"},wireWatched:{getAttribute:()=>"true"},showSummaries:{checked:false}
             };
             document.getElementById=id=>controls[id];
             state.timeline=true;
@@ -151,6 +151,7 @@ class SharedViews(unittest.TestCase):
             const parsed=parseViewHash(data).shared;
             assert.equal(parsed.scope,"all");
             assert.equal(parsed.scored,"1");
+            assert.equal(parsed.watched,"1");
             assert.equal(parsed.summaries,"0");
             assert.equal(parsed.start,"1793000000000");
             assert.equal(parsed.end,"1793003600001");

@@ -569,7 +569,7 @@
       .wire-views a { flex: 1; }
       .wire-options.field { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
       .wire-options.field select { padding-inline: 8px; }
-      .wire-options .btn { padding-inline: 10px; font-size: .8rem; min-height: 38px; justify-self: stretch; }
+      .wire-options .btn { padding-inline: 10px; font-size: .8rem; min-height: 44px; justify-self: stretch; }
       .timeline-item { grid-template-columns: minmax(0, 1fr); gap: 6px; padding-block: 16px; }
       .timeline-time { padding-left: 15px; font-size: .76rem; }
       .timeline-time::after { left: 0; right: auto; }
@@ -739,6 +739,11 @@
     #findingContent dl div { display: flex; justify-content: space-between; }
     #findingContent dd { margin: 0; color: var(--text); }
     #findingContent .read-story { justify-self: start; }
+    .watch-context { border: 1px solid var(--line); border-radius: var(--radius-s); padding: 0 12px; }
+    .watch-context > summary { cursor: pointer; min-height: 44px; padding: 10px 0; color: var(--text); }
+    .watch-context-record { padding: 10px 0; }
+    .watch-context-record + .watch-context-record { border-top: 1px solid var(--line); }
+    .watch-context-btn { min-height: 44px; }
 
     /* ---------- Sources page ---------- */
 
@@ -1151,6 +1156,7 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M21.7 9.5A10 10 0 1 1 14.5 2.3M17.9 11A6 6 0 1 1 13 6.1M12 12 21 3M13 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0"/></svg>
             On radar <span id="wireScoredCount"></span>
           </button>
+          <button type="button" class="btn" id="wireWatched" aria-pressed="false">On watchlist <span id="wireWatchedCount"></span></button>
           <button class="btn" id="resetWire" type="button" hidden>Clear filters</button>
         </div>
         <div class="share-view">
@@ -1400,8 +1406,8 @@
 
   <dialog id="findingDialog" aria-labelledby="findingTitle">
     <div class="section-head">
-      <p class="kicker">Radar details</p>
-      <button class="icon-btn" id="closeFinding" type="button" aria-label="Close radar details" autofocus>✕</button>
+      <p class="kicker" id="findingKicker">Radar details</p>
+      <button class="icon-btn" id="closeFinding" type="button" aria-label="Close details" autofocus>✕</button>
     </div>
     <div id="findingContent"></div>
   </dialog>
@@ -1478,6 +1484,7 @@
       timeline: false,
       timelineShown: TIMELINE_STEP,
       findingsByUrl: new Map(),
+      watchByUrl: new Map(),
       radarShown: RADAR_STEP,
       asOf: Date.now(),
       activityDays: 1,
@@ -2884,6 +2891,20 @@
       return byUrl;
     }
 
+    function indexWatchlist(rows) {
+      const byUrl = new Map();
+      for (const item of rows) {
+        if (!safeUrl(item.sourceUrl)) continue;
+        if (!byUrl.has(item.sourceUrl)) byUrl.set(item.sourceUrl, []);
+        byUrl.get(item.sourceUrl).push(item);
+      }
+      return byUrl;
+    }
+
+    function watchRowsFor(url) {
+      return state.watchByUrl.get(url) || [];
+    }
+
     const deskIcons = {
       Labs: "M8 3h8M10 3v7L4 20q0 1 1 1h14q1 0 1-1l-6-10V3M7 15h10",
       Industry: "M3 21V7h7v14M10 3h10v18M2 21h20M14 7h2m-2 4h2m-2 4h2M6 11h1m-1 4h1",
@@ -2899,7 +2920,9 @@
 
     function wireScore(item) {
       const finding = state.findingsByUrl.get(item.url);
-      return finding ? scoreButton(finding) : "";
+      if (finding) return scoreButton(finding);
+      const watch = watchRowsFor(item.url).find(row => row.id);
+      return watch ? `<button type="button" class="score-btn watch-context-btn" data-watch-detail="${safeText(watch.id)}" aria-haspopup="dialog">Watchlist</button>` : "";
     }
 
     function timelineStamp(item) {
@@ -3008,23 +3031,25 @@
 
     // Count what each source would show under every filter except the source itself.
     // This also provides the exact result pool, so the selector and results cannot disagree.
-    function selectWireRows(items, { source, desk, range, onlyScored }) {
+    function selectWireRows(items, { source, desk, range, onlyScored, onlyWatched }) {
       const pool = [];
       const sourceCounts = new Map();
-      let scoredCount = 0, potentialTotal = 0;
+      let scoredCount = 0, watchedCount = 0, potentialTotal = 0;
       for (const item of items) {
         const name = item.sourceName;
         if (name && !sourceCounts.has(name)) sourceCounts.set(name, 0);
         if ((desk && item.desk !== desk) || (range && !inRange(item, range)) || !matchesSearch(item)) continue;
         const isScored = state.findingsByUrl.has(item.url);
+        const isWatched = state.watchByUrl.has(item.url);
         const sourceMatches = !source || name === source;
-        if (sourceMatches && isScored) scoredCount++;
-        if (onlyScored && !isScored) continue;
+        if (sourceMatches && isScored && (!onlyWatched || isWatched)) scoredCount++;
+        if (sourceMatches && isWatched && (!onlyScored || isScored)) watchedCount++;
+        if ((onlyScored && !isScored) || (onlyWatched && !isWatched)) continue;
         potentialTotal++;
         if (name) sourceCounts.set(name, sourceCounts.get(name) + 1);
         if (sourceMatches) pool.push(item);
       }
-      return { pool, scoredCount, sourceCounts, potentialTotal };
+      return { pool, scoredCount, watchedCount, sourceCounts, potentialTotal };
     }
 
     function renderWireOptions(sourceCounts, potentialTotal) {
@@ -3050,6 +3075,7 @@
       resetWireCount();
       state.range = null;
       byId("wireScored").setAttribute("aria-pressed", "false");
+      byId("wireWatched").setAttribute("aria-pressed", "false");
       byId("wirePeriod").value = "";
       byId("wireSlot")?.remove();
       byId("wireDesk").value = "";
@@ -3135,10 +3161,12 @@
       const source = byId("wireSource").value;
       const deskId = byId("wireDesk").value;
       const onlyScored = byId("wireScored").getAttribute("aria-pressed") === "true";
-      const filtered = Boolean(searching || range || source || deskId || onlyScored);
+      const onlyWatched = byId("wireWatched").getAttribute("aria-pressed") === "true";
+      const filtered = Boolean(searching || range || source || deskId || onlyScored || onlyWatched);
       const items = wireHeadlines();
-      const { pool, scoredCount, sourceCounts, potentialTotal } = selectWireRows(items, { source, desk: deskId, range, onlyScored });
+      const { pool, scoredCount, watchedCount, sourceCounts, potentialTotal } = selectWireRows(items, { source, desk: deskId, range, onlyScored, onlyWatched });
       byId("wireScoredCount").textContent = scoredCount;
+      byId("wireWatchedCount").textContent = watchedCount;
       renderWireOptions(sourceCounts, potentialTotal);
       const total = items.length;
       const sources = new Set(pool.map(item => item.sourceName).filter(Boolean)).size;
@@ -3166,7 +3194,7 @@
         return;
       }
       if (!pool.length) {
-        els.deskGrid.innerHTML = `<div class="empty"><b>No matching headlines</b>Try a wider date range, a different source or a shorter search.${state.wireFull ? "" : " Or load all retained headlines above."}</div>`;
+        els.deskGrid.innerHTML = `<div class="empty"><b>No matching headlines</b>Try a wider date range, a different source, a shorter search or fewer filters.${state.wireFull ? "" : " Or load all retained headlines above."}</div>`;
         return;
       }
       if (state.timeline) return renderTimeline(pool);
@@ -3293,7 +3321,7 @@
       }).join("");
       const url = safeUrl(item.sourceUrl);
       byId("findingContent").innerHTML = `
-        <h2 id="findingTitle">${safeText(displayHeadline(item))}</h2>
+        <h2 id="findingTitle" tabindex="-1">${safeText(displayHeadline(item))}</h2>
         ${metaLine(item)}
         ${chips(item)}
         ${item.summary ? `<p>${safeText(displaySummary(item))}</p>` : ""}
@@ -3303,13 +3331,25 @@
         ${mentionActions(item)}
         ${taskActions(item)}
         ${radarPublisherAction(item)}
+        ${watchContextMarkup(item)}
         ${practicalGuidance(item) ? `<p class="use"><b>At home</b> · ${safeText(practicalGuidance(item))}</p>` : ""}
         ${item.notes ? `<p class="card-note">${safeText(friendlyNotes(item.notes, item))}</p>` : ""}
         <h3>Radar score <span>${item.score.toFixed(2)}</span></h3>
         ${rows ? `<dl>${rows}</dl>` : ""}
         <p class="card-note">The scanner weighs freshness, trust, commercial relevance and usefulness twice as heavily as novelty and low hype. Dates, keywords, practicality, engagement and similar prior titles can adjust the score. Priority also depends on usability and source type.</p>
         ${url ? `<a class="read-story" href="${safeText(url)}" target="_blank" rel="noopener noreferrer">Read story ${ICON_OUT}</a>` : ""}`;
-      byId("findingDialog").showModal();
+      openDetailDialog("Radar details");
+    }
+
+    function openDetailDialog(label) {
+      byId("findingKicker").textContent = label;
+      const dialog = byId("findingDialog");
+      if (dialog.open) {
+        dialog.scrollTop = 0;
+        byId("findingTitle").focus?.({ preventScroll: true });
+      } else {
+        dialog.showModal();
+      }
     }
 
     function topStories() {
@@ -3607,14 +3647,51 @@
       return parseDay(value) ? `${label} <time datetime="${safeText(value)}">${safeText(shortDay(value))}</time>` : "";
     }
 
-    function watchCard(item) {
+    function watchBody(item, includeRadar = true) {
       const url = safeUrl(item.sourceUrl);
       const lead = safeText(item.sourceLead || "Source");
-      const frontier = /frontier/i.test(item.category || "");
-      const related = matchingWatchFinding(item);
+      const related = includeRadar && matchingWatchFinding(item);
       const added = watchDate("Added", item.dateAdded);
       const reviewed = watchDate("Last reviewed (scanner)", item.lastReviewed);
       const meta = [added, reviewed, safeText(item.status || "")].filter(Boolean).join(" · ");
+      return `
+        <div class="watch-body">
+          ${meta ? `<p class="watch-meta">${meta}</p>` : ""}
+          ${item.why ? `<p>${safeText(item.why)}</p>` : ""}
+          ${item.needs ? `<p><b>Needs confirmation:</b> ${safeText(item.needs)}</p>` : ""}
+          ${item.category === "Momentum" ? '<p class="watch-meta">Momentum reflects title similarity, not independent confirmation.</p>' : ""}
+          ${related ? `<button class="btn" type="button" data-finding="${safeText(related.id)}" aria-haspopup="dialog">Also on Radar</button><p class="watch-meta">Same recorded source URL, not confirmation.</p>` : ""}
+          ${url ? `<a class="text-link" href="${safeText(url)}" target="_blank" rel="noopener noreferrer">${lead} ${ICON_OUT}</a>` : `<p>${lead}</p>`}
+        </div>`;
+    }
+
+    function watchContextRecord(item, includeRadar = false) {
+      return `<section class="watch-context-record"><p><b>${safeText(item.item)}</b> · ${safeText(item.category || "Watch")}</p>${watchBody(item, includeRadar)}</section>`;
+    }
+
+    function watchContextMarkup(item) {
+      const rows = watchRowsFor(item.sourceUrl);
+      return rows.length ? `<details class="watch-context">
+        <summary>Watchlist context (${rows.length})</summary>
+        <p class="watch-meta">Same recorded source URL, not confirmation.</p>
+        ${rows.map(row => watchContextRecord(row)).join("")}
+      </details>` : "";
+    }
+
+    function watchDetailMarkup(item) {
+      const rows = watchRowsFor(item.sourceUrl);
+      return `<h2 id="findingTitle" tabindex="-1">Watchlist context</h2>
+        <p class="card-note">Same recorded source URL, not confirmation. The Watchlist records what still needs checking.</p>
+        ${(rows.length ? rows : [item]).map(row => watchContextRecord(row, true)).join("")}`;
+    }
+
+    function showWatchItem(item) {
+      byId("findingContent").innerHTML = watchDetailMarkup(item);
+      openDetailDialog("Watchlist");
+    }
+
+    function watchCard(item) {
+      const frontier = /frontier/i.test(item.category || "");
       return `
         <li class="watch-item">
           <details data-watch-id="${safeText(item.id || "")}">
@@ -3622,14 +3699,7 @@
               <span class="chip is-category ${frontier ? "is-frontier" : ""}">${safeText(item.category || "Watch")}</span>
               <span class="watch-title">${safeText(item.item)}</span>
             </summary>
-            <div class="watch-body">
-              ${meta ? `<p class="watch-meta">${meta}</p>` : ""}
-              ${item.why ? `<p>${safeText(item.why)}</p>` : ""}
-              ${item.needs ? `<p><b>Needs confirmation:</b> ${safeText(item.needs)}</p>` : ""}
-              ${item.category === "Momentum" ? '<p class="watch-meta">Momentum reflects title similarity, not independent confirmation.</p>' : ""}
-              ${related ? `<button class="btn" type="button" data-finding="${safeText(related.id)}" aria-haspopup="dialog">Also on Radar</button><p class="watch-meta">Same recorded source URL, not confirmation.</p>` : ""}
-              ${url ? `<a class="text-link" href="${safeText(url)}" target="_blank" rel="noopener noreferrer">${lead} ${ICON_OUT}</a>` : `<p>${lead}</p>`}
-            </div>
+            ${watchBody(item)}
           </details>
         </li>`;
     }
@@ -3812,6 +3882,7 @@
       state.findingsByUrl = indexFindings(data.findings);
       state.summaries = data.summaries;
       state.watchlist = data.watchlist;
+      state.watchByUrl = indexWatchlist(data.watchlist);
       state.tools = data.tools;
       state.sources = data.sources;
       state.meta = data.meta;
@@ -3979,7 +4050,7 @@
     };
     const SHARE_WIRE_ENUMS = {
       period: ["1", "7", "30", "slot"], desk: DESK_IDS,
-      scope: ["all"], scored: ["1"], summaries: ["0"], precise: ["1"]
+      scope: ["all"], scored: ["1"], watched: ["1"], summaries: ["0"], precise: ["1"]
     };
 
     function validShareText(value, max) {
@@ -4193,6 +4264,7 @@
       const values = {
         period, desk: byId("wireDesk").value, source: byId("wireSource").value,
         scored: byId("wireScored").getAttribute("aria-pressed") === "true" ? "1" : "",
+        watched: byId("wireWatched").getAttribute("aria-pressed") === "true" ? "1" : "",
         scope: state.wireFull ? "all" : "", search: state.filters.search
       };
       if (state.timeline && !byId("showSummaries").checked) values.summaries = "0";
@@ -4321,6 +4393,7 @@
         byId("wireDesk").value = values.desk || "";
         chooseWireSource(values.source);
         byId("wireScored").setAttribute("aria-pressed", String(values.scored === "1"));
+        byId("wireWatched").setAttribute("aria-pressed", String(values.watched === "1"));
         byId("showSummaries").checked = values.summaries !== "0";
         els.deskGrid.classList.toggle("hide-summaries", values.summaries === "0");
       }
@@ -4377,6 +4450,9 @@
         if (!target) return;
         if (target.dataset.shareView === "wire" || target.dataset.shareView === "radar") {
           void copySharedView(target.dataset.shareView);
+        } else if (target.hasAttribute("data-watch-detail")) {
+          const item = state.watchlist.find(row => row.id === target.dataset.watchDetail);
+          if (item && safeUrl(item.sourceUrl)) showWatchItem(item);
         } else if (target.hasAttribute("data-finding")) {
           const item = state.findings.find(row => row.id === target.dataset.finding);
           if (item) showFinding(item);
@@ -4493,12 +4569,14 @@
         openWire({ anchor: state.timeline ? "timeline" : "wire" });
         byId("wirePeriod").focus({ preventScroll: true });
       });
-      byId("wireScored").addEventListener("click", event => {
-        const button = event.currentTarget;
-        button.setAttribute("aria-pressed", String(button.getAttribute("aria-pressed") !== "true"));
-        resetWireCount();
-        renderDesks();
-      });
+      for (const id of ["wireScored", "wireWatched"]) {
+        byId(id).addEventListener("click", event => {
+          const button = event.currentTarget;
+          button.setAttribute("aria-pressed", String(button.getAttribute("aria-pressed") !== "true"));
+          resetWireCount();
+          renderDesks();
+        });
+      }
       byId("showSummaries").addEventListener("change", event => {
         els.deskGrid.classList.toggle("hide-summaries", !event.target.checked);
       });
