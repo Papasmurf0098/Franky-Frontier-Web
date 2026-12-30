@@ -685,6 +685,11 @@
     .compare-choice[aria-pressed="true"] { color: var(--turquoise-200); }
     .quick-view-grid .btn { justify-content: space-between; align-items: center; min-height: 44px; text-align: left; border-radius: var(--radius-s); gap: 8px; white-space: normal; overflow-wrap: anywhere; }
     .quick-view-count { flex: none; color: var(--text-faint); font-size: .77rem; }
+    .home-discovery { display: grid; gap: 8px; }
+    .home-discovery-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,135px),1fr)); gap: 8px; }
+    .home-discovery-grid .btn { display: grid; align-content: start; justify-content: start; text-align: left; gap: 4px; min-height: 64px; min-width: 0; max-width: 100%; padding: 10px 12px; border-radius: var(--radius-s); white-space: normal; overflow-wrap: anywhere; }
+    .home-discovery-grid .quick-view-count { white-space: normal; }
+
     .more-filters .quick-view-summary { min-height: 44px; }
     .filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 10px; margin-top: 10px; }
     .field { display: grid; gap: 5px; }
@@ -1090,6 +1095,12 @@
 
       <section class="wrap" aria-label="At a glance">
         <div class="stats" id="stats"></div>
+      </section>
+
+      <section class="home-discovery wrap" id="homeDiscovery" aria-labelledby="homeDiscoveryTitle" hidden>
+        <h2 class="panel-heading" id="homeDiscoveryTitle">Practical discovery</h2>
+        <p class="section-note">Radar shortcuts use saved evidence from the last 30 days. Watchlist review age is a scanner date, not a deadline. Counts are leads, not verified compatibility.</p>
+        <div class="home-discovery-grid" id="homeDiscoveryGrid"></div>
       </section>
 
       <section class="insights wrap" aria-label="Wire activity">
@@ -2476,18 +2487,41 @@
     }
 
     let quickCountCache = null;
+    function cachedQuickViewCounts() {
+      const day=new Date(state.asOf).toDateString();
+      if (!quickCountCache || quickCountCache.rows!==state.findings || quickCountCache.day!==day) {
+        quickCountCache={rows:state.findings,day,counts:quickViewCounts(state.findings,getLatestFindingRunId())};
+      }
+      return quickCountCache.counts;
+    }
+
     function renderQuickViews() {
       if (!byId("quickViews")?.open) return;
-      const grid = byId("quickViewGrid");
-      const day = new Date(state.asOf).toDateString();
-      if (!quickCountCache || quickCountCache.rows !== state.findings || quickCountCache.day !== day) {
-        quickCountCache = { rows: state.findings, day, markup: quickViewMarkup(quickViewCounts(state.findings, getLatestFindingRunId())) };
-      }
-      if (grid.dataset.signature === quickCountCache.markup) return;
+      const grid = byId("quickViewGrid"), markup=quickViewMarkup(cachedQuickViewCounts());
+      if (grid.dataset.signature === markup) return;
       const focused = grid.contains(document.activeElement) ? document.activeElement.dataset.quickView : "";
-      grid.dataset.signature = quickCountCache.markup;
-      grid.innerHTML = quickCountCache.markup;
+      grid.dataset.signature = markup;
+      grid.innerHTML = markup;
       if (focused) [...grid.querySelectorAll("button")].find(button => button.dataset.quickView === focused)?.focus({ preventScroll: true });
+    }
+
+    function homeDiscoveryMarkup(counts, watchCount) {
+      return quickViewMarkup(counts)+`<button class="btn" type="button" data-home-watch-review><span>Older high-priority Watchlist</span><span class="quick-view-count">${watchCount} watch lead${watchCount===1?"":"s"}</span></button>`;
+    }
+
+    function renderHomeDiscovery() {
+      const panel=byId("homeDiscovery"), grid=byId("homeDiscoveryGrid");
+      if (!panel || !grid) return;
+      panel.hidden=!state.meta.generatedAt;
+      if (panel.hidden) return;
+      const markup=homeDiscoveryMarkup(cachedQuickViewCounts(),watchReviewShortcutCount(state.watchlist));
+      if (grid.dataset.signature===markup) return;
+      const focused=grid.contains(document.activeElement)?document.activeElement:null;
+      const quick=focused?.dataset.quickView, watch=focused?.hasAttribute("data-home-watch-review");
+      grid.dataset.signature=markup;
+      grid.innerHTML=markup;
+      const target=quick?[...grid.querySelectorAll("[data-quick-view]")].find(b=>b.dataset.quickView===quick):watch?grid.querySelector("[data-home-watch-review]"):null;
+      target?.focus({preventScroll:true});
     }
 
     const RADAR_CONTEXT_LABELS = {
@@ -3419,6 +3453,7 @@
       requestAnimationFrame(step);
     }
 
+    let previousStatsMarkup="";
     function renderStats() {
       const fresh = state.headlines.filter(inLastDay).length;
       const high = state.findings.filter(item => item.priority === "High").length;
@@ -3431,12 +3466,20 @@
         { label: "Local-use leads", icon: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14a1 1 0 0 1 1 1v11H4V5a1 1 0 0 1 1-1ZM2 19h20"/></svg>', value: local, view: "local" },
         { label: "Watchlist", icon: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12C7 2 17 2 22 12 17 22 7 22 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></svg>', value: state.watchlist.length, go: "watchlist" }
       ];
-      els.stats.innerHTML = tiles.map(tile => `
+      const markup=tiles.map(tile => `
         <button class="stat" type="button" ${tile.view ? `data-open-view="${tile.view}"` : `data-go="${tile.go}"`}>
           ${tile.icon}
           <span class="stat-value" data-count="${Number(tile.value) || 0}">${safeText(tile.value)}</span>
           <span class="stat-label">${safeText(tile.label)}</span>
         </button>`).join("");
+      if (markup!==previousStatsMarkup) {
+        const focused=els.stats.contains(document.activeElement)?document.activeElement:null;
+        const goPage=focused?.dataset.go,view=focused?.dataset.openView;
+        els.stats.innerHTML=markup;previousStatsMarkup=markup;
+        const replacement=[...els.stats.querySelectorAll("button")].find(button=>goPage?button.dataset.go===goPage:view?button.dataset.openView===view:false);
+        replacement?.focus({preventScroll:true});
+      }
+      renderHomeDiscovery();
       // The numbers run up once, when the first data arrives. After that they just change.
       if (!state.statsCounted && state.headlines.length && !prefersReducedMotion()) {
         state.statsCounted = true;
@@ -6708,7 +6751,7 @@
       requestAnimationFrame(() => els.feedTitle.focus({ preventScroll: true }));
     }
 
-    function applyQuickView(id) {
+    function applyQuickView(id, fromHome=false) {
       const values = quickViewFilters(id);
       const preset = RADAR_QUICK_VIEWS.find(row => row.id === id);
       if (!values || !preset || !hasData) return;
@@ -6721,7 +6764,43 @@
       const status = byId("quickViewStatus");
       status.textContent = `Applied ${preset.label}. Previous filters and search were replaced.`;
       status.hidden = false;
-      byId("quickViews").querySelector("summary").focus({ preventScroll: true });
+      if (fromHome) {
+        go("findings");
+        requestAnimationFrame(()=>els.feedTitle.focus({preventScroll:true}));
+      } else byId("quickViews").querySelector("summary").focus({ preventScroll: true });
+    }
+
+    function openHomeCount(page,view="") {
+      if (page==="wire") {
+        openWire({days:1});
+        requestAnimationFrame(()=>byId("desksTitle").focus({preventScroll:true}));
+      } else if (page==="radar") {
+        clearFilters(view||"all");
+        go("findings");
+        requestAnimationFrame(()=>els.feedTitle.focus({preventScroll:true}));
+      } else if (page==="sources") {
+        setSourceHealthQuery();
+        for (const id of ["sourceEligibilityFilter","sourceCoverageFilter","sourceFamilyFilter"]) byId(id).value="";
+        byId("allSources").click();
+        go("sources");
+        requestAnimationFrame(()=>byId("sourcesTitle").focus({preventScroll:true}));
+      } else if (page==="watchlist") {
+        assignWatchFilters();
+        byId("watchRefine").open=false;
+        renderWatchlist();
+        go("watchlist");
+        requestAnimationFrame(()=>byId("watchTitle").focus({preventScroll:true}));
+      }
+    }
+
+    function applyWatchReviewShortcut(fromHome=false) {
+      assignWatchFilters(watchReviewShortcutFilters());
+      byId("watchRefine").open=true;
+      renderWatchlist();
+      if (fromHome) {
+        go("watchlist");
+        requestAnimationFrame(()=>byId("watchTitle").focus({preventScroll:true}));
+      }
     }
 
     function clearFilters(view = "all", mention = "") {
@@ -7161,7 +7240,9 @@
         } else if (target.hasAttribute("data-open-radar-search")) {
           openAllRadarSearch();
         } else if (target.dataset.quickView) {
-          applyQuickView(target.dataset.quickView);
+          applyQuickView(target.dataset.quickView,Boolean(target.closest('[data-page="home"]')));
+        } else if (target.hasAttribute("data-home-watch-review")) {
+          applyWatchReviewShortcut(true);
         } else if (target.dataset.removeFacet) {
           const strip = byId("activeFacetStrip");
           const previous = Array.from(strip.querySelectorAll("button")).indexOf(target);
@@ -7210,18 +7291,9 @@
         } else if (target.dataset.view) {
           setView(target.dataset.view);
         } else if (target.dataset.openView) {
-          // A number on the home page opens the radar already filtered to it.
-          clearFilters(target.dataset.openView);
-          go("radar");
-        } else if (target.dataset.go === "wire") {
-          openWire({ days: 1 });
+          openHomeCount("radar",target.dataset.openView);
         } else if (target.dataset.go) {
-          if (target.dataset.go === "radar") clearFilters();
-          if (target.dataset.go === "sources") {
-            setSourceHealthQuery();
-            byId("allSources").click();
-          }
-          go(target.dataset.go);
+          openHomeCount(target.dataset.go);
         } else if (target.dataset.desk) {
           const desk = target.dataset.desk;
           state.deskShown[desk] = (state.deskShown[desk] || DESK_PREVIEW) + DESK_STEP;
@@ -7408,11 +7480,7 @@
           renderWatchlist();
         });
       });
-      byId("watchQuickReview").addEventListener("click",()=>{
-        assignWatchFilters(watchReviewShortcutFilters());
-        byId("watchRefine").open=true;
-        renderWatchlist();
-      });
+      byId("watchQuickReview").addEventListener("click",()=>applyWatchReviewShortcut());
       byId("copyWatchChecklist").addEventListener("click",()=>void copyWatchChecklist());
       byId("clearWatchFilters").addEventListener("click", () => {
         assignWatchFilters();
