@@ -32,10 +32,10 @@ class DocumentedToolConnections(unittest.TestCase):
         self.check("""
           const ollama={id:"ollama",category:"Local models",access:"Laptop | Low-code | Runs locally"};
           const lm={id:"lm-studio",category:"Local models",access:"Laptop | No-code | Runs locally"};
-          assert.deepEqual(relatedToolFilters(ollama,"category:Document AI","effort:no-code"),{filter:"",access:""});
-          assert.deepEqual(relatedToolFilters(ollama,"mode:local","effort:no-code"),{filter:"mode:local",access:""});
-          assert.deepEqual(relatedToolFilters(lm,"mode:local","effort:no-code"),{filter:"mode:local",access:"effort:no-code"});
-          assert.deepEqual(relatedToolFilters(lm,"category:Document AI","device:laptop"),{filter:"",access:"device:laptop"});
+          assert.deepEqual(relatedToolFilters(ollama,"category:Document AI","effort:no-code"),{filter:"",access:"",query:""});
+          assert.deepEqual(relatedToolFilters(ollama,"mode:local","effort:no-code"),{filter:"mode:local",access:"",query:""});
+          assert.deepEqual(relatedToolFilters(lm,"mode:local","effort:no-code"),{filter:"mode:local",access:"effort:no-code",query:""});
+          assert.deepEqual(relatedToolFilters(lm,"category:Document AI","device:laptop"),{filter:"",access:"device:laptop",query:""});
         """)
 
     def test_omlx_documented_provider_link_requires_both_tools(self):

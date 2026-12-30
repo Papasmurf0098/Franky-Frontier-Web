@@ -282,7 +282,7 @@
 
     .search { position: relative; flex: 0 1 250px; min-width: 150px; display: block; }
     .search svg { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: var(--text-faint); pointer-events: none; }
-    .search input, .field select, .source-lookup input, .watch-refine input {
+    .search input, .field select, .tool-filter input, .source-lookup input, .watch-refine input {
       width: 100%; min-height: 38px; border-radius: 999px; font-size: 16px; border: 0;
       background: rgba(255, 255, 255, 0.05); box-shadow: inset 0 0 0 1px var(--line); color: var(--text);
       transition: box-shadow 160ms var(--ease), background-color 160ms var(--ease);
@@ -291,8 +291,8 @@
     .search kbd { position: absolute; top: 50%; right: 11px; transform: translateY(-50%); color: var(--text-faint); padding: 0 6px; box-shadow: var(--edge); border-radius: 5px; font: 0.78rem/20px var(--mono); }
     .search:focus-within kbd, .search input:not(:placeholder-shown) + kbd { display: none; }
     .search input::placeholder { color: var(--text-faint); opacity: 1; }
-    .search input:hover, .field select:hover, .source-lookup input:hover, .watch-refine input:hover { background: rgba(255, 255, 255, 0.08); }
-    .search input:focus-visible, .field select:focus-visible, .source-lookup input:focus-visible, .watch-refine input:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--turquoise-400), 0 0 0 4px rgba(53, 226, 208, 0.14); }
+    .search input:hover, .field select:hover, .tool-filter input:hover, .source-lookup input:hover, .watch-refine input:hover { background: rgba(255, 255, 255, 0.08); }
+    .search input:focus-visible, .field select:focus-visible, .tool-filter input:focus-visible, .source-lookup input:focus-visible, .watch-refine input:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--turquoise-400), 0 0 0 4px rgba(53, 226, 208, 0.14); }
 
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -755,7 +755,9 @@
     .tool-filter { margin: 8px 0; }
     .tool-connections { display: grid; gap: 8px; margin-block: 8px; }
     .tool-connection { display: grid; justify-items: start; gap: 3px; }
-    .tool-filter select { width: 100%; min-width: 0; min-height: 44px; }
+    .tool-filter select, .tool-filter input { width: 100%; min-width: 0; min-height: 44px; }
+    .tool-filter input { padding: 0 14px; border-radius: var(--radius-s); }
+    .tool-filter .btn, #wireToolGuide { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
     .tool-link { min-height: 32px; }
     .tool-news-action { min-height: 44px; width: fit-content; max-width: 100%; margin-top: 4px; white-space: normal; overflow-wrap: anywhere; }
     .tool-detail summary { font-size: .78rem; color: var(--turquoise-400); min-height: 32px; padding-block: 7px; cursor: pointer; }
@@ -1223,6 +1225,7 @@
         <p class="section-note" id="wireEventTypeNote" hidden>Source channel or recorded publisher format, not confirmation of availability or publication time. Some release feeds supply modification dates only.</p>
         <p class="section-note" id="wireFamilyNote" hidden>Publisher family groups recorded sources, not the subject of a story.</p>
         <button class="btn" id="wireFamilyHealth" type="button" hidden>Check this configured family’s sources</button>
+        <button class="btn" id="wireToolGuide" type="button" hidden></button>
         <div class="source-lookup" id="wireRunFilter" hidden>
           <p class="section-note" id="wireRunNote"></p>
           <button type="button" class="btn" id="clearWireRun">Clear scan filter</button>
@@ -1504,7 +1507,13 @@
               <h3 class="panel-title" id="toolsTitle">Foundational tools</h3>
               <p class="memo-text">Hand-curated starting points, not scanned availability. Verify setup, model terms and account requirements.</p>
               <div class="field tool-filter">
-                <label for="toolFilter">Find a tool</label>
+                <label for="toolQuery">Search tool names or uses</label>
+                <input id="toolQuery" type="search" maxlength="120" placeholder="e.g. OCR, speech, MLX" aria-describedby="toolQueryHint" autocomplete="off"/>
+                <p class="filter-hint" id="toolQueryHint">Matches curated text, not a verified capability.</p>
+                <button class="btn" id="clearToolQuery" type="button" hidden>Clear tool search</button>
+              </div>
+              <div class="field tool-filter">
+                <label for="toolFilter">Tool category</label>
                 <select id="toolFilter"><option value="">All tools</option></select>
               </div>
               <div class="field tool-filter">
@@ -1696,6 +1705,7 @@
       watchExpanded: false,
       toolFilter: "",
       toolAccessFilter: "",
+      toolQuery: "",
       watchFilters: { query: "", category: "", radar: "", wire: "", review: "", sort: "" },
       deskShown: {},
       timeline: false,
@@ -2940,7 +2950,7 @@
     const OFFICIAL_RELEASE_CHANNELS = new Set([
       "Ollama Releases","Open WebUI Releases","ComfyUI Releases","Transformers Releases",
       "Claude Code Releases","vLLM Releases","LLM CLI Releases","MLX Audio Releases",
-      "MCP Inspector Releases","Piper Releases","Hermes Agent Stable Releases","PocketPal AI Releases","AnythingLLM Releases","Open Interpreter Rust Releases","oMLX Releases"
+      "MCP Inspector Releases","Piper Releases","Hermes Agent Stable Releases","PocketPal AI Releases","AnythingLLM Releases","Open Interpreter Rust Releases","oMLX Releases","MLX-VLM Releases"
     ]);
     const WIRE_EVENT_LABELS = {
       release: "Official release channels", catalog: "Model catalog listings",
@@ -4038,6 +4048,13 @@
         familyHealth.hidden=configuredFamilySize(family)<2;
         familyHealth.dataset.sourceFamilyHealth=family;
       }
+      const toolGuide=byId("wireToolGuide"), releaseTool=releaseGuideForSource(source);
+      if (toolGuide) {
+        toolGuide.hidden=!releaseTool;
+        toolGuide.textContent=releaseTool?`Open ${releaseTool.name} tool guide`:"";
+        if (releaseTool) toolGuide.dataset.toolGuide=releaseTool.id;
+        else delete toolGuide.dataset.toolGuide;
+      }
       const deskId = byId("wireDesk").value;
       const onlyScored = byId("wireScored").getAttribute("aria-pressed") === "true";
       const onlyWatched = byId("wireWatched").getAttribute("aria-pressed") === "true";
@@ -5086,21 +5103,31 @@
       return Boolean(option && option[2].some(token=>tokens.includes(token)));
     }
 
-    function selectToolRows(tools, filter, access = "") {
-      return tools.filter(tool => matchesToolAccess(tool, access) &&
+    function toolWords(value) {
+      return String(value||"").normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f]/g,"").match(/[\p{L}\p{N}]+/gu)||[];
+    }
+
+    function matchesToolQuery(tool, query) {
+      if (!String(query||"").trim()) return true;
+      const terms=toolWords(query), words=toolWords([tool.name,tool.useCase,tool.category,tool.access,tool.why].filter(Boolean).join(" "));
+      return Boolean(terms.length && terms.every(term=>words.some(word=>word.startsWith(term))));
+    }
+
+    function selectToolRows(tools, filter, access = "", query = "") {
+      return tools.filter(tool => matchesToolAccess(tool, access) && matchesToolQuery(tool,query) &&
         (!filter || (filter === "mode:local" && localCapableTool(tool)) ||
           (filter.startsWith("category:") && tool.category === filter.slice(9))));
     }
 
-    function toolAccessChoices(tools, filter) {
-      const pool = selectToolRows(tools, filter);
+    function toolAccessChoices(tools, filter, query = "") {
+      const pool = selectToolRows(tools, filter,"",query);
       return [[`Any access (${pool.length})`, ""], ...TOOL_ACCESS_OPTIONS.map(([label,value])=>
         [`${label} (${pool.filter(tool=>matchesToolAccess(tool,value)).length})`,value])];
     }
 
-    function toolFilterChoices(tools, current, access = "") {
+    function toolFilterChoices(tools, current, access = "", query = "") {
       const categories = [...new Set(tools.map(tool => tool.category).filter(Boolean))].sort((a,b) => a.localeCompare(b));
-      const pool = selectToolRows(tools, "", access);
+      const pool = selectToolRows(tools, "", access,query);
       const choices = [
         [`All tools (${pool.length})`, ""],
         [`Local-capable (${pool.filter(localCapableTool).length})`, "mode:local"],
@@ -5115,9 +5142,15 @@
       ["chatgpt","ChatGPT"], ["claude","Claude"], ["gemini","Gemini"], ["zapier","Zapier"],
       ["hugging-face","Hugging Face"], ["ollama","Ollama"], ["lm-studio","LM Studio"], ["whisper","Whisper"],
       ["fish-speech","Fish Audio"], ["mlx-audio","MLX Audio"], ["transformers-js","Transformers.js"], ["n8n","n8n"],
-      ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"], ["llm-cli","LLM CLI"], ["open-interpreter-rust","Open Interpreter"], ["omlx","oMLX"]
+      ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"], ["llm-cli","LLM CLI"], ["open-interpreter-rust","Open Interpreter"], ["omlx","oMLX"], ["mlx-vlm","MLX-VLM"]
     ]);
-    const TOOL_RELEASE_SOURCES = new Map([["piper","Piper Releases"],["mcp-inspector","MCP Inspector Releases"],["mlx-audio","MLX Audio Releases"],["hermes-agent","Hermes Agent Stable Releases"],["pocketpal","PocketPal AI Releases"],["anythingllm","AnythingLLM Releases"],["ollama","Ollama Releases"],["llm-cli","LLM CLI Releases"],["open-interpreter-rust","Open Interpreter Rust Releases"],["omlx","oMLX Releases"]]);
+    const TOOL_RELEASE_SOURCES = new Map([["piper","Piper Releases"],["mcp-inspector","MCP Inspector Releases"],["mlx-audio","MLX Audio Releases"],["hermes-agent","Hermes Agent Stable Releases"],["pocketpal","PocketPal AI Releases"],["anythingllm","AnythingLLM Releases"],["ollama","Ollama Releases"],["llm-cli","LLM CLI Releases"],["open-interpreter-rust","Open Interpreter Rust Releases"],["omlx","oMLX Releases"],["mlx-vlm","MLX-VLM Releases"]]);
+
+    function releaseGuideForSource(source) {
+      if (!source || !state.sources.some(row=>row.name===source)) return null;
+      const ids=[...TOOL_RELEASE_SOURCES].filter(([,name])=>name===source).map(([id])=>id);
+      return ids.length===1 ? state.tools.find(tool=>tool.id===ids[0])||null : null;
+    }
 
     function toolReleasePreview(tool) {
       const source = TOOL_RELEASE_SOURCES.get(tool.id);
@@ -5168,17 +5201,18 @@
       </div>`;
     }
 
-    function relatedToolFilters(tool, filter, access) {
-      return {filter:selectToolRows([tool],filter).length?filter:"",access:matchesToolAccess(tool,access)?access:""};
+    function relatedToolFilters(tool, filter, access, query = "") {
+      return {filter:selectToolRows([tool],filter).length?filter:"",access:matchesToolAccess(tool,access)?access:"",query:matchesToolQuery(tool,query)?query:""};
     }
 
     function openRelatedTool(id) {
       const target=state.tools.find(row=>row.id===id);
       if (!target) return;
-      const selected=relatedToolFilters(target,state.toolFilter,state.toolAccessFilter);
-      if (selected.filter!==state.toolFilter || selected.access!==state.toolAccessFilter) {
+      const selected=relatedToolFilters(target,state.toolFilter,state.toolAccessFilter,state.toolQuery);
+      if (selected.filter!==state.toolFilter || selected.access!==state.toolAccessFilter || selected.query!==state.toolQuery) {
         state.toolFilter=selected.filter;
         state.toolAccessFilter=selected.access;
+        state.toolQuery=selected.query;
         renderTools();
       }
       const card=[...els.toolsGrid.querySelectorAll("li[data-tool-card]")].find(row=>row.dataset.toolCard===id);
@@ -5227,10 +5261,13 @@
 
     let previousToolMarkup = null;
     function renderTools() {
-      const tools = selectToolRows(state.tools, state.toolFilter, state.toolAccessFilter);
-      renderCountedOptions(byId("toolFilter"), toolFilterChoices(state.tools, state.toolFilter, state.toolAccessFilter), state.toolFilter);
-      renderCountedOptions(byId("toolAccessFilter"), toolAccessChoices(state.tools, state.toolFilter), state.toolAccessFilter);
-      byId("clearToolFilters").hidden=!state.toolFilter && !state.toolAccessFilter;
+      const query=state.toolQuery;
+      const tools = selectToolRows(state.tools, state.toolFilter, state.toolAccessFilter,query);
+      renderCountedOptions(byId("toolFilter"), toolFilterChoices(state.tools, state.toolFilter, state.toolAccessFilter,query), state.toolFilter);
+      renderCountedOptions(byId("toolAccessFilter"), toolAccessChoices(state.tools, state.toolFilter,query), state.toolAccessFilter);
+      if (byId("toolQuery").value.trim()!==query) byId("toolQuery").value=query;
+      byId("clearToolQuery").hidden=!query;
+      byId("clearToolFilters").hidden=!state.toolFilter && !state.toolAccessFilter && !query;
       const status = byId("toolStatus");
       const message = `Showing ${tools.length} of ${state.tools.length} tools.`;
       if (status.textContent !== message) status.textContent = message;
@@ -6746,6 +6783,12 @@
           syncCompareButtons();
         } else if (target.dataset.shareView === "wire" || target.dataset.shareView === "radar") {
           void copySharedView(target.dataset.shareView);
+        } else if (target.hasAttribute("data-tool-guide")) {
+          const guide=releaseGuideForSource(byId("wireSource").value);
+          if (guide?.id===target.dataset.toolGuide) {
+            go("tools");
+            requestAnimationFrame(()=>openRelatedTool(guide.id));
+          }
         } else if (target.hasAttribute("data-tool-related")) {
           openRelatedTool(target.dataset.toolRelated);
         } else if (target.hasAttribute("data-tool-releases")) {
@@ -6978,6 +7021,16 @@
         clearFilters();
         if (els.clearFilters.hidden) byId("moreFilters").querySelector("summary").focus();
       });
+      byId("toolQuery").addEventListener("input",event=>{
+        state.toolQuery=event.currentTarget.value.trim();
+        renderTools();
+      });
+      byId("clearToolQuery").addEventListener("click",()=>{
+        state.toolQuery="";
+        byId("toolQuery").value="";
+        renderTools();
+        byId("toolQuery").focus({preventScroll:true});
+      });
       byId("toolFilter").addEventListener("change", event => {
         state.toolFilter = event.currentTarget.value;
         renderTools();
@@ -6989,6 +7042,8 @@
       byId("clearToolFilters").addEventListener("click", () => {
         state.toolFilter = "";
         state.toolAccessFilter = "";
+        state.toolQuery="";
+        byId("toolQuery").value="";
         renderTools();
         byId("toolFilter").focus({preventScroll:true});
       });

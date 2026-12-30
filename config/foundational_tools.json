@@ -161,6 +161,14 @@
       "core_use_case": "Serve compatible MLX models with Apple Silicon batching and RAM/SSD cache options",
       "accessibility": "Laptop | Low-code | Runs locally | Apple Silicon-focused",
       "why_foundational": "Apple Silicon inference server with a macOS menu-bar interface and compatible local model endpoints. Check release-specific macOS and model support, RAM/SSD cache size, disk usage and server access settings; model downloads, external engines or integrations may need network access. No speed or 64GB hardware-fit guarantee.\nOfficial source: https://github.com/jundot/omlx"
+    },
+    {
+      "tool_id": "mlx-vlm",
+      "tool_name": "MLX-VLM",
+      "category": "Local models",
+      "core_use_case": "Local multimodal model inference for images, documents and model-dependent OCR",
+      "accessibility": "Laptop | Code | Runs locally | Apple Silicon-focused",
+      "why_foundational": "Open-source MLX-based vision-language model toolkit with a CLI and local server. Useful for experimenting with image and document understanding; OCR, video, audio and other modalities depend on the selected supported model. Obtain weights separately and review model terms, memory needs, code trust and server binding; local inference is not a guarantee of offline setup, accuracy or model fit.\nOfficial source: https://github.com/Neywa-Labs/mlx-vlm"
     }
   ]
 }
