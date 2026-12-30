@@ -998,7 +998,7 @@
       <label class="search">
         <span class="sr-only">Search every headline</span>
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="m10.6 10.6 3.4 3.4"/></svg>
-        <input id="searchFilter" type="search" placeholder="Search headlines" title="Search in any order or use quotes for a phrase. Includes recorded Hub task tags." autocomplete="off" aria-keyshortcuts="/" />
+        <input id="searchFilter" type="search" placeholder="Search headlines" title="Search words or quoted phrases, or paste an exact saved URL. No external page is fetched." autocomplete="off" aria-keyshortcuts="/" />
         <kbd aria-hidden="true">/</kbd>
       </label>
       <button class="btn pause-all" id="pauseAll" type="button" aria-pressed="false">
@@ -1178,6 +1178,7 @@
           <div>
             <h2 id="desksTitle" tabindex="-1">The wire</h2>
             <p class="section-note"><span id="wireStatus" role="status">Loading headlines...</span> <a class="text-link" id="radarHits" href="#radar" hidden></a> <span id="radarEmptyHits" hidden></span> <button class="text-link wire-radar-search" id="radarAllHits" type="button" data-open-radar-search title="Show all Radar matches and clear other Radar filters" hidden></button></p>
+            <p class="section-note" id="wireExactSearch" hidden>Exact saved URL lookup. Older headlines may need retained Wire; other filters still apply. <button class="text-link" id="wireExactWatch" type="button" data-exact-watch-search hidden></button></p>
           </div>
           <nav class="wire-views" aria-label="Wire layout">
             <a href="#wire" aria-current="page">
@@ -1253,6 +1254,7 @@
           <h2 id="radarTitle" tabindex="-1">The radar</h2>
           <p class="section-note">The headlines scored highest for something you can use at home. Local-use labels are leads, not verified device compatibility.</p>
           <p class="section-note" id="radarHistoryNote" hidden></p>
+          <p class="section-note" id="radarExactSearch" hidden>Exact saved URL lookup; other filters still apply. <button class="text-link" id="radarExactWatch" type="button" data-exact-watch-search hidden></button></p>
         </div>
 
         <nav class="radar-jumps" aria-label="On the radar">
@@ -1448,7 +1450,7 @@
                 <div class="filter-grid">
                   <div class="field">
                     <label for="watchSearch">Search saved watch items</label>
-                    <input id="watchSearch" type="search" autocomplete="off" placeholder="Name, topic or confirmation gap" />
+                    <input id="watchSearch" type="search" autocomplete="off" placeholder="Name, topic or exact URL" />
                   </div>
                   <div class="field">
                     <label for="watchCategory">Watch type</label>
@@ -2263,7 +2265,7 @@
       return Boolean(inWatch || /frontier/i.test(item.summary || ""));
     }
 
-    const searchText = () => state.filters.search.toLowerCase();
+    const searchText = () => state.filters.search;
 
     function radarDayChanged(previous, now) {
       return new Date(previous).toDateString() !== new Date(now).toDateString();
@@ -2629,7 +2631,7 @@
         const alsoBoth = ["laptop", "phone"].includes(wanted) && parts.includes("both");
         if (!parts.includes(wanted) && !alsoBoth) return false;
       }
-      return matchesSearch(item, String(filters.search || "").toLowerCase());
+      return matchesSearch(item, String(filters.search || ""));
     }
 
     function matchesFilters(item, latestRunId, ignoreMention = false, filters = state.filters) {
@@ -2649,6 +2651,7 @@
     let compiledQuery = null;
     let compiledTerms = [];
     function compiledSearchTerms(search = searchText()) {
+      search = String(search || "").toLowerCase();
       if (search !== compiledQuery) {
         compiledQuery = search;
         // Quoted phrases stay together. Other words may appear in any field or order.
@@ -2835,8 +2838,21 @@
         .replace("Listed at $0 text pricing", "At capture: listed $0 text pricing; recheck current pricing and availability");
     }
 
+    // A pasted saved URL is an identity lookup, not a request or fuzzy text match.
+    let exactSearchInput = null, exactSearchResult = "";
+    function exactSearchUrl(value) {
+      const url = String(value || "").trim();
+      if (url !== exactSearchInput) {
+        exactSearchInput = url;
+        exactSearchResult = !/\s/.test(url) && safeUrl(url) ? url : "";
+      }
+      return exactSearchResult;
+    }
+
     function matchesSearch(item, search = searchText()) {
       if (!search) return true;
+      const exact = exactSearchUrl(search);
+      if (exact) return (item.url || item.sourceUrl) === exact;
       const terms = compiledSearchTerms(search);
       if (!terms.length) return true;
       const latest = item.catalogObservation;
@@ -3894,7 +3910,7 @@
     }
 
     function wireRadarMatchCounts(items, latestRunId, filters = state.filters) {
-      const search = String(filters.search || "").toLowerCase();
+      const search = String(filters.search || "");
       if (!search) return { total: 0, filtered: 0 };
       const otherFilters = { ...filters, search: "" };
       let total = 0, filtered = 0;
@@ -4729,11 +4745,13 @@
 
     function selectWatchRows(rows, filters) {
       const { query, category, radar, wire, review, sort } = filters;
-      const terms = String(query || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const exact = exactSearchUrl(query);
+      const terms = exact ? [] : String(query || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
       const categoryCounts = new Map(), reviewCounts = new Map(), wireCounts = new Map(), ages = new Map();
       const matches = [];
       let categoryTotal = 0, linkedCount = 0, unlinkedCount = 0;
       for (const item of rows) {
+        if (exact && item.sourceUrl !== exact) continue;
         if (terms.length) {
           const text = [item.item, item.category, item.why, item.needs, item.sourceLead, item.status].join(" ").toLowerCase();
           if (!terms.every(term => text.includes(term))) continue;
@@ -5582,6 +5600,41 @@
       renderControls();
       renderDesks();
       renderRadarResults();
+      renderExactSearchContext();
+    }
+
+    function exactWatchSearchRows() {
+      const exact = exactSearchUrl(searchText());
+      return exact ? watchRowsFor(exact) : [];
+    }
+
+    function renderExactSearchContext() {
+      const exact = exactSearchUrl(searchText()), count = exactWatchSearchRows().length;
+      for (const id of ["wireExactSearch", "radarExactSearch"]) {
+        const element = byId(id);
+        if (element) element.hidden = !exact;
+      }
+      for (const id of ["wireExactWatch", "radarExactWatch"]) {
+        const button = byId(id);
+        if (button) {
+          button.hidden = !count;
+          button.textContent = count ? `Open ${count} matching Watchlist ${count === 1 ? "item" : "items"}` : "";
+        }
+      }
+    }
+
+    function openExactWatchSearch() {
+      const exact = exactSearchUrl(searchText());
+      if (!exact || !exactWatchSearchRows().length) return;
+      state.watchFilters = { query: exact, category: "", radar: "", wire: "", review: "", sort: "" };
+      byId("watchSearch").value = exact;
+      ["watchCategory", "watchRadar", "watchWire", "watchReview", "watchSort"].forEach(id => { byId(id).value = ""; });
+      state.watchExpanded = false;
+      byId("watchRefine").open = true;
+      renderWatchlist();
+      window.location.hash = "#watchlist";
+      showPage("radar", "watchlist");
+      byId("watchTitle").focus({preventScroll:true});
     }
 
     function renderAll() {
@@ -6367,6 +6420,8 @@
         } else if (target.hasAttribute("data-finding")) {
           const item = state.findings.find(row => row.id === target.dataset.finding);
           if (item) showFinding(item, target);
+        } else if (target.hasAttribute("data-exact-watch-search")) {
+          openExactWatchSearch();
         } else if (target.hasAttribute("data-open-radar-search")) {
           openAllRadarSearch();
         } else if (target.dataset.quickView) {
