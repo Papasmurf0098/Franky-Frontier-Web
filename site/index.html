@@ -727,6 +727,12 @@
     .tool-name { font-size: 0.92rem; font-weight: 500; }
     .tool-use { font-size: 0.84rem; color: var(--text-soft); }
     .tool-access { font-size: 0.76rem; color: var(--text-faint); }
+    .tool-filter { margin: 8px 0; }
+    .tool-filter select { width: 100%; min-width: 0; min-height: 44px; }
+    .tool-link { min-height: 32px; }
+    .tool-news-action { min-height: 44px; width: fit-content; max-width: 100%; margin-top: 4px; }
+    .tool-detail summary { font-size: .78rem; color: var(--turquoise-400); min-height: 32px; padding-block: 7px; cursor: pointer; }
+    @media (max-width: 760px) { .tool-link, .tool-detail summary { min-height: 44px; } }
     .show-more { width: 100%; }
     #radarMore { margin-top: 20px; }
 
@@ -1373,6 +1379,12 @@
             </section>
             <section class="panel glass" id="tools" aria-labelledby="toolsTitle">
               <h3 class="panel-title" id="toolsTitle">Foundational tools</h3>
+              <p class="memo-text">Hand-curated starting points, not scanned availability. Verify setup, model terms and account requirements.</p>
+              <div class="field tool-filter">
+                <label for="toolFilter">Find a tool</label>
+                <select id="toolFilter"><option value="">All tools</option></select>
+              </div>
+              <p class="watch-meta" id="toolStatus" role="status"></p>
               <ul class="rail-list" id="toolsGrid"></ul>
             </section>
           </aside>
@@ -1495,6 +1507,7 @@
       sources: [],
       meta: {},
       watchExpanded: false,
+      toolFilter: "",
       watchFilters: { query: "", category: "", radar: "", sort: "" },
       deskShown: {},
       timeline: false,
@@ -1779,13 +1792,26 @@
       }));
     }
 
+    function toolReference(value) {
+      const text = String(value || "");
+      const match = text.match(/(?:^|\n)Official source: (\S+)$/);
+      if (!match) return { why: text, officialUrl: "" };
+      const why = text.slice(0, match.index);
+      const url = safeUrl(match[1]);
+      if (!url) return { why, officialUrl: "" };
+      const parsed = new URL(url);
+      if (parsed.protocol !== "https:" || parsed.username || parsed.password) return { why, officialUrl: "" };
+      return { why, officialUrl: url };
+    }
+
     function normalizeTools(rows) {
       return rows.map(item => ({
         id: pick(item, "tool_id"),
         name: pick(item, "tool_name"),
         category: pick(item, "category"),
         useCase: pick(item, "core_use_case"),
-        access: pick(item, "accessibility")
+        access: pick(item, "accessibility"),
+        ...toolReference(pick(item, "why_foundational"))
       }));
     }
 
@@ -3186,11 +3212,11 @@
       select.value = source || "";
     }
 
-    function openWire({ days, desk, source, range, anchor, retained = false } = {}) {
+    function openWire({ days, desk, source, range, anchor, retained = false, search = "" } = {}) {
       resetWire();
       // Home charts and source counts describe the fast latest view, not the full archive.
       if (!retained && (days || desk || source || range || state.page === "home") && (state.wireFull || wireController)) useLatestWire();
-      els.searchFilter.value = state.filters.search = "";
+      els.searchFilter.value = state.filters.search = search;
       if (range) {
         const option = new Option(range.label, "slot");
         option.id = "wireSlot";
@@ -3924,15 +3950,75 @@
       els.watchMore.textContent = state.watchExpanded ? "Show fewer" : `Show all ${items.length} matching`;
     }
 
+    function localCapableTool(tool) {
+      return String(tool.access || "").split("|").some(part => part.trim() === "Runs locally");
+    }
+
+    function selectToolRows(tools, filter) {
+      if (!filter) return tools;
+      if (filter === "mode:local") return tools.filter(localCapableTool);
+      if (filter.startsWith("category:")) return tools.filter(tool => tool.category === filter.slice(9));
+      return [];
+    }
+
+    function toolFilterChoices(tools, current) {
+      const categories = [...new Set(tools.map(tool => tool.category).filter(Boolean))].sort((a,b) => a.localeCompare(b));
+      const choices = [
+        [`All tools (${tools.length})`, ""],
+        [`Local-capable (${tools.filter(localCapableTool).length})`, "mode:local"],
+        ...categories.map(category => [`${category} (${tools.filter(tool => tool.category === category).length})`, `category:${category}`])
+      ];
+      if (current.startsWith("category:") && !categories.includes(current.slice(9)))
+        choices.push([`${current.slice(9)} (not on this edition’s shelf)`, current]);
+      return choices;
+    }
+
+    const TOOL_NEWS_TERMS = new Map([
+      ["chatgpt","ChatGPT"], ["claude","Claude"], ["gemini","Gemini"], ["zapier","Zapier"],
+      ["hugging-face","Hugging Face"], ["ollama","Ollama"], ["lm-studio","LM Studio"], ["whisper","Whisper"],
+      ["fish-speech","Fish Audio"], ["mlx-audio","MLX Audio"], ["transformers-js","Transformers.js"], ["n8n","n8n"]
+    ]);
+
+    function toolNewsPreview(tool) {
+      const term = TOOL_NEWS_TERMS.get(tool.id);
+      if (!term) return null;
+      const query = `"${term}"`;
+      const search = query.toLowerCase();
+      return { query, wire: state.headlines.filter(item => matchesSearch(item, search)).length,
+        radar: state.findings.filter(item => matchesSearch(item, search)).length };
+    }
+
+    function toolCard(tool) {
+      const news = toolNewsPreview(tool);
+      return `<li>
+        <p class="tool-name">${tool.officialUrl ? `<a class="text-link tool-link" href="${safeText(tool.officialUrl)}" target="_blank" rel="noopener noreferrer" aria-label="${safeText(tool.name)} official documentation">${safeText(tool.name)} ${ICON_OUT}</a>` : safeText(tool.name)}</p>
+        ${tool.useCase ? `<p class="tool-use">${safeText(tool.useCase)}</p>` : ""}
+        ${tool.access ? `<p class="tool-access">${safeText(tool.access)}</p>` : ""}
+        ${tool.why || news ? `<details class="tool-detail" data-tool-id="${safeText(tool.id)}"><summary>Why this tool / news</summary>
+          ${tool.why ? `<p class="tool-use">${safeText(tool.why)}</p>` : ""}
+          ${news ? `<p class="tool-access">${news.wire} latest Wire · ${news.radar} Radar (all), literal search ${safeText(news.query)}</p>
+            <button class="btn tool-news-action" type="button" data-tool-news="${safeText(tool.id)}">Search retained Wire</button>` : ""}
+        </details>` : ""}
+      </li>`;
+    }
+
+    let previousToolMarkup = null;
     function renderTools() {
-      els.toolsGrid.innerHTML = state.tools.length
-        ? state.tools.map(tool => `
-          <li>
-            <p class="tool-name">${safeText(tool.name)}</p>
-            ${tool.useCase ? `<p class="tool-use">${safeText(tool.useCase)}</p>` : ""}
-            ${tool.access ? `<p class="tool-access">${safeText(tool.access)}</p>` : ""}
-          </li>`).join("")
-        : `<li class="memo-text">No tools on the shelf yet.</li>`;
+      const tools = selectToolRows(state.tools, state.toolFilter);
+      renderCountedOptions(byId("toolFilter"), toolFilterChoices(state.tools, state.toolFilter), state.toolFilter);
+      const status = byId("toolStatus");
+      const message = `Showing ${tools.length} of ${state.tools.length} tools.`;
+      if (status.textContent !== message) status.textContent = message;
+      const markup = tools.length ? tools.map(toolCard).join("") :
+        `<li class="memo-text">${state.tools.length ? "No tools match this filter." : "No tools on the shelf yet."}</li>`;
+      if (markup !== previousToolMarkup) {
+        const openIds = new Set([...els.toolsGrid.querySelectorAll("details[open]")].map(detail => detail.dataset.toolId));
+        els.toolsGrid.innerHTML = markup;
+        previousToolMarkup = markup;
+        els.toolsGrid.querySelectorAll("details").forEach(detail => {
+          if (openIds.has(detail.dataset.toolId)) detail.open = true;
+        });
+      }
     }
 
     /* ---------- Sources page ---------- */
@@ -4652,6 +4738,9 @@
         if (!target) return;
         if (target.dataset.shareView === "wire" || target.dataset.shareView === "radar") {
           void copySharedView(target.dataset.shareView);
+        } else if (target.hasAttribute("data-tool-news")) {
+          const term = TOOL_NEWS_TERMS.get(target.dataset.toolNews);
+          if (term) openWire({ retained: true, search: `"${term}"` });
         } else if (target.hasAttribute("data-watch-detail")) {
           const item = state.watchlist.find(row => row.id === target.dataset.watchDetail);
           if (item && safeUrl(item.sourceUrl)) showWatchItem(item, target);
@@ -4800,6 +4889,10 @@
       els.clearFilters.addEventListener("click", () => {
         clearFilters();
         if (els.clearFilters.hidden) byId("moreFilters").querySelector("summary").focus();
+      });
+      byId("toolFilter").addEventListener("change", event => {
+        state.toolFilter = event.currentTarget.value;
+        renderTools();
       });
       [["watchSearch", "query"], ["watchCategory", "category"], ["watchRadar", "radar"], ["watchSort", "sort"]].forEach(([id, key]) => {
         const field = byId(id);

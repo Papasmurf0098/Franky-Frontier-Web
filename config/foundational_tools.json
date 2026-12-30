@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "note": "Hand-kept starter shelf. The scanner never edits this file. Pricing is left out on purpose because it goes stale.",
+  "note": "Hand-kept starter shelf. The scanner never edits this file. Pricing is left out on purpose because it goes stale. An optional final Official source line in why_foundational supplies the documentation shortcut without a schema change.",
   "tools": [
     {
       "tool_id": "chatgpt",
@@ -8,7 +8,7 @@
       "category": "Assistant",
       "core_use_case": "General-purpose AI assistant and workflow drafting",
       "accessibility": "Both | No-code",
-      "why_foundational": "Carried over from the original Franky starter workbook."
+      "why_foundational": "General-purpose assistant for planning, writing and coding support. Features and account limits vary; check before sharing sensitive files.\nOfficial source: https://help.openai.com/en/articles/12677804-what-is-chatgpt-faq"
     },
     {
       "tool_id": "claude",
@@ -16,7 +16,7 @@
       "category": "Assistant",
       "core_use_case": "Long documents, writing, and coding help",
       "accessibility": "Both | No-code",
-      "why_foundational": "Everyday assistant with desktop and phone apps."
+      "why_foundational": "Useful for long-document and coding workflows. Hosted access and limits depend on the product and plan.\nOfficial source: https://support.claude.com/en/articles/8114491-get-started-with-claude"
     },
     {
       "tool_id": "gemini",
@@ -24,7 +24,7 @@
       "category": "Assistant",
       "core_use_case": "Assistant tied into Google apps and search",
       "accessibility": "Both | No-code",
-      "why_foundational": "Useful when your work already lives in Google apps."
+      "why_foundational": "Useful for workflows involving Google apps, with feature availability dependent on access and settings.\nOfficial source: https://support.google.com/gemini/answer/13275745"
     },
     {
       "tool_id": "zapier",
@@ -32,7 +32,7 @@
       "category": "Automation",
       "core_use_case": "Connect apps and automate routine steps",
       "accessibility": "Laptop | No-code",
-      "why_foundational": "A common way to automate without writing code."
+      "why_foundational": "No-code app triggers and actions. Cloud workflow availability and usage limits depend on the services and plan.\nOfficial source: https://help.zapier.com/hc/en-us/articles/8496181725453-Zapier-glossary"
     },
     {
       "tool_id": "hugging-face",
@@ -40,7 +40,7 @@
       "category": "Models",
       "core_use_case": "Find and try open models and demos",
       "accessibility": "Laptop | Low-code",
-      "why_foundational": "The main public library for open models."
+      "why_foundational": "Find model listings and read the model cards; check license, gating, runtime and memory requirements for each model.\nOfficial source: https://huggingface.co/docs/hub/model-cards"
     },
     {
       "tool_id": "ollama",
@@ -48,7 +48,7 @@
       "category": "Local models",
       "core_use_case": "Run open models on your own laptop",
       "accessibility": "Laptop | Low-code | Runs locally",
-      "why_foundational": "A simple way to run models without a cloud service."
+      "why_foundational": "A local model runner with optional cloud features. Choose a local model and check its memory, license and runtime requirements.\nOfficial source: https://docs.ollama.com/quickstart"
     },
     {
       "tool_id": "lm-studio",
@@ -56,7 +56,7 @@
       "category": "Local models",
       "core_use_case": "Download and chat with local models in a desktop app",
       "accessibility": "Laptop | No-code | Runs locally",
-      "why_foundational": "Local models with no terminal needed."
+      "why_foundational": "Desktop chat and local model serving; download compatible weights first. External integrations may use network services.\nOfficial source: https://lmstudio.ai/docs/app/offline"
     },
     {
       "tool_id": "whisper",
@@ -64,7 +64,39 @@
       "category": "Speech",
       "core_use_case": "Turn audio into text on your own machine",
       "accessibility": "Laptop | Code | Runs locally",
-      "why_foundational": "Open speech-to-text model that many tools build on."
+      "why_foundational": "Speech recognition for transcription and translation. Model choice and hardware affect speed; verify output before relying on it.\nOfficial source: https://github.com/openai/whisper"
+    },
+    {
+      "tool_id": "fish-speech",
+      "tool_name": "Fish Speech / Fish Audio Drama",
+      "category": "Speech",
+      "core_use_case": "Local speech synthesis and directed long-form narration",
+      "accessibility": "Laptop | Code | Runs locally",
+      "why_foundational": "Official project includes Drama and S2 model families. Check release-specific model license, hardware and platform requirements; use voices with permission.\nOfficial source: https://github.com/fishaudio/fish-speech"
+    },
+    {
+      "tool_id": "mlx-audio",
+      "tool_name": "MLX Audio",
+      "category": "Speech",
+      "core_use_case": "Speech synthesis and transcription on Apple silicon",
+      "accessibility": "Laptop | Code | Runs locally",
+      "why_foundational": "Provides MLX audio pipelines for supported Mac hardware; check model-specific memory, licensing and setup.\nOfficial source: https://github.com/Neywa-Labs/mlx-audio"
+    },
+    {
+      "tool_id": "transformers-js",
+      "tool_name": "Transformers.js",
+      "category": "Browser AI",
+      "core_use_case": "Run compatible model pipelines in a browser or JavaScript runtime",
+      "accessibility": "Browser | Code | Runs locally",
+      "why_foundational": "Browser inference can use WASM or WebGPU; runtime and memory support vary, and server-side use is also possible. Verify actual local execution and model terms.\nOfficial source: https://huggingface.co/docs/transformers.js/index"
+    },
+    {
+      "tool_id": "n8n",
+      "tool_name": "n8n",
+      "category": "Automation",
+      "core_use_case": "Build configurable app and AI workflow automation",
+      "accessibility": "Laptop | Low-code | Self-host option",
+      "why_foundational": "Supports self-hosting or hosted access. Self-hosting requires maintenance; connected services may need accounts or send data outside the device.\nOfficial source: https://docs.n8n.io/"
     }
   ]
 }
