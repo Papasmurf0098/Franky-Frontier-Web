@@ -19,6 +19,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from . import scoring
 from .adapters import ADAPTERS, AdapterError
 from .fetcher import FetchError, Fetcher, RobotsBlocked, host_in_domain, site_domain
 from .parsing import FeedError, canonical_url, external_url, key_sentences, looks_like_feed, parse_feed, parse_page, web_url_parts
@@ -211,18 +212,23 @@ def _wire_promotion(store: Store, source: Dict, url: str, seen: Optional[Dict]) 
                 and not store.has_radar_record(url))
 
 
-def _collect_api(source: Dict, text: str, store: Store) -> Dict:
+def _collect_api(source: Dict, text: str, store: Store, today: Optional[date] = None) -> Dict:
     try:
         data = json.loads(text)
     except ValueError as exc:
         raise AdapterError("response is not valid JSON: %s" % exc) from exc
     entries = _without_excluded_titles(ADAPTERS[source["adapter"]](data), source)
-    # The cap is on unique, valid candidate URLs in the source's own rank
-    # order, before checking history. Skipping seen items before the cap
-    # would let an unchanged response dribble out new rows on every replay.
+    # The cap is on unique, valid, non-stale candidates in the source's own
+    # rank order, before checking history. Known old dates must not displace
+    # a fresh result lower in the API response; keep old candidates for the
+    # ordinary stale decision/ledger, without spending a fresh candidate slot.
+    # Unknown dates remain eligible. Do not skip seen rows before counting slots.
     kept = []
     unique_urls = set()
     invalid_links = 0
+    eligible = 0
+    old_dated = 0
+    cutoff = (today - timedelta(days=scoring.MAX_FRESHNESS_DAYS)).isoformat() if today is not None else ""
     limit = int(source.get("max_items", 8))
     for entry in _on_topic(entries, source):
         try:
@@ -235,7 +241,14 @@ def _collect_api(source: Dict, text: str, store: Store) -> Dict:
             continue
         unique_urls.add(url)
         kept.append((entry, url))
-        if len(kept) >= limit:
+        # Adapter dates are normalized ISO days or empty, matching the scoring
+        # age gate's inclusive 60-day cutoff. No relevance score is needed.
+        published = entry.get("published") or ""
+        if cutoff and published and published < cutoff:
+            old_dated += 1
+            continue
+        eligible += 1
+        if eligible >= limit:
             break
 
     items: List[Dict] = []
@@ -264,7 +277,7 @@ def _collect_api(source: Dict, text: str, store: Store) -> Dict:
             }
         )
     return {"items": items, "seen": len(kept), "article_errors": 0, "first_error": "", "deferred": 0, "off_domain": 0,
-            "invalid_links": invalid_links}
+            "invalid_links": invalid_links, "old_dated_api": old_dated}
 
 
 def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: Store, fetcher: Fetcher) -> Dict:
@@ -439,7 +452,8 @@ def _host(url: str) -> str:
     return web_url_parts(url).hostname or ""
 
 
-def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, force: bool, now: datetime) -> Dict:
+def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, force: bool, now: datetime,
+                   today: Optional[date] = None) -> Dict:
     domain = site_domain(source["url"])
     result: Dict = {"source": source, "status": "ok", "detail": "", "items": [], "seen": 0, "network_error": False}
     try:
@@ -455,7 +469,7 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
         result.update(etag=fetched.etag, last_modified=fetched.last_modified)
         if source["kind"] == "api":
             # No results is a normal answer here, unlike a feed or page with nothing readable.
-            collected = _collect_api(source, fetched.text, store)
+            collected = _collect_api(source, fetched.text, store, today=today or now.astimezone().date())
         elif source["kind"] == "feed" or looks_like_feed(fetched.text):
             collected = _collect_feed(source, fetched.text, fetched.final_url, domain, store, fetcher)
             if not collected["seen"]:
@@ -479,6 +493,8 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
         notes = []
         if collected["article_errors"]:
             notes.append("%d article pages failed (%s)" % (collected["article_errors"], collected["first_error"]))
+        if collected.get("old_dated_api"):
+            notes.append("%d old-dated API candidates did not use eligible slots" % collected["old_dated_api"])
         if collected.get("invalid_links"):
             notes.append("%d invalid web links ignored" % collected["invalid_links"])
         if collected["off_domain"]:
@@ -828,7 +844,7 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
     try:
         with ThreadPoolExecutor(max_workers=4) as pool:
             futures = [
-                pool.submit(collect_source, source, states[source["url"]], store, fetcher, force, moment)
+                pool.submit(collect_source, source, states[source["url"]], store, fetcher, force, moment, local_day)
                 for source in to_check
             ]
             results = [future.result() for future in futures]
