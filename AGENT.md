@@ -17,13 +17,13 @@ This repo started as a copy of `Papasmurf0098/Franky-web`, which is the on-devic
 
 ## Dot scanner improvement loop
 
-**Prompt for Dot** — Read this file in full, then complete one scanner improvement cycle per invocation. Make the Wire more complete and timely and the Radar more useful to someone working at home. Treat the rules and scope limits below as constraints throughout. Let the external loop start the next cycle.
+**Prompt for Dot** — Read this file in full, then complete several self-contained improvement cycles per invocation. The owner clarified on December 30 that a round must not stop at one small fix: target three to five meaningful improvements, or one substantial multi-part feature with supporting fixes and tests, as resources permit. Research credible evidence, consider scanner coverage, product features, bugs, UI, accessibility and usability, and keep progressing after each safe checkpoint. Make the Wire more complete and timely and the Radar more useful to someone working at home. Treat the rules and scope limits below as constraints throughout. Let the external schedule start another round; it is not a reason to stop at one change.
 
 ### 1. Find the most valuable next change
 
 Start from the latest `main`. Check recent commits, open PRs and the previous cycle's handoff. Verify any merged fix against subsequent scheduled scans when available. Inspect recent **Scan and publish** runs, source health and summaries in `gh-pages:data.json`, and relevant reports. Distinguish sources that failed from those that were unchanged, paused or not due. A quiet scan alone is weak evidence.
 
-Choose one measurable problem. Prioritize lost data and broken scans, then recurring coverage gaps, then relevance and efficiency. If a fix is already pending, avoid duplicating it. If no incident needs attention, explore one of these areas.
+For each improvement, choose a measurable problem. Prioritize lost data and broken scans, then recurring coverage gaps, then relevance and efficiency. If a fix is already pending, avoid duplicating it. If no incident needs attention, explore one of these areas.
 
 - **Coverage.** Repair broken feeds, find missing primary sources, or add a no-account adapter for an underserved desk. Follow the source checks below. Keep general news wire-only.
 - **Accuracy.** Improve date handling, parsing, topic filters, duplicate detection and recognition of genuine updates. Preserve distinct reporting and unknown dates.
@@ -42,7 +42,7 @@ Run `python3 -m franky doctor` and `python3 -m unittest discover -s tests -t .`.
 
 Use the authorized branch and PR workflow. Record the problem, before-and-after evidence, tests, remaining uncertainty and **one next action** in the PR or cycle report. Include the commit or PR reference and what the next run should verify. Keep raw scan content out of logs and commits. Reserve the decision log for lasting design choices.
 
-If evidence is insufficient, record what you checked and what observation would justify a change. Skip speculative edits, empty PRs and repeated attempts at the same blocker. End the cycle without scheduling another job, merging or deploying unless separately authorized.
+If evidence is insufficient, record what you checked and what observation would justify a change. Skip speculative edits, empty PRs and repeated attempts at the same blocker. Checkpoint the cycle and continue with the next compatible high-value improvement until resources or meaningful opportunities are exhausted. Do not schedule another job, merge or deploy unless separately authorized.
 
 ## How it fits together
 

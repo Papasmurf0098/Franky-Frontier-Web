@@ -641,10 +641,10 @@
 
     .more-filters summary { display: inline-flex; align-items: center; gap: 10px; min-height: 36px; font-size: 0.86rem; font-weight: 500; color: var(--text-faint); }
     .more-filters summary:hover { color: var(--text); }
-    .filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-top: 10px; }
+    .filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 10px; margin-top: 10px; }
     .field { display: grid; gap: 5px; }
     .field label { font-size: 0.78rem; font-weight: 500; color: var(--text-faint); }
-    .field select { padding: 0 14px; min-height: 42px; border-radius: var(--radius-s); }
+    .field select { padding: 0 14px; min-height: 42px; min-width: 0; max-width: 100%; border-radius: var(--radius-s); }
     .field select option { background: var(--obsidian-800); }
 
     .feed { display: grid; gap: 30px; }
@@ -727,6 +727,7 @@
     .tone-warn .dot { background: var(--amber); }
     .tone-bad .dot { background: var(--coral); }
     .source-state { margin-top: 2px; padding-left: 16px; font-size: 0.78rem; color: var(--text-faint); overflow-wrap: anywhere; }
+    .source-history { margin-top: 5px; padding-left: 16px; font-size: .78rem; color: var(--text-soft); overflow-wrap: anywhere; }
     .tone-warn .source-state { color: var(--amber); }
     .tone-bad .source-state { color: var(--coral); }
     .about { max-width: 76ch; display: grid; gap: 10px; font-size: 0.92rem; color: var(--text-soft); }
@@ -852,7 +853,8 @@
     @media (pointer: coarse) {
       .tab, .btn, .nav-link, .icon-btn { min-height: 44px; }
       .icon-btn { width: 44px; }
-      .toggle-group button { min-height: 38px; }
+      .toggle-group button, .card .score-btn, .top-item .score-btn, .source-grid .text-link { min-height: 44px; }
+      .radar-jumps a { display: inline-flex; align-items: center; min-height: 44px; }
       .search input, .field select { min-height: 44px; }
       .more-filters summary { min-height: 44px; }
     }
@@ -1150,7 +1152,7 @@
                 <div class="tabs" role="group" aria-label="Quick views">
                   <button class="tab" type="button" data-view="all" aria-pressed="true">All</button>
                   <button class="tab" type="button" data-view="high" aria-pressed="false">High priority</button>
-                  <button class="tab" type="button" data-view="latest" aria-pressed="false">Latest run</button>
+                  <button class="tab" type="button" data-view="latest" aria-pressed="false">Latest findings</button>
                   <button class="tab" type="button" data-view="frontier" aria-pressed="false">Frontier</button>
                   <button class="tab" type="button" data-view="local" aria-pressed="false">Runs locally</button>
                 </div>
@@ -1179,17 +1181,27 @@
                     </select>
                   </div>
                   <div class="field">
-                    <label for="deviceFilter">Device or barrier</label>
+                    <label for="deviceFilter">Device or local access</label>
                     <select id="deviceFilter">
-                      <option value="">All access types</option>
+                      <option value="">All device types</option>
                       <option value="Phone">Phone</option>
                       <option value="Laptop">Laptop</option>
                       <option value="Both">Both</option>
+                      <option value="Runs locally">Runs locally</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="barrierFilter">Technical level</label>
+                    <select id="barrierFilter">
+                      <option value="">All technical levels</option>
                       <option value="No-code">No-code</option>
                       <option value="Low-code">Low-code</option>
                       <option value="Code">Code</option>
-                      <option value="Runs locally">Runs locally</option>
                     </select>
+                  </div>
+                  <div class="field">
+                    <label for="categoryFilter">Category</label>
+                    <select id="categoryFilter"><option value="">All categories</option></select>
                   </div>
                   <div class="field">
                     <label for="repeatFilter">Repeat coverage</label>
@@ -1235,12 +1247,13 @@
       <section class="section" aria-labelledby="sourcesTitle">
         <div class="section-head is-page">
           <h2 id="sourcesTitle">Sources</h2>
-          <p class="section-note" id="sourcesSummary">No sources checked yet</p>
+          <p class="section-note" id="sourcesSummary" role="status">No sources checked yet</p>
         </div>
         <div class="tabs" role="group" aria-label="Source health">
           <button class="tab" type="button" id="allSources" aria-pressed="true">All sources</button>
           <button class="tab" type="button" id="sourceIssues" aria-pressed="false">Needs attention</button>
         </div>
+        <p class="section-note" id="sourceResults" role="status"></p>
         <ul class="source-grid" id="sourceGrid"></ul>
         <a class="text-link" id="runScanLink" target="_blank" rel="noopener noreferrer" hidden>Run a scan now (repo owner only)</a>
       </section>
@@ -1308,7 +1321,8 @@
       empty: { label: "Nothing readable", tone: "bad" },
       robots_blocked: { label: "Blocked by robots.txt", tone: "bad" },
       circuit_open: { label: "Paused after failures", tone: "warn" },
-      offline: { label: "Offline", tone: "warn" }
+      offline: { label: "Offline", tone: "warn" },
+      not_checked: { label: "Not checked", tone: "warn" }
     };
     const TONE_ORDER = { bad: 0, warn: 1, good: 2 };
 
@@ -1333,7 +1347,7 @@
       activityDays: 1,
       range: null,
       statsCounted: false,
-      filters: { view: "all", runId: "", priority: "", access: "", repeat: "", search: "" },
+      filters: { view: "all", runId: "", priority: "", access: "", barrier: "", category: "", repeat: "", search: "" },
       sort: "top",
       layout: "cards"
     };
@@ -1368,6 +1382,8 @@
       runFilter: byId("runFilter"),
       priorityFilter: byId("priorityFilter"),
       deviceFilter: byId("deviceFilter"),
+      barrierFilter: byId("barrierFilter"),
+      categoryFilter: byId("categoryFilter"),
       repeatFilter: byId("repeatFilter"),
       searchFilter: byId("searchFilter"),
       clearFilters: byId("clearFilters"),
@@ -1625,6 +1641,11 @@
       return runIds.sort().at(-1) || state.summaries[0]?.runId || "";
     }
 
+    function getLatestFindingRunId() {
+      // A watch-only or quiet scan must not make the latest findings view empty.
+      return state.findings.map(item => item.runId).filter(Boolean).sort().at(-1) || "";
+    }
+
     function isFrontier(item) {
       const inWatch = state.watchlist.some(watch => {
         if (!/frontier/i.test(watch.category || "")) return false;
@@ -1637,14 +1658,16 @@
     const searchText = () => state.filters.search.toLowerCase();
 
     function matchesFilters(item, latestRunId) {
-      const { view, runId, priority, access, repeat } = state.filters;
+      const { view, runId, priority, access, barrier, category, repeat } = state.filters;
       const parts = accessParts(item).map(part => part.toLowerCase());
       if (view === "high" && item.priority !== "High") return false;
-      if (view === "latest" && item.runId !== latestRunId) return false;
+      if (view === "latest" && (!latestRunId || item.runId !== latestRunId)) return false;
       if (view === "frontier" && !isFrontier(item)) return false;
       if (view === "local" && !parts.includes("runs locally")) return false;
       if (runId && item.runId !== runId) return false;
       if (priority && item.priority !== priority) return false;
+      if (barrier && !parts.includes(barrier.toLowerCase())) return false;
+      if (category && item.category !== category) return false;
       if (repeat === "repeat" && !item.repeat) return false;
       if (access) {
         // Whole values only: "Code" must not match "No-code" or "Low-code".
@@ -1668,8 +1691,8 @@
 
     const isSearching = () => Boolean(state.filters.search);
     const isFilteringRadar = () => {
-      const { view, runId, priority, access, repeat, search } = state.filters;
-      return view !== "all" || Boolean(runId || priority || access || repeat || search);
+      const { view, runId, priority, access, barrier, category, repeat, search } = state.filters;
+      return view !== "all" || Boolean(runId || priority || access || barrier || category || repeat || search);
     };
 
     const radarTop = () => [...state.findings].sort(byTop);
@@ -2433,7 +2456,7 @@
         ? `${pool.length} of ${total} headlines match.`
         : `${total} headlines from ${sources} sources, newest first.`;
       // One search covers the radar too, so say what it found there.
-      const latestRunId = getLatestRunId();
+      const latestRunId = getLatestFindingRunId();
       const radarHits = searching ? state.findings.filter(item => matchesFilters(item, latestRunId)).length : 0;
       els.radarHits.hidden = !radarHits;
       els.radarHits.textContent = radarHits ? `${radarHits} on the radar` : "";
@@ -2590,7 +2613,7 @@
 
     function renderFeed() {
       const filtering = isFilteringRadar();
-      const latestRunId = getLatestRunId();
+      const latestRunId = getLatestFindingRunId();
       const sorter = state.sort === "newest" ? byNewest : byTop;
       const matches = state.findings.filter(item => matchesFilters(item, latestRunId)).sort(sorter);
       // The ranked strip is already on the page, so the feed starts after it.
@@ -2626,8 +2649,8 @@
     }
 
     function renderControls() {
-      const { priority, access, repeat, runId } = state.filters;
-      const active = [priority, access, repeat, runId].filter(Boolean).length;
+      const { priority, access, barrier, category, repeat, runId } = state.filters;
+      const active = [priority, access, barrier, category, repeat, runId].filter(Boolean).length;
       byId("activeFilters").textContent = active ? `(${active})` : "";
       els.clearFilters.hidden = !isFilteringRadar() && !byId("moreFilters").open;
       document.querySelectorAll("[data-view]").forEach(button => {
@@ -2651,6 +2674,15 @@
       els.runFilter.innerHTML = `<option value="">All scans</option>${runIds.map(id => `<option value="${safeText(id)}">${safeText(label(id))}</option>`).join("")}`;
       els.runFilter.value = runIds.includes(current) ? current : "";
       state.filters.runId = els.runFilter.value;
+    }
+
+    function populateCategoryFilter() {
+      const categories = [...new Set(state.findings.map(item => item.category).filter(Boolean))]
+        .sort((a, b) => a.localeCompare(b));
+      els.categoryFilter.replaceChildren(new Option("All categories", ""),
+        ...categories.map(category => new Option(category, category)));
+      els.categoryFilter.value = categories.includes(state.filters.category) ? state.filters.category : "";
+      state.filters.category = els.categoryFilter.value;
     }
 
     /* ---------- Side rail ---------- */
@@ -2719,36 +2751,61 @@
 
     /* ---------- Sources page ---------- */
 
+    function sourceInfo(source) {
+      return Object.hasOwn(SOURCE_STATES, source.status)
+        ? SOURCE_STATES[source.status] : { label: source.status || "Not checked", tone: "warn" };
+    }
+
+    function sourceHealthCounts(rows) {
+      const result = { read: 0, unchanged: 0, attention: 0 };
+      for (const source of rows) {
+        if (source.status === "ok") result.read++;
+        else if (source.status === "not_modified") result.unchanged++;
+        else result.attention++;
+      }
+      return result;
+    }
+
+    function sourceTime(value) {
+      const label = clockLabel(value);
+      return label ? `<time datetime="${safeText(value)}" title="${safeText(value)}">${safeText(label)}</time>` : "";
+    }
+
+    function sourceCard(source, count) {
+      const info = sourceInfo(source);
+      const checked = sourceTime(source.last_checked) || "Never";
+      const lastSuccess = sourceTime(source.last_success);
+      const failures = Math.max(0, Number(source.consecutive_failures) || 0);
+      return `
+        <li class="tone-${info.tone}">
+          <p class="source-name"><span class="dot" aria-hidden="true"></span>${safeText(source.name)}</p>
+          <p class="source-state">${safeText(info.label)}, checked ${checked}</p>
+          ${source.detail ? `<p class="source-state">${safeText(source.detail)}</p>` : ""}
+          ${info.tone !== "good" ? `<p class="source-history">${lastSuccess ? `Last successful check: ${lastSuccess}` : "No successful check recorded"}${failures ? ` · ${failures} consecutive failure${failures === 1 ? "" : "s"}` : ""}</p>` : ""}
+          ${count ? `<button class="text-link" type="button" data-source="${safeText(source.name)}">${count} on the wire ${ICON_OUT}</button>` : ""}
+        </li>`;
+    }
+
     function renderSources() {
       if (!state.sources.length) {
         els.sourcesSummary.textContent = "No sources checked yet";
+        byId("sourceResults").textContent = "";
         els.sourceGrid.innerHTML = "";
         return;
       }
-      const infoFor = source => SOURCE_STATES[source.status] || { label: source.status || "Not checked", tone: "warn" };
-      const healthy = state.sources.filter(source => infoFor(source).tone === "good").length;
-      els.sourcesSummary.textContent = `${healthy} of ${state.sources.length} sources read fine`;
+      const { read, unchanged, attention } = sourceHealthCounts(state.sources);
+      els.sourcesSummary.textContent = `Latest recorded checks: ${read} read, ${unchanged} unchanged, ${attention} need attention (${state.sources.length} configured).`;
       // Problems come first, so a failure is never below a long list of healthy sources.
       const ordered = [...state.sources].sort((a, b) =>
-        TONE_ORDER[infoFor(a).tone] - TONE_ORDER[infoFor(b).tone] || String(a.name).localeCompare(String(b.name)));
+        TONE_ORDER[sourceInfo(a).tone] - TONE_ORDER[sourceInfo(b).tone] || String(a.name).localeCompare(String(b.name)));
       const issues = byId("sourceIssues");
-      issues.textContent = `Needs attention (${ordered.length - healthy})`;
+      issues.textContent = `Needs attention (${attention})`;
       const onlyIssues = issues.getAttribute("aria-pressed") === "true";
-      const list = onlyIssues ? ordered.filter(source => infoFor(source).tone !== "good") : ordered;
+      const list = onlyIssues ? ordered.filter(source => sourceInfo(source).tone !== "good") : ordered;
+      byId("sourceResults").textContent = onlyIssues ? `Showing ${list.length} of ${ordered.length} sources` : "";
       const counts = new Map();
       state.headlines.forEach(item => counts.set(item.sourceName, (counts.get(item.sourceName) || 0) + 1));
-      els.sourceGrid.innerHTML = list.map(source => {
-        const count = counts.get(source.name);
-        const info = infoFor(source);
-        const checked = source.last_checked ? clockLabel(source.last_checked) : "Never";
-        return `
-          <li class="tone-${info.tone}">
-            <p class="source-name"><span class="dot" aria-hidden="true"></span>${safeText(source.name)}</p>
-            <p class="source-state">${safeText(info.label)}, checked ${safeText(checked)}</p>
-            ${source.detail ? `<p class="source-state">${safeText(source.detail)}</p>` : ""}
-            ${count ? `<button class="text-link" type="button" data-source="${safeText(source.name)}">${count} on the wire ${ICON_OUT}</button>` : ""}
-          </li>`;
-      }).join("") || "<li>All sources are healthy.</li>";
+      els.sourceGrid.innerHTML = list.map(source => sourceCard(source, counts.get(source.name))).join("") || "<li>All sources have a successful latest check.</li>";
     }
 
     function renderHome() {
@@ -2770,6 +2827,7 @@
     function renderAll() {
       const latestRunId = getLatestRunId();
       populateRunFilter();
+      populateCategoryFilter();
       renderHome();
       renderFilteredViews(false);
       renderMemo(latestRunId);
@@ -2959,10 +3017,12 @@
     }
 
     function clearFilters(view = "all") {
-      state.filters = { view, runId: "", priority: "", access: "", repeat: "", search: "" };
+      state.filters = { view, runId: "", priority: "", access: "", barrier: "", category: "", repeat: "", search: "" };
       els.runFilter.value = "";
       els.priorityFilter.value = "";
       els.deviceFilter.value = "";
+      els.barrierFilter.value = "";
+      els.categoryFilter.value = "";
       els.repeatFilter.value = "";
       els.searchFilter.value = "";
       renderFilteredViews();
@@ -3014,7 +3074,7 @@
           renderFilteredViews(false);
         }
       });
-      [[els.runFilter, "runId"], [els.priorityFilter, "priority"], [els.deviceFilter, "access"], [els.repeatFilter, "repeat"]].forEach(([element, key]) => {
+      [[els.runFilter, "runId"], [els.priorityFilter, "priority"], [els.deviceFilter, "access"], [els.barrierFilter, "barrier"], [els.categoryFilter, "category"], [els.repeatFilter, "repeat"]].forEach(([element, key]) => {
         element.addEventListener("change", () => {
           state.filters[key] = element.value;
           renderFilteredViews();
@@ -3043,7 +3103,10 @@
         resetWireCount();
         renderDesks();
       });
-      byId("resetWire").addEventListener("click", () => openWire({ anchor: state.timeline ? "timeline" : "wire" }));
+      byId("resetWire").addEventListener("click", () => {
+        openWire({ anchor: state.timeline ? "timeline" : "wire" });
+        byId("wirePeriod").focus({ preventScroll: true });
+      });
       byId("wireScored").addEventListener("click", event => {
         const button = event.currentTarget;
         button.setAttribute("aria-pressed", String(button.getAttribute("aria-pressed") !== "true"));
@@ -3067,7 +3130,10 @@
         els.searchFilter.select();
       });
       byId("moreFilters").addEventListener("toggle", renderControls);
-      els.clearFilters.addEventListener("click", () => clearFilters());
+      els.clearFilters.addEventListener("click", () => {
+        clearFilters();
+        if (els.clearFilters.hidden) byId("moreFilters").querySelector("summary").focus();
+      });
       els.watchMore.addEventListener("click", () => {
         state.watchExpanded = !state.watchExpanded;
         renderWatchlist();
