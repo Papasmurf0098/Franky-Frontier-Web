@@ -69,6 +69,24 @@ class Wire(unittest.TestCase):
         self.assertEqual(self.site.hits("/one"), 0)
         self.assertEqual(len(self.rows("headlines")), 1)
 
+    def test_capped_wire_feed_keeps_newest_same_day_items_and_replays_cleanly(self):
+        url = self.feed(
+            "/feed",
+            self.item("/earlier", date="Tue, 03 Nov 2026 09:00:00 GMT"),
+            self.item("/latest", date="Tue, 03 Nov 2026 11:00:00 GMT"),
+            self.item("/middle", date="Tue, 03 Nov 2026 10:00:00 GMT"),
+        )
+        source = source_for(url, wire_only=True, max_items=2)
+        first = scan(self.store, [source])
+        self.assertEqual(first["headlines"], 2)
+        self.assertEqual({row["url"] for row in self.rows("headlines")},
+                         {self.site.base + "/latest", self.site.base + "/middle"})
+        again = scan(self.store, [source], force=True, now=FIXED_NOW + timedelta(minutes=5))
+        self.assertEqual(again["headlines"], 0)
+        self.assertEqual(len(self.rows("headlines")), 2)
+        self.assertEqual(self.site.hits("/latest"), 0)
+        self.assertEqual(self.rows("findings"), [])
+
     def test_rescanning_adds_no_headlines(self):
         source = source_for(self.feed("/feed", self.item("/one")), wire_only=True)
         scan(self.store, [source])
