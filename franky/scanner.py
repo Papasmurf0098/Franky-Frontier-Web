@@ -956,15 +956,15 @@ def _save_source_state(conn, result: Dict, state: Dict, now: datetime) -> None:
     conn.execute(
         """
         INSERT INTO source_state (url, name, status, detail, last_checked, last_success, etag, last_modified,
-                                  consecutive_failures, circuit_open_until, items_seen, items_emitted, retry_not_before)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                  consecutive_failures, circuit_open_until, items_seen, items_emitted, retry_not_before, coverage_partial)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(url) DO UPDATE SET
           name = excluded.name, status = excluded.status, detail = excluded.detail,
           last_checked = excluded.last_checked, last_success = excluded.last_success,
           etag = excluded.etag, last_modified = excluded.last_modified,
           consecutive_failures = excluded.consecutive_failures, circuit_open_until = excluded.circuit_open_until,
           items_seen = excluded.items_seen, items_emitted = excluded.items_emitted,
-          retry_not_before = excluded.retry_not_before
+          retry_not_before = excluded.retry_not_before, coverage_partial = excluded.coverage_partial
         """,
         (
             source["url"],
@@ -980,6 +980,7 @@ def _save_source_state(conn, result: Dict, state: Dict, now: datetime) -> None:
             result.get("seen", 0),
             len(result.get("items", [])),
             result.get("retry_not_before") or None,
+            int(result["status"] == "ok" and bool(result.get("coverage_partial"))),
         ),
     )
 
@@ -1045,12 +1046,12 @@ def _tidy_item(item: Dict, today: date) -> None:
         item["feed_updated"] = ""
 
 
-def _write_report(store: Store, run_row: Dict, findings: List[Dict], watch: List[Dict], failed: List[Dict], paused: List[Dict]) -> Tuple[Optional[Path], str]:
+def _write_report(store: Store, run_row: Dict, findings: List[Dict], watch: List[Dict], failed: List[Dict], paused: List[Dict], partial: List[Dict]) -> Tuple[Optional[Path], str]:
     """A report problem must never undo a scan whose findings are already saved."""
     name = "%s.md" % run_row["run_id"]
     path = store.reports_dir / name
     try:
-        path.write_text(render_report(run_row, findings, watch, failed, paused), encoding="utf-8")
+        path.write_text(render_report(run_row, findings, watch, failed, paused, partial), encoding="utf-8")
     except OSError as exc:
         return None, "Could not write the report: %s" % exc
     return path, ""
@@ -1202,6 +1203,11 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
         new_watch: List[Dict] = []
         new_headlines = 0
         failed = [r for r in results if r["status"] in FAILED_STATUSES]
+        # A partial read is a successful collector response with incomplete
+        # coverage, never a failure or a skipped check.
+        for r in results:
+            r["coverage_partial"] = r["status"] == "ok" and r.get("coverage_partial") is True
+        partial = [{"name": r["source"]["name"]} for r in results if r["coverage_partial"]]
         checked = len(results)
         failed_note = " %d could not be read." % len(failed) if failed else ""
         with store.transaction() as conn:
@@ -1272,7 +1278,7 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
                     conn.execute("UPDATE source_state SET status = 'circuit_open', detail = ? WHERE url = ?", (item["detail"], item["url"]))
 
             highlights = new_findings or updated_findings
-            partial_count = sum(bool(result.get("coverage_partial")) for result in results)
+            partial_count = len(partial)
             incomplete = bool(failed or offline or partial_count or any(
                 item.get("status") == "circuit_open" or item.get("timing_invalid") or item.get("retry_deferred")
                 for item in skipped))
@@ -1285,7 +1291,7 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
                 summary += " %d set aside as discussion with no clear use." % len(set_aside)
             summary += " %d new on the news wire." % new_headlines
             if partial_count:
-                summary += " %d source%s with incomplete article coverage." % (partial_count, "" if partial_count == 1 else "s")
+                summary += " %d source%s with partial content coverage." % (partial_count, "" if partial_count == 1 else "s")
             if offline:
                 summary = "Couldn't reach any of the %d sources. The scan itself looks offline, so nothing was checked." % checked
             summary += paused_note
@@ -1310,7 +1316,7 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
                     len(new_watch),
                     new_headlines,
                     json.dumps(
-                        [{"name": r["source"]["name"], "url": r["source"]["url"], "status": r["status"], "detail": r.get("detail", ""), "seen": r.get("seen", 0), "emitted": len(r["items"])} for r in results] + skipped
+                        [{"name": r["source"]["name"], "url": r["source"]["url"], "status": r["status"], "detail": r.get("detail", ""), "seen": r.get("seen", 0), "emitted": len(r["items"]), "coverage_partial": bool(r.get("coverage_partial"))} for r in results] + skipped
                     ),
                     run_id,
                 ),
@@ -1320,7 +1326,7 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
         if new_findings or updated_findings or new_watch:
             run_row = {"run_id": run_id, "time_range": "%s to %s" % (start_day, run_date), "summary": summary}
             failed_names = [{"name": r["source"]["name"]} for r in failed]
-            report_path, report_warning = _write_report(store, run_row, new_findings + updated_findings, new_watch, failed_names, paused)
+            report_path, report_warning = _write_report(store, run_row, new_findings + updated_findings, new_watch, failed_names, paused, partial)
             if report_path:
                 with store.transaction() as conn:
                     conn.execute("UPDATE runs SET report_name = ? WHERE run_id = ?", (report_path.name, run_id))
@@ -1344,7 +1350,7 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
         "report": str(report_path) if report_path else "",
         "report_warning": report_warning,
         "sources": [
-            {"name": r["source"]["name"], "status": r["status"], "detail": r.get("detail", ""), "seen": r.get("seen", 0), "emitted": len(r["items"])}
+            {"name": r["source"]["name"], "status": r["status"], "detail": r.get("detail", ""), "seen": r.get("seen", 0), "emitted": len(r["items"]), "coverage_partial": bool(r.get("coverage_partial"))}
             for r in results
         ] + skipped,
     }

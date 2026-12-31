@@ -68,7 +68,7 @@ class ScanHistoryPublication(unittest.TestCase):
             conn.execute("""INSERT INTO findings(finding_id,source_url,run_id,first_run_id,date,captured_at,headline,priority,score)
                           VALUES('f','https://example.test/y',?,?,'2026-11-04',?,'Synthetic','Medium',3)""",(sid(start),sid(start),iso(start)))
         row=store.dashboard_data(as_of=FIXED_NOW)["scanHistory"][0]
-        self.assertEqual(row["coverage"],dict(total=9,read=1,unchanged=1,failed=1,offline=1,not_due=1,paused=1,server_wait=1,invalid_timing=1,unknown=1))
+        self.assertEqual(row["coverage"],dict(total=9,read=1,partial=0,unchanged=1,failed=1,offline=1,not_due=1,paused=1,server_wait=1,invalid_timing=1,unknown=1))
         self.assertEqual(row["attention"]["failed"],["Failed"])
         self.assertEqual(row["attention"]["server_wait"],["Server"])
         self.assertEqual(row["retained_wire"],1);self.assertEqual(row["retained_radar"],1)

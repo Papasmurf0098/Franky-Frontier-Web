@@ -46,7 +46,7 @@ class SourceTriageShare(unittest.TestCase):
           const rows=[{status:"ok"},{status:"not_modified"},{status:"error"},{status:"empty"},
             {status:"robots_blocked"},{status:"offline"},{status:"circuit_open"},
             {status:"not_checked"},{status:""},{status:"constructor"}];
-          assert.deepEqual(sourceAttentionBreakdown(rows),{failedOrBlocked:3,pausedOrOffline:2,unconfirmed:3});
+          assert.deepEqual(sourceAttentionBreakdown(rows),{failedOrBlocked:3,pausedOrOffline:2,unconfirmed:3,partial:0});
           assert.equal(sourceHealthCounts(rows).attention,8);
           assert.match(sourceAttentionSummary(rows),/3 failed, unreadable or robots-blocked/);
           assert.match(sourceAttentionSummary(rows),/2 paused or offline/);

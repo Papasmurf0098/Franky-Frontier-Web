@@ -13,7 +13,7 @@ from typing import Dict, Iterator, List, Optional, Tuple
 from . import DATA_SCHEMA_VERSION
 from .catalog import is_hub_source, published_observation
 from .eligibility import authority_waits, eligibility
-from .scan_history import RECENT_SCAN_LIMIT, summarize_history, summarize_source_history, valid_run_id
+from .scan_history import RECENT_SCAN_LIMIT, partial_diagnostic, summarize_history, summarize_source_history, valid_run_id
 from .timeutil import iso, now_utc, parse_ts
 
 SCHEMA = """
@@ -133,7 +133,8 @@ CREATE TABLE IF NOT EXISTS source_state (
   circuit_open_until TEXT,
   retry_not_before TEXT,
   items_seen INTEGER DEFAULT 0,
-  items_emitted INTEGER DEFAULT 0
+  items_emitted INTEGER DEFAULT 0,
+  coverage_partial INTEGER CHECK(coverage_partial IN (0,1))
 );
 
 -- Private retry boundaries for actual HTTP authorities, including redirect
@@ -178,6 +179,9 @@ class Store:
             # Older saved histories have no server Retry-After deadline.
             if "retry_not_before" not in [row["name"] for row in conn.execute("PRAGMA table_info(source_state)")]:
                 conn.execute("ALTER TABLE source_state ADD COLUMN retry_not_before TEXT")
+            # NULL distinguishes legacy snapshots from a recorded complete read.
+            if "coverage_partial" not in [row["name"] for row in conn.execute("PRAGMA table_info(source_state)")]:
+                conn.execute("ALTER TABLE source_state ADD COLUMN coverage_partial INTEGER CHECK(coverage_partial IN (0,1))")
             conn.execute(
                 "INSERT OR REPLACE INTO meta (key, value) VALUES ('data_schema_version', ?)",
                 (str(DATA_SCHEMA_VERSION),),
@@ -431,6 +435,9 @@ class Store:
                     active.append(item)
             sources = sorted(active, key=lambda row: row["name"])
         for source in sources:
+            partial = source.pop("coverage_partial", None)
+            if source.get("status") == "ok" and (partial == 1 or (partial is None and partial_diagnostic(source))):
+                source["coverage_partial"] = True
             source.pop("etag", None)
             source.pop("last_modified", None)
             source.pop("retry_not_before", None)
