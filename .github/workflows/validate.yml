@@ -1,0 +1,33 @@
+name: Validate pull request
+
+on:
+  pull_request:
+    branches: [main]
+
+# This job executes PR code without access to write tokens or production history.
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-pr-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, same pin as scan.yml
+        with:
+          persist-credentials: false
+
+      - name: Check runtimes
+        run: |
+          python3 --version
+          node --version
+
+      - name: Check configuration
+        run: python3 -m franky doctor
+
+      - name: Run offline regression tests
+        run: python3 -m unittest discover -s tests -t .
