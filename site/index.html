@@ -1067,6 +1067,7 @@
   <div class="notice" id="notice" role="alert" hidden><div class="notice-inner wrap" id="noticeText"></div></div>
 
   <main id="main" tabindex="-1">
+    <p class="section-note wrap" id="workflowNavigationStatus" role="status" hidden></p>
     <section class="empty load-error" id="loadError" aria-labelledby="loadTitle" hidden>
       <h2 id="loadTitle">Headlines unavailable</h2>
       <p id="loadMessage" role="alert"></p>
@@ -1635,6 +1636,10 @@
             <section class="panel glass" id="tools" aria-labelledby="toolsTitle">
               <h3 class="panel-title" id="toolsTitle">Foundational tools</h3>
               <p class="memo-text">Hand-curated starting points, not scanned availability. Verify setup, model terms and account requirements.</p>
+              <div class="source-lookup" id="workflowReturnPanel" hidden>
+                <p class="section-note" id="workflowReturnNote" role="status"></p>
+                <button class="btn" type="button" id="returnWorkflowOrigin">Return to finding</button>
+              </div>
               <div class="field tool-filter">
                 <label for="toolQuery">Search tool names or uses</label>
                 <input id="toolQuery" type="search" maxlength="120" placeholder="e.g. OCR, speech, MLX" aria-describedby="toolQueryHint" autocomplete="off"/>
@@ -4916,6 +4921,173 @@
       return checks.length ? `<p class="mention-note"><b>Verify before trying</b> · ${checks.map(safeText).join(" · ")} These checks follow recorded task mentions, not tested capabilities.</p>` : "";
     }
 
+    // These references are scoped to an existing task mention and curated
+    // workflow. They never infer that a model, provider or runtime integrates.
+    const TASK_WORKFLOW_REFERENCES = new Map([
+      ["tts","workflow:narration"],["asr","workflow:transcription"],
+      ["rag","workflow:documents"],["document","workflow:documents"],
+      ["coding","workflow:agents"],["image","workflow:visual"],["video","workflow:visual"]
+    ]);
+
+    function workflowReferences(item) {
+      if (!compareKey(item) || !practicalPreflight(item).length) return [];
+      const filters = new Set(taskEvidence(item).map(match=>TASK_WORKFLOW_REFERENCES.get(match.id)).filter(Boolean));
+      const references=[];
+      for (const filter of filters) {
+        const group=TOOL_WORKFLOWS.get(filter);
+        if (!group) continue;
+        const count=selectToolRows(state.tools,filter).length;
+        if (!count) continue;
+        references.push({filter,label:group.label,count,fragment:makeSharedFragment("tools",{filter})});
+        if (references.length===2) break;
+      }
+      return references;
+    }
+
+    function workflowReferenceMarkup(item,from) {
+      const references=workflowReferences(item);
+      if (!references.length) return "";
+      const key=compareKey(item);
+      return `<div class="mention-actions" data-workflow-actions>
+        <p class="section-note">Separate reference workflows based on recorded task mentions; not verified compatibility with this finding.</p>
+        ${references.map(ref=>`<a class="btn" data-workflow-reference data-workflow-key="${safeText(key)}" data-workflow-filter="${safeText(ref.filter)}" data-workflow-from="${safeText(from)}" href="${safeText(workflowReferenceCopyUrl(ref.fragment))}">Explore ${safeText(ref.label)} (${ref.count} ${ref.count===1?"guide":"guides"})</a>`).join("")}
+        <p class="section-note" data-workflow-status role="status" hidden></p>
+      </div>`;
+    }
+
+    function workflowReferenceTarget(key,filter,from) {
+      if (!key || !["detail","comparison"].includes(from)) return null;
+      const rows=state.findings.filter(item=>compareKey(item)===key);
+      if (rows.length!==1) return null;
+      if (from==="detail" ? !allowDetailCompare(key) : !state.compareMode||!state.compareKeys.includes(key)) return null;
+      return workflowReferences(rows[0]).some(ref=>ref.filter===filter)?rows[0]:null;
+    }
+
+    function workflowOriginRoute(page,anchor,timeline,from) {
+      anchor=String(anchor||"");
+      if (from==="comparison") return "findings";
+      if (page==="home") return "home";
+      if (page==="wire") return timeline?"timeline":anchor.startsWith("desk-")&&DESK_IDS.includes(anchor.slice(5))?anchor:"wire";
+      if (page==="radar"&&["findings","watchlist","scan-memo","tools"].includes(anchor)&&anchor!=="tools") return anchor;
+      return "findings";
+    }
+
+    let workflowVisit=null, workflowResume=null, workflowRouteSerial=0;
+
+    function currentWorkflowItem(record) {
+      const rows=record&&state.findings.filter(item=>compareKey(item)===record.key);
+      return rows?.length===1?rows[0]:null;
+    }
+
+    function renderWorkflowReturnPanel() {
+      const panel=byId("workflowReturnPanel");
+      if (!panel) return;
+      const visible=Boolean(workflowVisit&&state.page==="radar"&&activePageAnchor==="tools");
+      panel.hidden=!visible;
+      if (!visible) return;
+      const retained=currentWorkflowItem(workflowVisit);
+      const note=byId("workflowReturnNote"),button=byId("returnWorkflowOrigin");
+      const comparison=workflowVisit.from==="comparison";
+      const stillRelated=retained&&workflowReferences(retained).some(ref=>ref.filter===workflowVisit.filter);
+      const text=!retained?"The original finding is no longer uniquely retained. Return to the previous view instead.":
+        !stillRelated?"The finding evidence or available workflow guides changed in this edition. Return to the current finding or browse the shelf separately.":
+        `Exploring workflow references from: ${displayHeadline(retained)}. These are separate tools, not a compatibility claim.`;
+      if (note.textContent!==text) note.textContent=text;
+      button.textContent=retained?(comparison?"Return to comparison":"Return to finding"):"Return to previous view";
+    }
+
+    function workflowNavStatus(message="") {
+      const node=byId("workflowNavigationStatus");
+      if (node) { node.textContent=message; node.hidden=!message; }
+    }
+
+    function startWorkflowVisit(key,filter,from) {
+      if(from==="detail"&&!byId("findingDialog")?.open) return false;
+      const item=workflowReferenceTarget(key,filter,from);
+      if (!item) return false;
+      const ref=workflowReferences(item).find(row=>row.filter===filter);
+      if (!ref) return false;
+      workflowResume=null;
+      workflowVisit={key,filter,from,route:workflowOriginRoute(state.page,activePageAnchor,state.timeline,from),
+        opener:from==="detail"?detailReturn:null,focusPending:true};
+      if (from==="detail"&&byId("findingDialog").open) byId("findingDialog").close();
+      go(ref.fragment.slice(1));
+      return true;
+    }
+
+    function returnFromWorkflow() {
+      if (!workflowVisit||state.page!=="radar"||activePageAnchor!=="tools") return;
+      workflowResume=workflowVisit;
+      workflowVisit=null;
+      renderWorkflowReturnPanel();
+      // A bare route is intentional: an old shared hash may encode earlier
+      // filters. The tools route did not modify Radar/Wire state or selections.
+      go(workflowResume.route);
+    }
+
+    function finishWorkflowReturn(record) {
+      const item=currentWorkflowItem(record);
+      if (item&&record.from==="detail") {
+        if (byId("findingDialog")?.open) return; // Do not overwrite a dialog the user just opened.
+        const opener=detailReturnTarget(record.opener)||workflowReturnHeading(record.route);
+        opener?.focus?.({preventScroll:true});
+        showFinding(item,opener);
+        return;
+      }
+      if (item&&record.from==="comparison"&&state.compareMode&&state.compareKeys.includes(record.key)) {
+        const links=[...byId("compareGrid").querySelectorAll("[data-workflow-reference]")];
+        const exact=links.find(link=>link.dataset.workflowKey===record.key&&link.dataset.workflowFilter===record.filter);
+        const target=exact||byId("compareTitle");
+        target?.focus({preventScroll:true});
+        target?.scrollIntoView({block:"center"});
+        if (!exact) workflowNavStatus("Returned to comparison. That workflow reference is no longer listed.");
+        return;
+      }
+      const heading=workflowReturnHeading(record.route);
+      workflowNavStatus(item?"Returned to the previous view; the original comparison selection is no longer active.":
+        "Returned to the previous view. The original finding is no longer uniquely retained.");
+      heading?.focus({preventScroll:true});
+      heading?.scrollIntoView({block:"start"});
+    }
+
+    function workflowReturnHeading(route) {
+      return byId(route==="home"?"tilesTitle":route==="timeline"||route==="wire"||route.startsWith("desk-")?"desksTitle":
+        route==="watchlist"?"watchTitle":"feedTitle");
+    }
+
+    function updateWorkflowVisitRoute(page,anchor) {
+      const serial=++workflowRouteSerial;
+      workflowNavStatus();
+      const tools=page==="radar"&&anchor==="tools";
+      if (!tools) workflowVisit=null;
+      renderWorkflowReturnPanel();
+      if (tools&&workflowVisit?.focusPending) {
+        workflowVisit.focusPending=false;
+        requestAnimationFrame(()=>{
+          if(serial===workflowRouteSerial&&workflowVisit&&activePageAnchor==="tools") byId("toolFilter")?.focus({preventScroll:true});
+        });
+      }
+      if (workflowResume) {
+        const record=workflowResume, expected=parseViewHash(record.route);
+        workflowResume=null;
+        if (expected?.page===page&&expected.anchor===anchor) requestAnimationFrame(()=>{
+          if(serial===workflowRouteSerial&&state.page===page&&activePageAnchor===anchor) finishWorkflowReturn(record);
+        });
+      }
+    }
+
+    function workflowReferenceCopyUrl(fragment) {
+      // Copied notes can be opened independently; pure test environments have
+      // no window and can still exercise the exact valid internal fragment.
+      if (typeof window==="undefined") return fragment;
+      try {
+        const url=new URL(window.location.href);
+        url.search="";
+        url.hash=fragment;
+        return safeUrl(url.href)||fragment;
+      } catch { return fragment; }
+    }
+
     function friendlyNotes(notes, item) {
       return String(hnAttentionText(displayCostText(notes, item), item) || "").replace(/^Flags: ([^.]*)/, (_all, flags) =>
         flags.split(", ").map(flag => FLAG_LABELS[flag] || flag).join(", "));
@@ -4990,6 +5162,7 @@
         ${watchContextMarkup(item)}
         ${practicalGuidance(item) ? `<p class="use"><b>At home</b> · ${safeText(practicalGuidance(item))}</p>` : ""}
         ${practicalPreflightMarkup(item)}
+        ${workflowReferenceMarkup(item,"detail")}
         ${item.notes ? `<p class="card-note">${captureNotesMarkup(item, friendlyNotes(item.notes, item))}</p>` : ""}
         <h3>Radar score <span>${item.score.toFixed(2)}</span></h3>
         ${rows ? `<dl>${rows}</dl>` : ""}
@@ -5188,6 +5361,7 @@
           ${field("Hub catalog evidence",license)}
           ${field("Needs confirmation",needs.length ? needs.slice(0,2).join(" · ")+(needs.length>2?" · More in details":"") : "No recorded confirmation need; not verification")}
         </dl>
+        ${workflowReferenceMarkup(item,"comparison")}
         ${scoreButton(item)}
         <button class="btn" type="button" data-remove-compare="${safeText(compareKey(item))}" aria-label="${safeText("Remove "+displayHeadline(item)+" from comparison")}">Remove selection</button>
       </article>`;
@@ -5216,11 +5390,16 @@
       if (previousCompareMarkup !== markup) {
         const focused = document.activeElement;
         const removeKey = grid.contains(focused) ? focused.getAttribute("data-remove-compare") : null;
+        const workflowFocus=grid.contains(focused)&&focused?.dataset?.workflowFilter?
+          {key:focused.dataset.workflowKey,filter:focused.dataset.workflowFilter}:null;
         grid.innerHTML = markup;
         previousCompareMarkup = markup;
         if (removeKey) {
           const buttons = [...grid.querySelectorAll("[data-remove-compare]")];
           (buttons.find(button=>button.dataset.removeCompare===removeKey) || buttons[0] || byId("compareToggle")).focus({preventScroll:true});
+        } else if(workflowFocus) {
+          const links=[...grid.querySelectorAll("[data-workflow-reference]")];
+          (links.find(link=>link.dataset.workflowKey===workflowFocus.key&&link.dataset.workflowFilter===workflowFocus.filter)||byId("compareTitle")).focus({preventScroll:true});
         }
       }
     }
@@ -6580,6 +6759,7 @@
         if (focused) (restoreToolFocusTarget(els.toolsGrid,focused)||byId("toolFilter")).focus({preventScroll:true});
       }
       renderToolComparison(tools);
+      renderWorkflowReturnPanel();
     }
 
     /* ---------- Sources page ---------- */
@@ -7967,6 +8147,7 @@
       const target = anchor ? byId(anchor) : null;
       if (target) target.scrollIntoView({ block: "start" });
       else window.scrollTo(0, 0);
+      updateWorkflowVisitRoute(page,anchor);
     }
 
     function route() {
@@ -8323,6 +8504,8 @@
         if (guidance) lines.push(`   At home: ${guidance}`);
         const preflight=practicalPreflight(item);
         if (preflight.length) lines.push(`   Verify before trying (task leads, not tested capabilities): ${preflight.join(" · ")}`);
+        for (const ref of workflowReferences(item))
+          lines.push(`   Workflow reference (separate tools, not verified compatibility): ${ref.label} · ${workflowReferenceCopyUrl(ref.fragment)}`);
         if (explicit) {
           lines.push(`   Recorded access: ${shortlistLine(item.access)||"Not recorded"}`);
           lines.push(`   Saved heuristic score: ${Number.isFinite(item.score)?item.score:"Unknown"} (not a benchmark)`);
@@ -8623,6 +8806,7 @@
     let returnedWatch = null;
     function bindEvents() {
       byId("closeFinding").addEventListener("click", () => byId("findingDialog").close());
+      byId("returnWorkflowOrigin").addEventListener("click", returnFromWorkflow);
       byId("refreshFinding").addEventListener("click", refreshActiveDetail);
       byId("findingDialog").addEventListener("close", closeDetailState);
       byId("copyWireReadingList").addEventListener("click",()=>void copyWireReadingList());
@@ -8659,6 +8843,16 @@
         (target || els.feedTitle).scrollIntoView({block:"center"});
       });
       document.addEventListener("click", event => {
+        const workflowLink=event.target.closest("a[data-workflow-reference]");
+        if (workflowLink&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey) {
+          event.preventDefault();
+          const {workflowKey,workflowFilter,workflowFrom}=workflowLink.dataset;
+          if(!startWorkflowVisit(workflowKey,workflowFilter,workflowFrom)) {
+            const status=workflowLink.closest("[data-workflow-actions]")?.querySelector("[data-workflow-status]");
+            if(status){status.hidden=false;status.textContent="This reference changed or is no longer available. Refresh the finding or open the current tools shelf.";}
+          }
+          return;
+        }
         const watchList=event.target.closest("a[data-watch-list]");
         if (watchList && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
           event.preventDefault();
