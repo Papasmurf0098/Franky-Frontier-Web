@@ -10,10 +10,10 @@ class RadarQuickViews(unittest.TestCase):
 
     def test_preset_filters_are_complete_fresh_and_shareable(self):
         self.check("""
-            Object.assign(state.filters,{view:"high",source:"Prior",family:"Prior family",tier:"Tier 1",search:"private query",period:"7",watch:"linked",license:"tag:mit",gate:"gated",homeScore:"strong",context:"customer-story"});
+            Object.assign(state.filters,{view:"high",source:"Prior",family:"Prior family",tier:"Tier 1",search:"private query",period:"7",watch:"linked",license:"tag:mit",gate:"gated",homeScore:"strong",context:"customer-story",guide:"id:ollama"});
             const filters=quickViewFilters("mac");
             assert.deepEqual(filters,{view:"all",runId:"",sinceRun:"",sinceGroup:"",priority:"",status:"",access:"Laptop",barrier:"",
-              category:"",mention:"apple",task:"",source:"",family:"",tier:"",period:"30",repeat:"",watch:"",license:"",gate:"",homeScore:"",context:"",search:""});
+              category:"",mention:"apple",task:"",guide:"",source:"",family:"",tier:"",period:"30",repeat:"",watch:"",license:"",gate:"",homeScore:"",context:"",search:""});
             filters.access="Phone";
             assert.equal(quickViewFilters("mac").access,"Laptop");
             assert.equal(quickViewFilters("constructor"),null);

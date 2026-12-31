@@ -59,3 +59,53 @@ speed claim. Both UTC and America/New_York DOM runs verified the real
 Diffusers.js publisher URL, exact Radar detail return/focus, retained Wire
 return to the same link with the original query, and two total requests
 (one base, one explicit archive) with zero DOM errors.
+
+## Related-guide discovery and reciprocal navigation (issue #53)
+
+- Radar More filters and Refine Wire now offer **Has related tool guide** and exact
+  guide IDs. Only current unique shelf entries with matches (or the selected entry)
+  appear. Counts are prospective under the other active filters, including dates,
+  search, source, task and the Watchlist/observation toggles. An unavailable or
+  ambiguous ID from a saved link stays selected with zero results and a recovery
+  path, rather than silently widening the query.
+- The version-1 share fragment uses `guide=any` or `guide=id:<exact shelf ID>`.
+  Unrecognized syntax is rejected; exact IDs are revalidated against the current
+  shelf. Existing routes and filters are unchanged. The refinement chips and Radar
+  recovery actions can remove the guide constraint independently.
+- A tool's detail shows related-guide counts for all Radar, latest Wire and
+  retained Wire (unknown until the matching archive is explicitly loaded).
+  These are different from literal news search, an official release feed, or
+  publisher announcements. The three links open the exact guide filter; retained
+  requests are opt-in. Returning restores the prior tool search/filter/comparison
+  and focuses the exact guide link if still available. A new news view deliberately
+  replaces its previous filters; it does not promise to return to a stale earlier
+  headline after switching scopes.
+- Use the same two-reference predicate everywhere, with per-record cached,
+  immutable results invalidated by exact URL/headline/summary or shelf/reference
+  changes. No feed, scoring, database, schema, source, or production publication
+  changes. No browser storage or new dependencies.
+
+### Reconstructed saved edition FF-2026-12-31-071652
+
+- 37/481 Radar, 69/891 latest Wire and 87/3,356 retained Wire records have direct
+  guide references (90 total retained links). Tool-specific reciprocal Ollama
+  view yields 32 Radar, 11 latest Wire, and 17 retained Wire records. The all-guide
+  retained filter produces 87 records, exactly matching the direct-link predicate.
+- Local simulated DOM (UTC and America/New_York): exact guide filter, prospective
+  counts, share/scope state, return focus, retained count after intentional load,
+  unchanged tool comparison, two total fetches (base + explicit archive), zero
+  DOM errors. Not actual hardware, screen-reader or physical-device testing.
+- One local Node replay with the same actual records: five warm passes of the
+  direct-reference predicate across 3,356 retained rows took 665 ms without the
+  memo and 157 ms with it; 90 links on both. This is a narrow logic microbenchmark,
+  not page-load or iPhone performance.
+
+### Follow-up audit
+
+The saved archive also contains 18 rows from four explicitly mapped official
+release sources with no corresponding direct guide link: Bionic Desktop 3 of 3,
+Piper 4 of 4, Open Interpreter Rust 6 of 6, and oMLX 5 of 5. Next, verify the
+exact configured source and release URL shape against the primary publisher
+and consider a distinct, source-scoped evidence type rather than broadening
+ambiguous product-word matching. Keep shared publisher announcements separate
+and preserve the two-reference bound.

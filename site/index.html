@@ -1281,6 +1281,7 @@
           <details class="wire-refine" id="wireRefine">
             <summary id="wireRefineSummary">Refine Wire <span class="quick-view-count" id="wireRefineCount" hidden></span></summary>
             <div class="wire-refine-grid">
+          <select id="wireGuide" aria-label="Related tool guide (recorded evidence, not compatibility)"><option value="">Tool guide: all headlines</option></select>
           <select id="wireEventType" aria-label="Filter by recorded source event type"><option value="">All event types</option></select>
           <select id="wireFamily" aria-label="Filter by recorded publisher family, not story subject" title="Recorded publisher family (not story subject)"><option value="">All publisher families</option></select>
           <select id="wireSource" aria-label="Filter by source, with matching headline counts"><option value="">All sources</option></select>
@@ -1467,6 +1468,11 @@
                     <label for="taskFilter">Task leads</label>
                     <select id="taskFilter" aria-describedby="taskHint"><option value="">All findings</option></select>
                     <p class="filter-hint" id="taskHint">Source terms or explicit Hub task tags, not verified capability.</p>
+                  </div>
+                  <div class="field">
+                    <label for="guideFilter">Related tool guide</label>
+                    <select id="guideFilter" aria-describedby="guideHint"><option value="">All findings</option></select>
+                    <p class="filter-hint" id="guideHint">Exact guide links from recorded source evidence, not verified compatibility.</p>
                   </div>
                   <div class="field">
                     <label for="radarSourceFilter">Publisher / source</label>
@@ -1884,7 +1890,7 @@
 
     const ICON_OUT = `<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 8.5 3.5M4 3.5h4.5V8"/></svg>`;
 
-    const RADAR_DEFAULT_FILTERS = Object.freeze({ view: "all", runId: "", sinceRun: "", sinceGroup: "", priority: "", status: "", access: "", barrier: "", category: "", mention: "", task: "", source: "", family: "", tier: "", period: "", repeat: "", watch: "", license: "", gate: "", homeScore: "", context: "", search: "" });
+    const RADAR_DEFAULT_FILTERS = Object.freeze({ view: "all", runId: "", sinceRun: "", sinceGroup: "", priority: "", status: "", access: "", barrier: "", category: "", mention: "", task: "", guide: "", source: "", family: "", tier: "", period: "", repeat: "", watch: "", license: "", gate: "", homeScore: "", context: "", search: "" });
 
     const WATCH_DEFAULT_FILTERS=Object.freeze({query:"",category:"",priority:"",radar:"",wire:"",review:"",sort:"",runId:"",sinceRun:""});
     const state = {
@@ -2746,7 +2752,9 @@
       const matches = [];
       let total = 0, any = 0, taskTotal = 0, taskAny = 0, sourceTotal = 0, tierTotal = 0, statusTotal = 0;
       let watchLinked = 0, watchUnlinked = 0, licenseTotal = 0, licenseAny = 0, licenseMissing = 0, licenseConflict = 0, gateTotal = 0, gateObserved = 0, gateCaptureOnly = 0;
-      const { source, family, tier, status, mention, task, watch, license, gate, homeScore, context } = state.filters;
+      const { source, family, tier, status, mention, task, watch, license, gate, homeScore, context, guide } = state.filters;
+      const guideCounts=new Map(),guideIndex=directGuideIndex();
+      let guideTotal=0,guideAny=0;
       for (const item of items) {
         if (!matchesRadarBase(item, latestRunId)) continue;
         const mentions = sourceMentions(item);
@@ -2764,6 +2772,13 @@
         const gateOK = matchesHubGate(catalog, gate);
         const homeGroup = homeScoreGroup(item), homeOK = !homeScore || homeScore===homeGroup;
         const contextGroup = radarContextGroup(item);
+        const guideRefs=directGuideReferences(item,guideIndex);
+        if ((!context||context===contextGroup) && familyOK && homeOK && sourceOK && tierOK && statusOK && taskOK && mentionOK && watchOK && licenseOK && gateOK) {
+          guideTotal++;
+          if(guideRefs.length)guideAny++;
+          for(const ref of guideRefs)guideCounts.set(ref.id,(guideCounts.get(ref.id)||0)+1);
+        }
+        if(!guideMatches(guideRefs,guide))continue;
         if (familyOK && homeOK && sourceOK && tierOK && statusOK && taskOK && mentionOK && watchOK && licenseOK && gateOK) {
           contextTotal++;
           contextCounts.set(contextGroup,contextCounts.get(contextGroup)+1);
@@ -2823,7 +2838,7 @@
           if (statusOK) matches.push(item);
         }
       }
-      return { matches, counts, total, any, taskCounts, taskTotal, taskAny, sourceCounts, sourceTotal, tierCounts, tierTotal, statusCounts, statusTotal, watchLinked, watchUnlinked, licenseCounts, licenseTotal, licenseAny, licenseMissing, licenseConflict, gateTotal, gateCounts, gateObserved, gateCaptureOnly, homeScoreCounts, homeScoreTotal, familyCounts, familyTotal, contextCounts, contextTotal };
+      return { matches, guideCounts, guideTotal, guideAny, counts, total, any, taskCounts, taskTotal, taskAny, sourceCounts, sourceTotal, tierCounts, tierTotal, statusCounts, statusTotal, watchLinked, watchUnlinked, licenseCounts, licenseTotal, licenseAny, licenseMissing, licenseConflict, gateTotal, gateCounts, gateObserved, gateCaptureOnly, homeScoreCounts, homeScoreTotal, familyCounts, familyTotal, contextCounts, contextTotal };
     }
 
     function radarSourceChoices(items, selection) {
@@ -2904,6 +2919,8 @@
         [`Any listed task (${selection.taskAny})`, "any"],
         ...TASK_GROUPS.map(group => [`${group.label} (${selection.taskCounts.get(group.id)})`, group.id])
       ], state.filters.task);
+      const guideSelect=byId("guideFilter");
+      if(guideSelect)renderCountedOptions(guideSelect,guideFilterChoices(selection,state.filters.guide,"findings"),state.filters.guide);
     }
 
     function mentionDetails(item) {
@@ -2954,12 +2971,13 @@
     }
 
     function matchesFilters(item, latestRunId, ignoreMention = false, filters = state.filters) {
-      const { source, family, tier, mention, status, task, watch, license, gate, homeScore, context } = filters;
+      const { source, family, tier, mention, status, task, watch, license, gate, homeScore, context, guide } = filters;
       const linked = state.watchByUrl.has(item.sourceUrl);
       return matchesRadarBase(item, latestRunId, filters) &&
         (!source || item.sourceName === source) && (!family || recordedPublisherFamily(item) === family) && (!tier || item.sourceTier === tier) && (!status || item.status === status) &&
         (ignoreMention || !mention || hasMention(sourceMentions(item), mention)) &&
         (!task || hasMention(taskEvidence(item), task)) &&
+        (!guide || guideMatches(directGuideReferences(item),guide)) &&
         (!watch || (watch === "linked" ? linked : !linked)) &&
         (!license || matchesHubLicense(effectiveHubEvidence(item), license)) &&
         (!gate || matchesHubGate(effectiveHubEvidence(item), gate)) &&
@@ -3183,8 +3201,8 @@
 
     const isSearching = () => Boolean(state.filters.search);
     const isFilteringRadar = () => {
-      const { view, runId, sinceRun, priority, status, access, barrier, category, mention, task, source, family, tier, period, repeat, watch, license, gate, homeScore, context, search } = state.filters;
-      return view !== "all" || Boolean(runId || sinceRun || priority || status || access || barrier || category || mention || task || source || family || tier || period || repeat || watch || license || gate || homeScore || context || search);
+      const { view, runId, sinceRun, priority, status, access, barrier, category, mention, task, source, family, tier, period, repeat, watch, license, gate, homeScore, context, guide, search } = state.filters;
+      return view !== "all" || Boolean(runId || sinceRun || priority || status || access || barrier || category || mention || task || source || family || tier || period || repeat || watch || license || gate || homeScore || context || guide || search);
     };
 
     const radarTop = () => [...state.findings].sort(byTop);
@@ -4154,10 +4172,12 @@
 
     // Count what each source would show under every filter except the source itself.
     // This also provides the exact result pool, so the selector and results cannot disagree.
-    function selectWireRows(items, { source, family, eventType, task, desk, range, onlyScored, onlyWatched, onlyObserved, runId, sinceRun, recordUrl, recordSource }) {
+    function selectWireRows(items, { source, family, eventType, task, guide, desk, range, onlyScored, onlyWatched, onlyObserved, runId, sinceRun, recordUrl, recordSource }) {
       const pool = [];
       const sourceCounts = new Map(), familyCounts = new Map(), eventCounts = new Map(Object.keys(WIRE_EVENT_LABELS).map(key=>[key,0]));
       const taskCounts=new Map(TASK_GROUPS.map(group=>[group.id,0]));
+      const guideCounts=new Map(),guideIndex=directGuideIndex();
+      let guideTotal=0,guideAny=0;
       let scoredCount = 0, watchedCount = 0, observedCount = 0, potentialTotal = 0, familyTotal = 0, eventTotal = 0, taskTotal=0, taskAny=0;
       for (const item of items) {
         const name = item.sourceName, familyName = recordedPublisherFamily(item);
@@ -4173,6 +4193,13 @@
         const event = wireEventType(item), eventMatches = !eventType || eventType===event;
         const taskIds=new Set(taskEvidence(item).map(match=>match.id));
         const taskMatches=!task || (task==="any"?taskIds.size>0:taskIds.has(task));
+        const guideRefs=directGuideReferences(item,guideIndex);
+        if(taskMatches&&eventMatches&&familyMatches&&sourceMatches&&(!onlyScored||isScored)&&(!onlyWatched||isWatched)&&(!onlyObserved||isObserved)){
+          guideTotal++;
+          if(guideRefs.length)guideAny++;
+          for(const ref of guideRefs)guideCounts.set(ref.id,(guideCounts.get(ref.id)||0)+1);
+        }
+        if(!guideMatches(guideRefs,guide))continue;
         if (taskMatches && eventMatches && familyMatches && sourceMatches && isScored && (!onlyWatched || isWatched) && (!onlyObserved || isObserved)) scoredCount++;
         if (taskMatches && eventMatches && familyMatches && sourceMatches && isWatched && (!onlyScored || isScored) && (!onlyObserved || isObserved)) watchedCount++;
         if (taskMatches && eventMatches && familyMatches && sourceMatches && isObserved && (!onlyScored || isScored) && (!onlyWatched || isWatched)) observedCount++;
@@ -4197,7 +4224,7 @@
           if (eventMatches) pool.push(item);
         }
       }
-      return { pool, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal, familyCounts, familyTotal,eventCounts,eventTotal,taskCounts,taskTotal,taskAny };
+      return { pool, guideCounts, guideTotal, guideAny, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal, familyCounts, familyTotal,eventCounts,eventTotal,taskCounts,taskTotal,taskAny };
     }
 
     function renderWireOptions(sourceCounts, potentialTotal, familyCounts = new Map(), familyTotal = 0, eventCounts=new Map(),eventTotal=0,taskCounts=new Map(),taskTotal=0,taskAny=0) {
@@ -4238,7 +4265,7 @@
       if (desks.options.length === 1) DESK_IDS.forEach(id => desks.add(new Option(id, id)));
     }
 
-    const WIRE_REFINEMENT_CONTROLS={eventType:"wireEventType",family:"wireFamily",source:"wireSource",scored:"wireScored",watched:"wireWatched",observed:"wireObserved"};
+    const WIRE_REFINEMENT_CONTROLS={guide:"wireGuide",eventType:"wireEventType",family:"wireFamily",source:"wireSource",scored:"wireScored",watched:"wireWatched",observed:"wireObserved"};
     const WIRE_REFINEMENT_TOGGLES=new Set(["scored","watched","observed"]);
 
     function wireRefinementValues() {
@@ -4249,7 +4276,7 @@
     }
 
     function wireRefinementFacets(values=wireRefinementValues()) {
-      return [["eventType",values.eventType&&(WIRE_EVENT_LABELS[values.eventType]||values.eventType)],
+      return [["guide",values.guide&&guideFilterLabel(values.guide)],["eventType",values.eventType&&(WIRE_EVENT_LABELS[values.eventType]||values.eventType)],
         ["family",values.family&&`Family: ${values.family}`],["source",values.source&&`Source: ${values.source}`],
         ["scored",values.scored&&"On Radar"],["watched",values.watched&&"On Watchlist"],["observed",values.observed&&"Observed again"]]
         .filter(([,label])=>Boolean(label)).map(([key,label])=>({key,label}));
@@ -4312,6 +4339,14 @@
       if (byId("wireFamily")) byId("wireFamily").value="";
       if (byId("wireEventType")) byId("wireEventType").value="";
       if (byId("wireTask")) byId("wireTask").value="";
+      if (byId("wireGuide")) byId("wireGuide").value="";
+    }
+
+    function chooseGuideFilter(id,value) {
+      const select=byId(id);
+      if(!select)return;
+      if(value&&!Array.from(select.options).some(option=>option.value===value))select.add(new Option(guideFilterLabel(value),value));
+      select.value=value||"";
     }
 
     function chooseWireSource(source) {
@@ -4660,7 +4695,7 @@
       const searching = isSearching();
       const period = byId("wirePeriod").value;
       const range = period === "slot" ? state.range : period ? periodRange(Number(period)) : null;
-      const source = byId("wireSource").value, family = byId("wireFamily")?.value || "", eventType=byId("wireEventType")?.value||"",task=byId("wireTask")?.value||"";
+      const source = byId("wireSource").value, family = byId("wireFamily")?.value || "", eventType=byId("wireEventType")?.value||"",task=byId("wireTask")?.value||"",guide=byId("wireGuide")?.value||"";
       const taskNote=byId("wireTaskNote");
       if (taskNote) taskNote.hidden=!task;
       renderWireTaskActions(task);
@@ -4697,9 +4732,9 @@
       const onlyObserved = observedButton.getAttribute("aria-pressed") === "true";
       const observationAvailable = state.meta.schemaVersion === DATA_SCHEMA_VERSION;
       const runId = state.wireRun, sinceRun = state.wireSince, recordUrl = state.wireRecordUrl, recordSource = state.wireRecordSource;
-      const filtered = Boolean(searching || range || source || family || eventType || task || deskId || onlyScored || onlyWatched || onlyObserved || runId || sinceRun || recordUrl);
+      const filtered = Boolean(searching || range || source || family || eventType || task || guide || deskId || onlyScored || onlyWatched || onlyObserved || runId || sinceRun || recordUrl);
       const items = wireHeadlines();
-      const { pool: matchedPool, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal, familyCounts, familyTotal,eventCounts,eventTotal,taskCounts,taskTotal,taskAny } = selectWireRows(items, { source, family, eventType, task, desk: deskId, range, onlyScored, onlyWatched, onlyObserved, runId, sinceRun, recordUrl, recordSource });
+      const { pool: matchedPool, guideCounts, guideTotal, guideAny, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal, familyCounts, familyTotal,eventCounts,eventTotal,taskCounts,taskTotal,taskAny } = selectWireRows(items, { source, family, eventType, task, guide, desk: deskId, range, onlyScored, onlyWatched, onlyObserved, runId, sinceRun, recordUrl, recordSource });
       const captureAvailable=state.timeline && Boolean(sinceRun), observationOrderAvailable=onlyObserved && observationAvailable;
       const byCapture=captureAvailable && state.wireObservationOrder==="capture";
       const byObservation = observationOrderAvailable && state.wireObservationOrder === "latest";
@@ -4733,6 +4768,8 @@
           ? `Exact saved headline URL and recorded publisher: ${recordSource}. ${state.wireFull ? "Full retained Wire loaded." : "Latest view only; older matches may require loading the full Wire."}` : "";
       }
       renderWireOptions(sourceCounts, potentialTotal, familyCounts, familyTotal,eventCounts,eventTotal,taskCounts,taskTotal,taskAny);
+      const guideSelect=byId("wireGuide");
+      if(guideSelect)renderCountedOptions(guideSelect,guideFilterChoices({guideCounts,guideTotal,guideAny},guide,"headlines"),guide);
       renderWireRefinement();
       const total = items.length;
       const sources = new Set(pool.map(item => item.sourceName).filter(Boolean)).size;
@@ -5046,10 +5083,20 @@
       return directGuideIndexCache;
     }
 
-    function directGuideReferences(item) {
-      if(!item||!safeUrl(item.sourceUrl||item.url))return [];
-      const url=secureToolUrl(item.sourceUrl||item.url),index=directGuideIndex();
+    const directGuideReferenceCache=new WeakMap();
+    function directGuideReferences(item,index=directGuideIndex()) {
+      if(!item||typeof item!=="object")return [];
+      const raw=item.sourceUrl||item.url;
+      const cached=directGuideReferenceCache.get(item);
+      if(cached&&cached.index===index&&cached.url===raw&&cached.headline===item.headline&&cached.summary===item.summary)return cached.refs;
       const refs=[],seen=new Set();
+      const save=()=>{
+        const result=Object.freeze(refs.map(Object.freeze));
+        directGuideReferenceCache.set(item,{index,url:raw,headline:item.headline,summary:item.summary,refs:result});
+        return result;
+      };
+      if(!safeUrl(raw))return save();
+      const url=secureToolUrl(raw);
       const add=(tool,evidence)=>{
         if(!tool||seen.has(tool.id)||refs.length>=2)return;
         seen.add(tool.id);
@@ -5061,10 +5108,53 @@
         if(typeof item[field]!=="string")continue;
         for(const [id,pattern] of DIRECT_GUIDE_PATTERNS){
           if(pattern.test(item[field]))add(index.byId.get(id),evidence);
-          if(refs.length>=2)return refs;
+          if(refs.length>=2)return save();
         }
       }
-      return refs;
+      return save();
+    }
+
+    function validGuideChoice(choice) {
+      return choice==="any"||(typeof choice==="string"&&choice.startsWith("id:")&&validToolId(choice.slice(3)));
+    }
+
+    function guideMatches(refs,choice) {
+      return !choice||(choice==="any"?refs.length>0:refs.some(ref=>ref.filter===choice));
+    }
+
+    function guideFilterLabel(choice) {
+      return choice==="any"?"Any related tool guide":`Guide: ${exactTool(choice.slice(3))?.name||choice.slice(3)}`;
+    }
+
+    function guideFilterChoices(selection,current,noun) {
+      const choices=[[`Tool guide: all ${noun} (${selection.guideTotal})`,""],[`Has related tool guide (${selection.guideAny})`,"any"]];
+      const index=directGuideIndex();
+      const rows=[...index.byId.values()].filter(tool=>selection.guideCounts.get(tool.id)||current==="id:"+tool.id).sort((a,b)=>a.name.localeCompare(b.name));
+      for(const tool of rows)choices.push([`Guide: ${tool.name} (${selection.guideCounts.get(tool.id)||0})`,"id:"+tool.id]);
+      if(current?.startsWith("id:")&&!index.byId.has(current.slice(3)))choices.push([`${current.slice(3)} (not on this edition’s unique shelf)`,current]);
+      return choices;
+    }
+
+    function guideNewsCounts() {
+      const index=directGuideIndex(),counts=new Map([...index.byId.keys()].map(id=>[id,{radar:0,wire:0,retained:state.wireAll===null?null:0}]));
+      for(const [kind,rows] of [["radar",state.findings],["wire",state.headlines],["retained",state.wireAll||[]]])
+        for(const item of rows)for(const ref of directGuideReferences(item,index))counts.get(ref.id)[kind]++;
+      return counts;
+    }
+
+    function guideNewsRoute(tool,kind) {
+      if(!tool||!exactTool(tool.id)||!["radar","wire","retained"].includes(kind))return "";
+      return makeSharedFragment(kind==="radar"?"radar":"timeline",{guide:"id:"+tool.id,...(kind==="retained"?{scope:"all"}:{})});
+    }
+
+    function guideNewsMarkup(tool,row) {
+      if(!row)return "";
+      const couldMatch=DIRECT_GUIDE_TERMS.has(tool.id)||[...directGuideIndex().byUrl.values()].some(candidate=>candidate?.id===tool.id);
+      if(!row.radar&&!row.wire&&!row.retained&&(row.retained!==null||!couldMatch))return "";
+      const link=(kind,label)=>`<a class="btn tool-news-action" data-guide-news="${safeText(tool.id)}:${kind}" aria-label="${safeText(tool.name+": "+label)}" href="${safeText(guideNewsRoute(tool,kind))}">${safeText(label)}</a>`;
+      return `<p class="tool-access">Related guide evidence · recorded source links or mentions, not verified compatibility. Opening a view replaces its news filters; your tool search and comparison stay available.</p>
+        ${link("radar", `Radar (${row.radar})`)} ${link("wire", `Latest Wire (${row.wire})`)}
+        ${link("retained",row.retained===null?"Retained Wire (load to count)":`Retained Wire (${row.retained})`)}`;
     }
 
     function directGuideMarkup(item,from) {
@@ -5675,7 +5765,7 @@
     }
 
     function radarRecoveryActions(selection, items = state.findings, latestRunId = getLatestFindingRunId(), excludedKeys = []) {
-      const { source, family, tier, mention, status, task, watch, license, gate, homeScore, context } = state.filters;
+      const { source, family, tier, mention, status, task, watch, license, gate, homeScore, context, guide } = state.filters;
       const excluded = new Set(excludedKeys);
       const candidates = [
         ["source", "publisher", source && selection.sourceTotal],
@@ -5683,6 +5773,7 @@
         ["tier", "saved tier", tier && selection.tierTotal],
         ["mention", "source mention", mention && selection.total],
         ["task", "task leads", task && selection.taskTotal],
+        ["guide","related tool guide",guide&&selection.guideTotal],
         ["status", "recorded status", status && selection.statusTotal],
         ["watch", "Watchlist context", watch && (selection.watchLinked + selection.watchUnlinked)],
         ["license", "Hub license tag", license && selection.licenseTotal],
@@ -5762,7 +5853,7 @@
     }
 
     function activeRadarFacets() {
-      const { priority, status, access, barrier, category, mention, task, source, family, tier, period, repeat, watch, license, gate, homeScore, context, runId, sinceRun, sinceGroup } = state.filters;
+      const { priority, status, access, barrier, category, mention, task, source, family, tier, period, repeat, watch, license, gate, homeScore, context, runId, sinceRun, sinceGroup, guide } = state.filters;
       const taskLabel = TASK_GROUPS.find(group => group.id === task)?.label;
       const mentionLabel = MENTION_GROUPS.find(group => group.id === mention)?.label;
       return [
@@ -5773,6 +5864,7 @@
         ["category", category && `Category: ${category}`],
         ["mention", mention && (mention === "any" ? "Any source mention" : `Mentions: ${mentionLabel || mention}`)],
         ["task", task && (task === "any" ? "Any task lead" : `Task: ${taskLabel || task}`)],
+        ["guide",guide&&guideFilterLabel(guide)],
         ["source", source && `Publisher: ${source}`],
         ["family", family && `Publisher family: ${family}`],
         ["tier", tier && `Saved tier: ${tier}`],
@@ -5806,7 +5898,7 @@
 
     function clearRadarFacet(key) {
       const controls = { priority: els.priorityFilter, status: els.statusFilter, access: els.deviceFilter, barrier: els.barrierFilter,
-        category: els.categoryFilter, mention: els.mentionFilter, task: els.taskFilter, source: els.radarSourceFilter, family: els.radarFamilyFilter,
+        category: els.categoryFilter, mention: els.mentionFilter, task: els.taskFilter, guide:byId("guideFilter"), source: els.radarSourceFilter, family: els.radarFamilyFilter,
         tier: els.radarTierFilter, period: els.radarPeriod,
         repeat: els.repeatFilter, watch: els.radarWatchFilter, license: els.radarLicenseFilter, gate: els.radarGateFilter, homeScore: els.homeScoreFilter, context: els.radarContextFilter, runId: els.runFilter, sinceGroup:byId("radarSinceGroup") };
       if ((!Object.hasOwn(controls, key) && key!=="sinceRun") || !state.filters[key]) return false;
@@ -6797,7 +6889,7 @@
       }
     }
 
-    function toolCard(tool,filter="") {
+    function toolCard(tool,filter="",guideCounts=guideNewsCounts()) {
       const news = toolNewsPreview(tool), releases = toolReleasePreview(tool), announcements=toolAnnouncementPreview(tool), connections=toolConnectionMarkup(tool), connectionCount=toolConnectionRows(tool).length;
       const shareable=Boolean(exactTool(tool.id)),ambiguous=toolIdCount(tool.id)>1,official=toolOfficialLink(tool),setup=toolSetupReferenceMarkup(tool),implementation=toolImplementationMarkup(tool);
       return `<li data-tool-card="${safeText(tool.id)}">
@@ -6813,6 +6905,7 @@
           ${setup}
           ${implementation}
           ${connections}
+          ${guideNewsMarkup(tool,guideCounts.get(tool.id))}
           ${news ? `<p class="tool-access">${news.wire} latest Wire · ${news.radar} Radar (all), literal search ${safeText(news.query)}</p>
             <button class="btn tool-news-action" type="button" data-tool-news="${safeText(tool.id)}">Search retained Wire</button>` : ""}
           ${releases ? `<p class="tool-access">${releases.wire} latest official release headline${releases.wire === 1 ? "" : "s"} · ${releases.retained === undefined ? "retained count unavailable" : `${releases.retained} retained`} (exact source, not verified availability)</p>
@@ -6830,7 +6923,7 @@
     function toolFocusKey(element) {
       const card=element?.closest?.("li[data-tool-card]");
       if (!card || !["SUMMARY","A","BUTTON"].includes(element.tagName)) return null;
-      const attribute=["data-tool-news","data-tool-releases","data-tool-announcements","data-tool-related","data-tool-connection-guide","data-tool-share","data-tool-compare","data-tool-compare-jump","data-source-health","href"].find(name=>element.getAttribute(name)!==null)||"";
+      const attribute=["data-guide-news","data-tool-news","data-tool-releases","data-tool-announcements","data-tool-related","data-tool-connection-guide","data-tool-share","data-tool-compare","data-tool-compare-jump","data-source-health","href"].find(name=>element.getAttribute(name)!==null)||"";
       return {id:card.dataset.toolCard,tag:element.tagName,attribute,value:attribute?element.getAttribute(attribute):""};
     }
 
@@ -7008,6 +7101,18 @@
       return true;
     }
 
+    function startGuideNews(id,kind) {
+      if(state.page!=="radar"||activePageAnchor!=="tools")return false;
+      const tool=exactTool(id),fragment=guideNewsRoute(tool,kind),place=fragment&&parseViewHash(fragment);
+      if(!place?.shared)return false;
+      workflowNewsResume=null;
+      // A reciprocal news route applies new filters. Do not retain a stale
+      // original-news return record whose filter/scope may have been replaced.
+      workflowNewsVisit={guideId:id,kind,page:place.page,anchor:place.anchor,origin:null,focusPending:true};
+      go(fragment.slice(1));
+      return true;
+    }
+
     function renderWorkflowNewsReturn() {
       for(const [page,id] of [["radar","radarWorkflowNewsReturn"],["wire","wireWorkflowNewsReturn"]]) {
         const panel=byId(id);
@@ -7015,8 +7120,9 @@
         const record=workflowNewsVisit;
         panel.hidden=page!==state.page||!workflowNewsAtDestination(record);
         if(!panel.hidden) {
-          const name=TOOL_WORKFLOWS.get(record.filter)?.label||"Workflow guides";
-          panel.querySelector("[data-workflow-news-return-note]").textContent=`Browsing task leads from ${name}. Return to the previous tool search and comparison.`;
+          const name=record.guideId?exactTool(record.guideId)?.name||record.guideId:TOOL_WORKFLOWS.get(record.filter)?.label||"Workflow guides";
+          panel.querySelector("[data-workflow-news-return-note]").textContent=`Browsing ${record.guideId?"recorded guide evidence":"task leads"} from ${name}. Return to the previous tool search and comparison.`;
+          panel.querySelector("[data-return-workflow-news]").textContent=record.guideId?"Return to tool guide":"Return to workflow guides";
         }
       }
     }
@@ -7046,6 +7152,16 @@
       workflowNewsResume=null;
       if(resume&&page==="radar"&&anchor==="tools")requestAnimationFrame(()=>{
         if(serial!==workflowNewsSerial||state.page!=="radar"||activePageAnchor!=="tools")return;
+        if(resume.guideId){
+          renderTools();
+          const card=[...els.toolsGrid.querySelectorAll("[data-tool-card]")].find(node=>node.dataset.toolCard===resume.guideId);
+          const panel=card?.querySelector("details");
+          if(panel)panel.open=true;
+          const link=[...(panel?.querySelectorAll("[data-guide-news]")||[])].find(el=>el.dataset.guideNews===resume.guideId+":"+resume.kind);
+          const target=link||panel?.querySelector("summary")||byId("toolFilter");
+          target?.focus({preventScroll:true});target?.scrollIntoView({block:"center"});
+          return;
+        }
         renderWorkflowNews();
         const panel=byId("workflowNews");
         if(panel&&!panel.hidden)panel.open=true;
@@ -7076,7 +7192,8 @@
       const checklist=updateWorkflowCopyContext(),checklistOutput=byId("workflowChecklistOutput");
       checklistOutput.hidden=!checklist.count;
       byId("copyWorkflowChecklist").textContent=`Copy workflow setup checklist (${checklist.count})`;
-      const markup = tools.length ? tools.map(tool=>toolCard(tool,state.toolFilter)).join("") :
+      const guideCounts=tools.length?guideNewsCounts():new Map();
+      const markup = tools.length ? tools.map(tool=>toolCard(tool,state.toolFilter,guideCounts)).join("") :
         `<li class="memo-text">${state.tools.length ? "No tools match this filter." : "No tools on the shelf yet."}</li>`;
       if (markup !== previousToolMarkup) {
         const openIds = new Set([...els.toolsGrid.querySelectorAll("details[open]")].map(detail => detail.dataset.toolId));
@@ -8406,6 +8523,8 @@
           } else if (key==="runId" || key==="sinceRun") {
             if (!scanRunId(value)) return invalid;
           } else return invalid;
+        } else if (key === "guide") {
+          if(!validGuideChoice(value))return invalid;
         } else if (key === "search") {
           if (!validShareText(value, SHARE_MAX_SEARCH)) return invalid;
         } else if (!radar && key === "recordUrl") {
@@ -8549,6 +8668,7 @@
       els.barrierFilter.value = state.filters.barrier;
       els.mentionFilter.value = state.filters.mention;
       els.taskFilter.value = state.filters.task;
+      chooseGuideFilter("guideFilter",state.filters.guide);
       els.radarSourceFilter.value = state.filters.source;
       if (els.radarFamilyFilter) els.radarFamilyFilter.value=state.filters.family;
       els.radarTierFilter.value = state.filters.tier;
@@ -8661,7 +8781,7 @@
       if (page === "radar") return { ...state.filters, sort: state.sort, layout: state.layout };
       const period = byId("wirePeriod").value;
       const values = {
-        period, desk: byId("wireDesk").value, source: byId("wireSource").value, family: byId("wireFamily")?.value||"", eventType: byId("wireEventType")?.value||"", task:byId("wireTask")?.value||"",
+        period, desk: byId("wireDesk").value, source: byId("wireSource").value, family: byId("wireFamily")?.value||"", eventType: byId("wireEventType")?.value||"", task:byId("wireTask")?.value||"", guide:byId("wireGuide")?.value||"",
         scored: byId("wireScored").getAttribute("aria-pressed") === "true" ? "1" : "",
         watched: byId("wireWatched").getAttribute("aria-pressed") === "true" ? "1" : "",
         observed: byId("wireObserved").getAttribute("aria-pressed") === "true" ? "1" : "",
@@ -9071,7 +9191,8 @@
         chooseWireFamily(values.family);
         if (byId("wireEventType")) byId("wireEventType").value=values.eventType||"";
         if (byId("wireTask")) byId("wireTask").value=values.task||"";
-        if (byId("wireRefine")) byId("wireRefine").open=Boolean(values.eventType||values.family||values.source||values.scored||values.watched||values.observed);
+        chooseGuideFilter("wireGuide",values.guide);
+        if (byId("wireRefine")) byId("wireRefine").open=Boolean(values.guide||values.eventType||values.family||values.source||values.scored||values.watched||values.observed);
         byId("wireScored").setAttribute("aria-pressed", String(values.scored === "1"));
         byId("wireWatched").setAttribute("aria-pressed", String(values.watched === "1"));
         byId("wireObserved").setAttribute("aria-pressed", String(values.observed === "1"));
@@ -9182,6 +9303,13 @@
         (target || els.feedTitle).scrollIntoView({block:"center"});
       });
       document.addEventListener("click", event => {
+        const guideLink=event.target.closest("a[data-guide-news]");
+        if(guideLink&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){
+          event.preventDefault();
+          const [id,kind]=guideLink.dataset.guideNews.split(":");
+          if(!startGuideNews(id,kind))workflowNavStatus("That guide is no longer uniquely available. Choose a current guide.");
+          return;
+        }
         const newsLink=event.target.closest("a[data-workflow-news-task]");
         if(newsLink&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){
           event.preventDefault();
@@ -9410,7 +9538,7 @@
           renderFilteredViews(false);
         }
       });
-      [[els.runFilter, "runId"], [els.priorityFilter, "priority"], [els.statusFilter, "status"], [els.deviceFilter, "access"], [els.barrierFilter, "barrier"], [els.categoryFilter, "category"], [els.mentionFilter, "mention"], [els.taskFilter, "task"], [els.radarSourceFilter, "source"], [els.radarFamilyFilter,"family"], [els.radarTierFilter, "tier"], [els.radarPeriod, "period"], [els.repeatFilter, "repeat"], [els.radarWatchFilter, "watch"], [els.radarLicenseFilter, "license"], [els.radarGateFilter, "gate"],[els.homeScoreFilter,"homeScore"],[els.radarContextFilter,"context"]].forEach(([element, key]) => {
+      [[els.runFilter, "runId"], [els.priorityFilter, "priority"], [els.statusFilter, "status"], [els.deviceFilter, "access"], [els.barrierFilter, "barrier"], [els.categoryFilter, "category"], [els.mentionFilter, "mention"], [els.taskFilter, "task"], [byId("guideFilter"),"guide"], [els.radarSourceFilter, "source"], [els.radarFamilyFilter,"family"], [els.radarTierFilter, "tier"], [els.radarPeriod, "period"], [els.repeatFilter, "repeat"], [els.radarWatchFilter, "watch"], [els.radarLicenseFilter, "license"], [els.radarGateFilter, "gate"],[els.homeScoreFilter,"homeScore"],[els.radarContextFilter,"context"]].forEach(([element, key]) => {
         element.addEventListener("change", () => {
           state.filters[key] = element.value;
           if (key === "runId" && element.value) { state.filters.sinceRun=""; state.filters.sinceGroup=""; }
