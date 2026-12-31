@@ -1638,7 +1638,7 @@
               <div class="field tool-filter">
                 <label for="toolQuery">Search tool names or uses</label>
                 <input id="toolQuery" type="search" maxlength="120" placeholder="e.g. OCR, speech, MLX" aria-describedby="toolQueryHint" autocomplete="off"/>
-                <p class="filter-hint" id="toolQueryHint">Name matches first, then curated text. Quotes match consecutive whole words; other words match prefixes. Not a verified capability.</p>
+                <p class="filter-hint" id="toolQueryHint">Name matches first, then curated text and setup-reference titles. Quotes match consecutive whole words; other words match prefixes. Not a verified capability.</p>
                 <button class="btn" id="clearToolQuery" type="button" hidden>Clear tool search</button>
               </div>
               <div class="field tool-filter">
@@ -5893,7 +5893,8 @@
       ["Apple Silicon-focused","platform:apple-silicon",["Apple Silicon-focused"]],
       ["No-code","effort:no-code",["No-code"]],
       ["Low-code","effort:low-code",["Low-code"]],
-      ["Code","effort:code",["Code"]]
+      ["Code","effort:code",["Code"]],
+      ["Preview/nightly","stage:preview",["Preview/nightly"]]
     ];
 
     function matchesToolAccess(tool, filter) {
@@ -5927,7 +5928,8 @@
     }
     function matchesToolQuery(tool, query) {
       if (!String(query||"").trim()) return true;
-      return matchesToolParts([tool.name,tool.useCase,tool.category,tool.access,tool.why].filter(Boolean).map(toolWords),toolQueryParts(query));
+      const referenceLabels=validToolReferences(tool.references,tool.officialUrl).map(row=>row.label);
+      return matchesToolParts([tool.name,tool.useCase,tool.category,tool.access,tool.why,...referenceLabels].filter(Boolean).map(toolWords),toolQueryParts(query));
     }
 
     function toolQueryRank(tool,terms,parts) {
@@ -5949,9 +5951,13 @@
         ["docling","Convert supported documents"],["mlx-vlm","Model-dependent image and document understanding"],
         ["anythingllm","Document retrieval workspace"],["open-webui","Self-hosted document and chat workspace"]]}],
       ["workflow:agents",{label:"Local coding and agents",roles:[
-        ["qwen-code","Terminal coding client"],["local-code","Permitted local workspace and agent runtime"],
+        ["qwen-code","Terminal coding client"],["aider","Git-aware coding client and review"],["jan-agent","Preview terminal agent (separate model provider)"],["local-code","Permitted local workspace and agent runtime"],
         ["hermes-agent","Configurable agent runtime"],["open-interpreter-rust","Terminal agent"],
         ["llm-cli","Repeatable model prompts and scripting"],["mcp-inspector","Inspect and test MCP tools"]]}],
+      ["workflow:model-serving",{label:"Local model serving",roles:[
+        ["ollama","Local model runner with optional cloud modes"],["lm-studio","Desktop model management and local API server"],
+        ["jan-desktop","Desktop chat and local API server"],["llama-cpp","GGUF inference engine and HTTP server"],
+        ["omlx","Apple Silicon model-serving and cache manager"],["mlx-lm","Apple Silicon text generation and experimental server"]]}],
       ["workflow:visual",{label:"Local image and video generation",roles:[
         ["draw-things","Apple-device diffusion app"],["comfyui","Node-based generation workflows"]]}]
     ]);
@@ -6028,7 +6034,7 @@
       ["chatgpt","ChatGPT"], ["claude","Claude"], ["gemini","Gemini"], ["zapier","Zapier"],
       ["hugging-face","Hugging Face"], ["ollama","Ollama"], ["lm-studio","LM Studio"], ["whisper","Whisper"],
       ["fish-speech","Fish Audio"], ["mlx-audio","MLX Audio"], ["transformers-js","Transformers.js"], ["n8n","n8n"],
-      ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"], ["llm-cli","LLM CLI"], ["open-interpreter-rust","Open Interpreter"], ["omlx","oMLX"], ["mlx-vlm","MLX-VLM"], ["docling","Docling"], ["qwen-code","Qwen Code"], ["llama-cpp","llama.cpp"], ["open-webui","Open WebUI"], ["comfyui","ComfyUI"], ["mlx-lm","MLX-LM"], ["whisper-cpp","whisper.cpp"], ["jan-desktop","Jan Desktop"], ["draw-things","Draw Things"], ["local-code","Local Code"]
+      ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"], ["llm-cli","LLM CLI"], ["open-interpreter-rust","Open Interpreter"], ["omlx","oMLX"], ["mlx-vlm","MLX-VLM"], ["docling","Docling"], ["qwen-code","Qwen Code"], ["llama-cpp","llama.cpp"], ["open-webui","Open WebUI"], ["comfyui","ComfyUI"], ["mlx-lm","MLX-LM"], ["whisper-cpp","whisper.cpp"], ["jan-desktop","Jan Desktop"], ["draw-things","Draw Things"], ["local-code","Local Code"], ["jan-agent","Jan Agent"]
     ]);
     const TOOL_RELEASE_SOURCES = new Map([["piper","Piper Releases"],["mcp-inspector","MCP Inspector Releases"],["mlx-audio","MLX Audio Releases"],["hermes-agent","Hermes Agent Stable Releases"],["pocketpal","PocketPal AI Releases"],["anythingllm","AnythingLLM Releases"],["ollama","Ollama Releases"],["llm-cli","LLM CLI Releases"],["open-interpreter-rust","Open Interpreter Rust Releases"],["omlx","oMLX Releases"],["mlx-vlm","MLX-VLM Releases"],["docling","Docling Releases"],["qwen-code","Qwen Code Releases"],["open-webui","Open WebUI Releases"],["comfyui","ComfyUI Releases"]]);
 
@@ -6118,6 +6124,9 @@
       {client:"open-webui",provider:"lm-studio",detail:"Start LM Studio’s local server and add its documented OpenAI-compatible connection; check permissions and provider settings.",docs:"https://docs.openwebui.com/getting-started/quick-start/connect-a-provider/starting-with-openai-compatible/"},
       {client:"jan-desktop",provider:"ollama",detail:"Jan documents connecting a separate local Ollama server using a compatible custom endpoint. Select a supported model; review tool and server access settings.",docs:"https://docs.jan.ai/desktop/remote-models/custom-endpoint"},
       {client:"jan-desktop",provider:"llama-cpp",detail:"Jan documents a separately run llama-server via its compatible custom endpoint; this is distinct from Jan's bundled engine. Review binding and model requirements.",docs:"https://docs.jan.ai/desktop/remote-models/custom-endpoint"},
+      {client:"jan-agent",provider:"jan-desktop",detail:"Preview terminal agent uses Jan Desktop's running Local API Server and selected model; enable separate safe-mode and sandbox controls and review external MCP/network access.",docs:"https://docs.jan.ai/agent/providers"},
+      {client:"aider",provider:"ollama",detail:"Aider documents an Ollama local model configuration. Verify the local endpoint, capable model and weak-model settings; review Git commits and test commands.",docs:"https://aider.chat/docs/llms/ollama.html"},
+      {client:"aider",provider:"lm-studio",detail:"Aider documents LM Studio local server setup. Check endpoint authentication, model and weak-model settings; model quality and compatibility vary.",docs:"https://aider.chat/docs/llms/lm-studio.html"},
       {client:"comfyui",provider:"draw-things",detail:"Official extension sends ComfyUI requests to the Draw Things gRPC server or CLI; install the extension, select local execution and compatible model, and restrict server access. Cloud bridge mode is separate.",docs:"https://github.com/drawthingsai/draw-things-comfyui"}
     ];
 
@@ -6430,6 +6439,15 @@
         if(docs)lines.push(`    Official documentation: ${docs}`);
         for(const {label,url} of validToolReferences(tool.references,tool.officialUrl))lines.push(`    ${shortlistLine(label,80)}: ${url}`);
       }
+      const visible=new Set(rows.map(tool=>tool.id)),seen=new Set(),connections=[];
+      for(const tool of rows)for(const row of toolConnectionRows(tool)) {
+        const key=row.client+":"+row.provider;
+        if(seen.has(key))continue;
+        seen.add(key);
+        const outside=!visible.has(row.client)||!visible.has(row.provider);
+        connections.push(`${shortlistLine(row.clientName)} → ${shortlistLine(row.providerName)}${outside?" (related guide outside visible guides)":""}: ${row.docs}`);
+      }
+      if(connections.length)lines.push("","Documented setup connections (optional; not automatically required or tested):",...connections.map(line=>"    "+line));
       return {count:rows.length,text:lines.join("\n")};
     }
 

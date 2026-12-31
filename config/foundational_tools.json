@@ -48,7 +48,7 @@
       "category": "Local models",
       "core_use_case": "Run open models on your own laptop",
       "accessibility": "Laptop | Low-code | Runs locally",
-      "why_foundational": "A local model runner with optional cloud features. Choose a local model and check its memory, license and runtime requirements.\nOfficial source: https://docs.ollama.com/quickstart"
+      "why_foundational": "A local model runner with optional cloud features. Choose a local model and check its memory, license and runtime requirements. The local API needs no API key; keep it bound to localhost unless secured appropriately. Disable cloud features for local-only mode; even a localhost client can select a cloud model. Review the model name and network settings.\nSetup reference: Local-only mode and network settings | https://docs.ollama.com/faq\nSetup reference: Compatible chat endpoint and local API | https://docs.ollama.com/api/openai-chat-completions\nOfficial source: https://docs.ollama.com/quickstart"
     },
     {
       "tool_id": "lm-studio",
@@ -56,7 +56,7 @@
       "category": "Local models",
       "core_use_case": "Download and chat with local models in a desktop app",
       "accessibility": "Laptop | No-code | Runs locally",
-      "why_foundational": "Desktop chat and local model serving; download compatible weights first. External integrations may use network services.\nOfficial source: https://lmstudio.ai/docs/app/offline"
+      "why_foundational": "Desktop chat and local model serving; download compatible weights first. External integrations may use network services. The API does not require authentication by default; enable API-token authentication when needed, restrict server binding and review MCP permissions. Model discovery and downloads, updates and external providers may use network access.\nSetup reference: Local server setup and settings | https://lmstudio.ai/docs/developer/core/server/settings\nSetup reference: API-token authentication | https://lmstudio.ai/docs/developer/core/authentication\nSetup reference: CLI server binding and CORS | https://lmstudio.ai/docs/cli/serve/server-start\nOfficial source: https://lmstudio.ai/docs/app/offline"
     },
     {
       "tool_id": "whisper",
@@ -192,7 +192,7 @@
       "category": "Local models",
       "core_use_case": "Run compatible GGUF language models and serve local inference",
       "accessibility": "Laptop | Code | Runs locally",
-      "why_foundational": "C/C++ inference engine with CLI and local server, including supported macOS/Metal builds. Compatible GGUF weights must be obtained separately; memory and context requirements vary by model and runtime. Review model licenses, server binding, network access and tool permissions (especially file read/write); no guaranteed hardware fit or offline setup.\nOfficial source: https://github.com/ggml-org/llama.cpp"
+      "why_foundational": "C/C++ inference engine with CLI and local server, including supported macOS/Metal builds. Compatible GGUF weights must be obtained separately; memory and context requirements vary by model and runtime. Review model licenses, server binding, network access and tool permissions (especially file read/write); no guaranteed hardware fit or offline setup. The server documentation distinguishes local inference from optional agent/file access; do not enable file tools for an untrusted client or expose a server broadly.\nSetup reference: HTTP server, binding and agent tools | https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md\nOfficial source: https://github.com/ggml-org/llama.cpp"
     },
     {
       "tool_id": "open-webui",
@@ -216,7 +216,7 @@
       "category": "Local models",
       "core_use_case": "Run, quantize and experiment with compatible language models on Apple Silicon",
       "accessibility": "Laptop | Code | Runs locally | Apple Silicon-focused",
-      "why_foundational": "Python and CLI toolkit for Apple Silicon text generation, supported model conversion, prompt caching and fine-tuning. Obtain compatible weights separately; RAM, context and tuning needs vary. Check model licenses, remote-code trust and installed macOS/runtime requirements. The optional HTTP server is not recommended for production because its security checks are basic; keep access restricted. No hardware-fit or offline-setup guarantee.\nOfficial source: https://github.com/ml-explore/mlx-lm"
+      "why_foundational": "Python and CLI toolkit for Apple Silicon text generation, supported model conversion, prompt caching and fine-tuning. Obtain compatible weights separately; RAM, context and tuning needs vary. Check model licenses, remote-code trust and installed macOS/runtime requirements. The optional HTTP server is not recommended for production because its security checks are basic; keep access restricted. No hardware-fit or offline-setup guarantee.\nSetup reference: Local HTTP server and security limitations | https://github.com/ml-explore/mlx-lm/blob/main/mlx_lm/SERVER.md\nOfficial source: https://github.com/ml-explore/mlx-lm"
     },
     {
       "tool_id": "whisper-cpp",
@@ -249,6 +249,22 @@
       "core_use_case": "Use downloaded local language models with a built-in agent runtime for permitted files, documents and coding",
       "accessibility": "Both | No-code | Runs locally | Apple Silicon-focused",
       "why_foundational": "Separate from Draw Things image-generation app. Official downloads cover Mac, iPad and iPhone; Mac requires Apple Silicon, macOS 26.0+ and at least 8 GB, with actual model memory/storage needs varying substantially. Built-in Python, Node.js and shell run within the app sandbox and allowed workspace. Review permitted folders and personal-data access; optional cloud inference, search and network tools can send data outward. Local model selection is not a promise of offline workflows or safe unrestricted automation. Check device listing and model fit before download.\nSetup reference: Offline and cloud boundaries | https://getlocalcode.app/guides/offline-privacy/\nSetup reference: Workspace and personal-data permissions | https://getlocalcode.app/docs/permissions/\nOfficial source: https://getlocalcode.app/about/"
+    },
+    {
+      "tool_id": "jan-agent",
+      "tool_name": "Jan Agent",
+      "category": "Agent tools",
+      "core_use_case": "Preview terminal agent for project files, shell commands and optional MCP tools using a configured model provider",
+      "accessibility": "Laptop | Code | Runs locally | Preview/nightly",
+      "why_foundational": "Standalone agent-nightly preview, not Jan Desktop or a stable release; locally running client with no inference engine. Plain jan auto-approves tools and shell is unconfined by default. Start in a disposable project; --safe requests tool approval while --sandbox separately confines shell execution. Jan Desktop local API requires its own loaded model and endpoint configuration. Hosted providers, web search or external MCP can send data outside your machine. Review grants, overrides and model limits; no tested compatibility or hardware fit.\nSetup reference: Preview installation and local provider setup | https://docs.jan.ai/agent/quickstart\nSetup reference: Provider setup and data boundaries | https://docs.jan.ai/agent/providers\nSetup reference: Tool permissions and sandbox | https://docs.jan.ai/agent/permissions\nOfficial source: https://docs.jan.ai/agent"
+    },
+    {
+      "tool_id": "aider",
+      "tool_name": "Aider",
+      "category": "Agent tools",
+      "core_use_case": "Terminal pair programming with repository context, code edits, tests and Git review/undo",
+      "accessibility": "Laptop | Code | Runs locally",
+      "why_foundational": "Git-aware coding client with documented local Ollama and LM Studio options; the selected model receives code/context. Review main, editor and weak model settings, since a weak model may receive diffs/history for commit messages. By default Aider makes automatic Git commits; --no-auto-commits disables that behavior. Review diffs, test commands and local logs; analytics can be turned off. Do not infer model quality or continued release activity; use a disposable checkout first.\nSetup reference: Ollama local configuration | https://aider.chat/docs/llms/ollama.html\nSetup reference: LM Studio local configuration | https://aider.chat/docs/llms/lm-studio.html\nSetup reference: Git commits and undo | https://aider.chat/docs/git.html\nSetup reference: Analytics controls | https://aider.chat/docs/more/analytics.html\nOfficial source: https://aider.chat/docs/usage"
     }
   ]
 }

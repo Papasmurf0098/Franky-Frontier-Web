@@ -21,8 +21,8 @@ class ToolsShelfConfig(unittest.TestCase):
         first=store.dashboard_data()["foundationalTools"]
         store.seed_tools(tools,"2026-12-31")
         self.assertEqual(store.dashboard_data()["foundationalTools"],first)
-        self.assertTrue({"jan-desktop","draw-things","local-code"} <= ids)
-        self.assertEqual(len(first),31)
+        self.assertTrue({"jan-desktop","draw-things","local-code","jan-agent","aider"} <= ids)
+        self.assertEqual(len(first),33)
         inspector=next(t for t in first if t["tool_id"]=="mcp-inspector")
         self.assertIn("https://github.com/modelcontextprotocol/inspector",inspector["why_foundational"])
         self.assertIn("Configured services",inspector["why_foundational"])
