@@ -128,11 +128,18 @@ class CatalogObservations(unittest.TestCase):
         self.assertEqual(public["findings"][0]["catalog_observation"]["license"],"apache-2.0")
 
     def test_304_failure_and_absence_do_not_refresh_then_wire_retention_prunes(self):
-        self.scan([model(gated="manual")],FIXED_NOW)
+        # 304 is only valid when the previous successful representation supplied
+        # a validator and the next request actually sent it.
+        validator='"catalog-v1"'
+        self.site.routes["/models"]=(200,json.dumps([model(gated="manual")]),{**JSON_HEADERS,"ETag":validator})
+        run_scan(self.store,[self.source],fetcher=quick_fetcher(),now=FIXED_NOW,today=FIXED_TODAY)
         later=FIXED_NOW+timedelta(hours=2)
-        self.site.routes["/models"]=(304,"",JSON_HEADERS)
+        def unchanged(handler):
+            return (304,"",JSON_HEADERS) if handler.headers.get("If-None-Match")==validator else (412,"Missing validator",JSON_HEADERS)
+        self.site.routes["/models"]=unchanged
         result=run_scan(self.store,[self.source],fetcher=quick_fetcher(),now=later,today=FIXED_TODAY)
         self.assertEqual(result["sources"][0]["status"],"not_modified")
+        self.assertEqual(self.site.requests[-1][1].get("If-None-Match"),validator)
         self.assertEqual(self.exported(later)[0]["catalog_observation"]["observed_at"],iso(FIXED_NOW))
         failed=later+timedelta(hours=2)
         self.site.routes["/models"]=(500,"error",JSON_HEADERS)
