@@ -2591,7 +2591,8 @@
       { id: "embedding", label: "Embeddings / semantic similarity", patterns: [/\b(?:text embeddings?|sentence embeddings?|embedding models?|semantic search|sentence similarity)\b/i], tags: ["sentence-similarity"] },
       { id: "ranking", label: "Text retrieval / reranking", patterns: [/\b(?:rerank(?:ers?|ing)?|re-ranking|cross-encoders?|text retrieval|text ranking)\b/i], tags: ["text-ranking","text-retrieval"] },
       { id: "text-generation", label: "Text generation", patterns: [/\b(?:text[- ]generation|text2text[- ]generation)\b/i], tags: ["text-generation","text2text-generation"] },
-      { id: "serving", label: "Model serving / inference engines", patterns: [/\b(?:language model inference|inference servers?|model serving|inference engines?)\b/i], tags: [] }
+      { id: "serving", label: "Model serving / inference engines", patterns: [/\b(?:language model inference|inference servers?|model serving|inference engines?)\b/i], tags: [] },
+      { id: "browser-local", label: "Browser-local AI / inference", patterns: [/\b(?:in[- ]browser (?:AI |model |LLM |language model )?inference|browser[- ]local (?:AI|models?|inference)|client[- ]side (?:AI|model|LLM) inference|(?:models?|inference|generation) locally,? in (?:your |the |a )?browser|run(?:s|ning)? in (?:your |the |a )?browser via WebGPU)\b/i], tags: [] }
     ];
 
     function catalogTaskTag(item) {
@@ -4895,7 +4896,8 @@
       embedding: "Embeddings: confirm embedding dimensions, supported inputs and languages, index compatibility, license and where text is processed.",
       ranking: "Text retrieval or reranking: confirm the retrieval/ranking interface and evaluate with your own non-sensitive examples.",
       "text-generation": "Text generation: confirm model access, runtime and memory requirements, context limits and chat template.",
-      serving: "Model serving: confirm local bind address, authentication, API support and memory requirements; avoid exposing an unprotected server."
+      serving: "Model serving: confirm local bind address, authentication, API support and memory requirements; avoid exposing an unprotected server.",
+      "browser-local": "Browser-local inference: check the specific browser, model download and cache, GPU/backend support and any network or hosted fallback."
     });
 
     function guidanceFlags(item) {
@@ -4969,7 +4971,7 @@
       ["rag","workflow:documents"],["document","workflow:documents"],
       ["coding","workflow:agents"],["image","workflow:visual"],["video","workflow:visual"],
       ["embedding","workflow:documents"],["ranking","workflow:documents"],
-      ["text-generation","workflow:model-serving"],["serving","workflow:model-serving"]
+      ["text-generation","workflow:model-serving"],["serving","workflow:model-serving"],["browser-local","workflow:browser-ai"]
     ]);
 
     function workflowReferences(item) {
@@ -6187,7 +6189,10 @@
       ["Remote model access","execution:remote-model",["Remote model access"]],
       ["GGUF models","model:gguf",["GGUF models"]],
       ["MLX models","model:mlx",["MLX models"]],
-      [".litertlm models","model:litertlm",[".litertlm models"]]
+      [".litertlm models","model:litertlm",[".litertlm models"]],
+      ["ONNX models","model:onnx",["ONNX models"]],
+      ["MLC models","model:mlc",["MLC models"]],
+      ["Browser-managed models","model:browser-managed",["Browser-managed models"]]
     ];
 
     function matchesToolAccess(tool, filter) {
@@ -6257,19 +6262,24 @@
         ["google-ai-edge-gallery","On-device chat, image and speech experiments"],["google-ai-edge-eloquent","Dictation and text polishing; preserve original text"],
         ["draw-things","On-device image generation option"],["local-code","Permitted local workspace agent"],
         ["bionic-ios","Controller for a linked host; not on-phone agent execution"]]}],
+      ["workflow:browser-ai",{label:"Local AI in a browser",roles:[
+        ["chrome-built-in-ai","Browser-managed expert or foundation models; check each API"],
+        ["webllm","WebGPU chat engine with compatible MLC weights"],
+        ["transformers-js","Task pipelines using compatible ONNX models"],
+        ["onnx-runtime-web","Lower-level ONNX runtime and backend selection"],["diffusers-js","Preview browser diffusion for supported images and video"]]}],
       ["workflow:model-serving",{label:"Local model serving",roles:[
         ["ollama","Local model runner with optional cloud modes"],["lm-studio","Desktop model management and local API server"],
         ["llmster","Standalone headless model-serving daemon"],["lm-studio-cli","Manage models, server and daemon lifecycle; not a separate engine"],
         ["jan-desktop","Desktop chat and local API server"],["llama-cpp","GGUF inference engine and HTTP server"],
         ["omlx","Apple Silicon model-serving and cache manager"],["mlx-lm","Apple Silicon text generation and experimental server"],["litert-lm","Compatible .litertlm model CLI and local HTTP serving"]]}],
       ["workflow:visual",{label:"Local image and video generation",roles:[
-        ["draw-things","Apple-device diffusion app"],["comfyui","Node-based generation workflows"]]}]
+        ["draw-things","Apple-device diffusion app"],["comfyui","Node-based generation workflows"],["diffusers-js","Preview browser-local diffusion option"]]}]
     ]);
 
     function toolWorkflowNote(filter) {
       const group=TOOL_WORKFLOWS.get(filter);
       return group?group.label+": separate roles and alternatives, not a tested pipeline. Check each tool, model, data permissions and setup."+
-        (filter==="workflow:remote-agents"?" Remote projects execute on the permitted, reachable linked host, not the phone. Model inference location is a separate choice.":filter==="workflow:mobile-ai"?" Distinguish on-device inference, remote model inference and remote agent execution on a linked host; phone availability alone does not establish offline capability.":""):
+        (filter==="workflow:remote-agents"?" Remote projects execute on the permitted, reachable linked host, not the phone. Model inference location is a separate choice.":filter==="workflow:mobile-ai"?" Distinguish on-device inference, remote model inference and remote agent execution on a linked host; phone availability alone does not establish offline capability.":filter==="workflow:browser-ai"?" Local model APIs, hardware, downloads and storage differ; not every browser or phone supports these tools. No model runs inside Franky.":""):
         "Choose a workflow for curated starting points across tool categories.";
     }
     function workflowRole(tool,filter) {
@@ -6339,7 +6349,7 @@
       ["chatgpt","ChatGPT"], ["claude","Claude"], ["gemini","Gemini"], ["zapier","Zapier"],
       ["hugging-face","Hugging Face"], ["ollama","Ollama"], ["lm-studio","LM Studio"], ["llmster","llmster"], ["lm-studio-cli","LM Studio CLI"], ["whisper","Whisper"],
       ["fish-speech","Fish Audio"], ["mlx-audio","MLX Audio"], ["transformers-js","Transformers.js"], ["n8n","n8n"],
-      ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"], ["llm-cli","LLM CLI"], ["open-interpreter-rust","Open Interpreter"], ["omlx","oMLX"], ["mlx-vlm","MLX-VLM"], ["docling","Docling"], ["qwen-code","Qwen Code"], ["llama-cpp","llama.cpp"], ["open-webui","Open WebUI"], ["comfyui","ComfyUI"], ["mlx-lm","MLX-LM"], ["whisper-cpp","whisper.cpp"], ["jan-desktop","Jan Desktop"], ["draw-things","Draw Things"], ["local-code","Local Code"], ["jan-agent","Jan Agent"], ["bionic-desktop","LM Studio Bionic"], ["bionic-ios","Bionic for iOS"], ["locally-ai","Locally AI"], ["google-ai-edge-gallery","Google AI Edge Gallery"], ["google-ai-edge-eloquent","Google AI Edge Eloquent"], ["litert-lm","LiteRT-LM"]
+      ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"], ["llm-cli","LLM CLI"], ["open-interpreter-rust","Open Interpreter"], ["omlx","oMLX"], ["mlx-vlm","MLX-VLM"], ["docling","Docling"], ["qwen-code","Qwen Code"], ["llama-cpp","llama.cpp"], ["open-webui","Open WebUI"], ["comfyui","ComfyUI"], ["mlx-lm","MLX-LM"], ["whisper-cpp","whisper.cpp"], ["jan-desktop","Jan Desktop"], ["draw-things","Draw Things"], ["local-code","Local Code"], ["jan-agent","Jan Agent"], ["bionic-desktop","LM Studio Bionic"], ["bionic-ios","Bionic for iOS"], ["locally-ai","Locally AI"], ["google-ai-edge-gallery","Google AI Edge Gallery"], ["google-ai-edge-eloquent","Google AI Edge Eloquent"], ["litert-lm","LiteRT-LM"], ["webllm","WebLLM"], ["chrome-built-in-ai","Chrome built-in AI"], ["onnx-runtime-web","ONNX Runtime Web"], ["diffusers-js","Diffusers.js"]
     ]);
     const TOOL_RELEASE_SOURCES = new Map([["lm-studio","LM Studio Stable Changelog"],["bionic-desktop","Bionic Stable Changelog"],["piper","Piper Releases"],["mcp-inspector","MCP Inspector Releases"],["mlx-audio","MLX Audio Releases"],["hermes-agent","Hermes Agent Stable Releases"],["pocketpal","PocketPal AI Releases"],["anythingllm","AnythingLLM Releases"],["ollama","Ollama Releases"],["llm-cli","LLM CLI Releases"],["open-interpreter-rust","Open Interpreter Rust Releases"],["omlx","oMLX Releases"],["mlx-vlm","MLX-VLM Releases"],["docling","Docling Releases"],["qwen-code","Qwen Code Releases"],["open-webui","Open WebUI Releases"],["comfyui","ComfyUI Releases"]]);
 
@@ -6536,7 +6546,9 @@
       ["fish-speech",{target:"mlx-audio",detail:"Separate Apple Silicon implementation documented by MLX Audio; not the original Fish runtime."}],
       ["mlx-audio",{target:"fish-speech",detail:"Original Fish Speech runtime is distinct; official Drama 3 runtime is NVIDIA-only."}],
       ["google-ai-edge-gallery",{target:"litert-lm",label:"Related model runtime",detail:"LiteRT-LM is a related model runtime for supported Gallery weights; Gallery is the app, not the CLI server. Verify model and platform support separately."}],
-      ["litert-lm",{target:"google-ai-edge-gallery",label:"Related showcase app",detail:"Google AI Edge Gallery is a separate showcase app for supported models using the LiteRT-LM model runtime, not a remote server client or a required install."}]
+      ["litert-lm",{target:"google-ai-edge-gallery",label:"Related showcase app",detail:"Google AI Edge Gallery is a separate showcase app for supported models using the LiteRT-LM model runtime, not a remote server client or a required install."}],
+      ["transformers-js",{target:"onnx-runtime-web",label:"Related model runtime",detail:"Transformers.js uses ONNX Runtime for model execution; ONNX Runtime Web is a lower-level browser engine, not a separate required remote service."}],
+      ["onnx-runtime-web",{target:"transformers-js",label:"Related task library",detail:"Transformers.js provides higher-level pipelines using ONNX Runtime. It is optional; verify model and backend support for either approach."}]
     ]);
     function toolImplementation(tool) {
       const relation=TOOL_IMPLEMENTATIONS.get(tool.id);

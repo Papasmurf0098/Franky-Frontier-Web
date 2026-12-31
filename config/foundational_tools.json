@@ -102,9 +102,9 @@
       "tool_id": "transformers-js",
       "tool_name": "Transformers.js",
       "category": "Browser AI",
-      "core_use_case": "Run compatible model pipelines in a browser or JavaScript runtime",
-      "accessibility": "Browser | Code | Runs locally",
-      "why_foundational": "Browser inference can use WASM or WebGPU; runtime and memory support vary, and server-side use is also possible. Verify actual local execution and model terms.\nOfficial source: https://huggingface.co/docs/transformers.js/index"
+      "core_use_case": "Build browser-local text, speech, image and embedding pipelines using compatible ONNX models",
+      "accessibility": "Browser | Code | Runs locally | ONNX models",
+      "why_foundational": "Transformers.js uses ONNX Runtime for compatible task pipelines; a browser app can run with WASM or supported WebGPU, while Node.js can run server-side. Default setup can download model weights and WASM from remote hosting or a CDN. For a self-contained deployment, configure local assets, allowRemoteModels=false and local WASM paths; inspect the installed version, cache and actual network behavior. Model conversion, quantization, task and backend support vary. Do not promise offline setup or performance on a device.\nSetup reference: Custom models and remote asset controls | https://huggingface.co/docs/transformers.js/custom_usage\nSetup reference: WebGPU backend | https://huggingface.co/docs/transformers.js/guides/webgpu\nSetup reference: Environment and cache options | https://huggingface.co/docs/transformers.js/api/env\nOfficial source: https://huggingface.co/docs/transformers.js/index"
     },
     {
       "tool_id": "n8n",
@@ -329,6 +329,38 @@
       "core_use_case": "Run compatible .litertlm models through a CLI or local HTTP endpoints, distinct from the Gallery app",
       "accessibility": "Laptop | Code | Runs locally | .litertlm models",
       "why_foundational": "Google's edge model runtime supports compatible .litertlm weights and device-specific backends. The v0.21.0 release requires Python 3.11+ for wheels (older installation docs say 3.10+). CLI can run models and serve chat or embedding endpoints; the documented default binds 0.0.0.0:9379, so for local-only use explicitly bind 127.0.0.1 and do not expose it without verified authentication and access controls. Local tool presets can execute Python. Model downloads and licenses, backend support, memory and modality vary. No tested hardware fit or client compatibility.\nSetup reference: CLI installation and release-specific version requirements | https://developers.google.com/edge/litert-lm/cli/installation\nSetup reference: Current release notes | https://github.com/google-ai-edge/LiteRT-LM/releases\nSetup reference: Local model and backend usage | https://developers.google.com/edge/litert-lm/cli/usage\nSetup reference: Server binding and supported endpoints | https://developers.google.com/edge/litert-lm/cli/openai_server\nOfficial source: https://developers.google.com/edge/litert-lm"
+    },
+    {
+      "tool_id": "webllm",
+      "tool_name": "WebLLM",
+      "category": "Browser AI",
+      "core_use_case": "Build local browser chat/streaming apps with compatible MLC models and WebGPU",
+      "accessibility": "Browser | Code | Runs locally | MLC models",
+      "why_foundational": "WebLLM provides an in-browser WebGPU model engine and OpenAI-style JavaScript chat interface, not a hosted API server. Its model records require compatible MLC weights and library; the initial uncached download may be large. Browser storage and GPU memory can limit reuse. Optional text-only resumable generation journals full prompts and output unencrypted in same-origin OPFS; review the opt-in, retention and deletion controls. Clearing browser data can erase recovery; use matching model/configuration. A research chat demo is separate from application integration. Do not infer every phone supports it.\nSetup reference: Model loading and chat API | https://webllm.mlc.ai/docs/user/basic_usage.html\nSetup reference: Opt-in prompt journal and recovery limits | https://webllm.mlc.ai/docs/user/resumable_generation.html\nSetup reference: Project and supported model records | https://github.com/mlc-ai/web-llm\nOfficial source: https://webllm.mlc.ai/docs/"
+    },
+    {
+      "tool_id": "chrome-built-in-ai",
+      "tool_name": "Chrome built-in AI",
+      "category": "Browser AI",
+      "core_use_case": "Use browser-managed local AI APIs for supported text and other tasks",
+      "accessibility": "Browser | Code | Runs locally | Browser-managed models",
+      "why_foundational": "Chrome manages the foundation and expert models. Foundation-model APIs require eligible desktop/laptop Chrome, not iOS or Android; Google documents macOS 13+, 22 GB free disk and either more than 4 GB VRAM or 16 GB RAM with four CPU cores (audio Prompt API needs GPU). Initial model download needs unmetered connectivity and unused models may be removed. Android expert translation/detection has separate version requirements. Check each API's current status and availability() instead of assuming stable access. Review optional cloud fallbacks and app data handling; no device fit or Safari support guarantee.\nSetup reference: Hardware, download and availability checks | https://developer.chrome.com/docs/ai/get-started\nSetup reference: Per-API status and platform scope | https://developer.chrome.com/docs/ai/built-in-apis\nOfficial source: https://developer.chrome.com/docs/ai/built-in"
+    },
+    {
+      "tool_id": "onnx-runtime-web",
+      "tool_name": "ONNX Runtime Web",
+      "category": "Browser AI",
+      "core_use_case": "Run compatible ONNX graph inference in a browser via WASM or supported GPU backends",
+      "accessibility": "Browser | Code | Runs locally | ONNX models",
+      "why_foundational": "The browser runtime exposes ONNX inference sessions; it is a lower-level engine used by Transformers.js, not a required remote server. WASM CPU support differs from experimental WebGPU/WebNN providers. The official support table lists WASM for Safari/iOS but not WebGPU there for the documented runtime. Check browser, model operators, tensor sizes and exact package build; supply trusted model and runtime assets and inspect network/cache behavior. Avoid assuming browser inference means every model runs offline or on every phone.\nSetup reference: Runtime installation and browser/backend matrix | https://onnxruntime.ai/docs/get-started/with-javascript/web.html\nOfficial source: https://onnxruntime.ai/docs/tutorials/web/"
+    },
+    {
+      "tool_id": "diffusers-js",
+      "tool_name": "Diffusers.js",
+      "category": "Visual AI",
+      "core_use_case": "Experiment with browser-local image generation, editing, upscaling and supported video diffusion",
+      "accessibility": "Browser | Code | Runs locally | Preview/nightly",
+      "why_foundational": "Hugging Face's Dec 15, 2026 launch is a preview, not the Python Diffusers runtime or Transformers.js. Compatible model checkpoints run with WebGPU; use checkAvailability before downloading and pin the tested package release. Initial weights may be several GB and cached; model licensing, account-gated downloads, browser and GPU memory vary. Use supported stable browser settings rather than experimental unsafe WebGPU flags. GPU resources can be released with the documented pipeline dispose operation. Publisher timing is single denoising steps on an M4 Max, not total generation or M1 Max/iPhone performance. No device or accuracy test.\nSetup reference: Preview launch, supported models and caveats | https://huggingface.co/blog/diffusersjs\nSetup reference: Availability and resource release | https://github.com/huggingface/diffusers.js/blob/main/README.md\nOfficial source: https://github.com/huggingface/diffusers.js"
     }
   ]
 }
