@@ -3973,7 +3973,7 @@
 
     function wireFocusKey(element) {
       if (!element) return null;
-      for (const attr of ["data-finding", "data-watch-detail", "data-desk", "data-wire-pick", "data-wire-pick-jump", "href"]) {
+      for (const attr of ["data-finding", "data-watch-detail", "data-desk", "data-wire-pick", "data-wire-pick-jump", "data-guide-wire", "href"]) {
         const value = element.getAttribute(attr);
         if (value) return { attr, value };
       }
@@ -4010,6 +4010,7 @@
               ${item.summary ? `<p class="timeline-summary">${captureSummaryMarkup(item)}</p>` : ""}
               ${wireCatalogNote(item)}
               ${wireTaskLeadMarkup(item)}
+              ${directGuideMarkup(item,"wire")}
               ${item.signal ? `<p class="card-note">${captureSignalMarkup(item)}</p>` : ""}
             </div>
             <div class="timeline-source">
@@ -4363,6 +4364,7 @@
           ${first && item.summary ? `<p class="desk-summary">${captureSummaryMarkup(item)}</p>` : ""}
           ${wireCatalogNote(item)}
           ${wireTaskLeadMarkup(item)}
+          ${directGuideMarkup(item,"wire")}
           <p class="wire-meta"><span class="wire-source">${safeText(item.sourceName)}</span>${whenTag(item)}${wireObservationMarkup(item)}${item.signal ? `<span>${captureSignalMarkup(item)}</span>` : ""}${hnDiscussionAction(item)}${wireScore(item)}</p>
           ${wirePickButton(item)}
         </li>`;
@@ -4394,6 +4396,8 @@
         lines.push("",`${index+1}. ${shortlistLine(displayHeadline(item),230)||"Untitled headline"}`,
           `   Source: ${shortlistLine(item.sourceName,160)||"Unknown"} · ${wireReadingDate(item,context?.order)}`,
           `   ${safeUrl(item.url)||"Source URL unavailable"}`);
+        for(const ref of directGuideReferences(item))
+          lines.push(`   Related tool guide (${ref.evidence}; not verified compatibility): ${shortlistLine(ref.label)} · ${workflowReferenceCopyUrl(ref.fragment)}`);
       }
       return {count,total,text:lines.join("\n")};
     }
@@ -4401,7 +4405,7 @@
     function updateWireReadingList(pool,context) {
       const rows=pool.slice(0,WIRE_READING_LIMIT);
       const next={rows,total:pool.length,scope:context.scope,order:context.order,snapshot:context.snapshot};
-      const signature=JSON.stringify([next.total,next.scope,next.order,next.snapshot,rows.map(item=>[item.url,item.sourceName,item.headline,item.publishedAt,item.date,item.capturedAt,item.laterObservedAt])]);
+      const signature=JSON.stringify([next.total,next.scope,next.order,next.snapshot,rows.map(item=>[item.url,item.sourceName,item.headline,item.publishedAt,item.date,item.capturedAt,item.laterObservedAt,directGuideReferences(item)])]);
       const changed=signature!==wireReadingContext?.signature;
       wireReadingContext={...next,signature};
       const button=byId("copyWireReadingList");
@@ -4526,6 +4530,8 @@
         lines.push("",`${index+1}. ${shortlistLine(displayHeadline(item),230)||"Untitled headline"}`,
           `   Source: ${shortlistLine(item.sourceName,160)||"Unknown"} · ${wireReadingDate(item,"event")}`,
           `   ${safeUrl(item.url)||"Source URL unavailable"}`);
+        for(const ref of directGuideReferences(item))
+          lines.push(`   Related tool guide (${ref.evidence}; not verified compatibility): ${shortlistLine(ref.label)} · ${workflowReferenceCopyUrl(ref.fragment)}`);
       }
       return {count,available,text:lines.join("\n")};
     }
@@ -4561,7 +4567,7 @@
       const details=byId("wirePickDetails"),summary=byId("wirePickDetailsSummary"),label=`Review chosen headlines (${rows.length})`;
       if(summary.textContent!==label)summary.textContent=label;
       if(!rows.length)details.open=false;
-      const signature=JSON.stringify([state.meta.generatedAt,state.wireAll!==null,rows.map(row=>[row.key,row.item?.headline,row.item?.publishedAt,row.item?.date,row.item?.capturedAt])]);
+      const signature=JSON.stringify([state.meta.generatedAt,state.wireAll!==null,rows.map(row=>[row.key,row.item?.headline,row.item?.publishedAt,row.item?.date,row.item?.capturedAt,directGuideReferences(row.item)])]);
       if(signature!==previousWirePickSignature) {
         previousWirePickSignature=signature;wirePickCopyToken++;
         byId("wirePickOutput").hidden=true;byId("wirePickCopyStatus").textContent="";
@@ -5000,12 +5006,93 @@
       </div>`;
     }
 
+    // Deliberate product phrases, not guessed from arbitrary guide names.
+    // Generic names (e.g. Piper or Whisper) and generated advice are excluded.
+    const DIRECT_GUIDE_TERMS=new Map([
+      ["ollama",["Ollama"]],["llama-cpp",["llama.cpp"]],["lm-studio",["LM Studio"]],
+      ["hermes-agent",["Hermes Agent"]],["diffusers-js",["Diffusers.js"]],["docling",["Docling"]],
+      ["comfyui",["ComfyUI"]],["open-webui",["Open WebUI"]],["anythingllm",["AnythingLLM"]],
+      ["transformers-js",["Transformers.js"]],["webllm",["WebLLM"]],["onnx-runtime-web",["ONNX Runtime Web"]],
+      ["litert-lm",["LiteRT-LM"]],["google-ai-edge-gallery",["Google AI Edge Gallery"]],
+      ["google-ai-edge-eloquent",["Google AI Edge Eloquent"]],["locally-ai",["Locally AI"]],
+      ["bionic-ios",["Bionic for iOS"]],["mlx-audio",["MLX Audio"]],["mlx-vlm",["MLX-VLM"]],
+      ["mlx-lm",["MLX-LM"]],["qwen-code",["Qwen Code"]],["pocketpal",["PocketPal AI"]],
+      ["mcp-inspector",["MCP Inspector"]],["draw-things",["Draw Things"]],
+      ["fish-speech",["Fish Speech","Fish Audio Drama"]],["whisper-cpp",["whisper.cpp"]]
+    ]);
+    const DIRECT_GUIDE_PATTERNS=new Map([...DIRECT_GUIDE_TERMS].map(([id,terms])=>[id,
+      new RegExp("(^|[^\\p{L}\\p{N}_])(?:"+terms.map(t=>t.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|")+")(?=$|[^\\p{L}\\p{N}_])","iu")
+    ]));
+
+    let directGuideIndexCache=null;
+    function directGuideIndex() {
+      const cache=directGuideIndexCache,rows=state.tools;
+      // Snapshot replacement is the normal path. Also detect in-place guide,
+      // URL/reference or duplicate changes before reusing the bounded index.
+      if(cache&&cache.rows===rows&&cache.inputs.length===rows.length&&rows.every((tool,i)=>{
+        const old=cache.inputs[i],references=Array.isArray(tool.references)?tool.references:[];
+        return old.id===tool.id&&old.name===tool.name&&old.url===tool.officialUrl&&old.refs.length===references.length&&
+          references.every((ref,j)=>old.refs[j][0]===ref?.label&&old.refs[j][1]===ref?.url);
+      }))return cache;
+      const byId=new Map(),byUrl=new Map();
+      for(const tool of rows){
+        if(exactTool(tool.id)!==tool)continue;
+        byId.set(tool.id,tool);
+        const urls=[toolOfficialLink(tool),...validToolReferences(tool.references,tool.officialUrl).map(row=>row.url)];
+        for(const url of urls)if(url)byUrl.set(url,byUrl.has(url)&&byUrl.get(url)!==tool?null:tool);
+      }
+      directGuideIndexCache={rows,byId,byUrl,inputs:rows.map(tool=>({id:tool.id,name:tool.name,url:tool.officialUrl,
+        refs:(Array.isArray(tool.references)?tool.references:[]).map(ref=>[ref?.label,ref?.url])}))};
+      return directGuideIndexCache;
+    }
+
+    function directGuideReferences(item) {
+      if(!item||!safeUrl(item.sourceUrl||item.url))return [];
+      const url=secureToolUrl(item.sourceUrl||item.url),index=directGuideIndex();
+      const refs=[],seen=new Set();
+      const add=(tool,evidence)=>{
+        if(!tool||seen.has(tool.id)||refs.length>=2)return;
+        seen.add(tool.id);
+        const filter="id:"+tool.id;
+        refs.push({id:tool.id,label:tool.name,evidence,filter,fragment:makeSharedFragment("tools",{filter})});
+      };
+      if(url)add(index.byUrl.get(url),"Exact guide reference URL");
+      for(const [field,evidence] of [["headline","Headline mention"],["summary","Summary mention"]]){
+        if(typeof item[field]!=="string")continue;
+        for(const [id,pattern] of DIRECT_GUIDE_PATTERNS){
+          if(pattern.test(item[field]))add(index.byId.get(id),evidence);
+          if(refs.length>=2)return refs;
+        }
+      }
+      return refs;
+    }
+
+    function directGuideMarkup(item,from) {
+      const key=from==="wire"?wirePickKey(item):compareKey(item),refs=directGuideReferences(item);
+      if(!key||!refs.length)return "";
+      return `<div class="mention-actions" data-workflow-actions>
+        <p class="section-note">Related tool guides from recorded references or mentions; not verified compatibility.</p>
+        ${refs.map(ref=>`<a class="btn" data-workflow-reference data-workflow-key="${safeText(key)}" data-workflow-filter="${safeText(ref.filter)}" data-workflow-from="${safeText(from)}"${from==="wire"?` data-guide-wire="${safeText(JSON.stringify([key,ref.filter]))}"`:""} href="${safeText(workflowReferenceCopyUrl(ref.fragment))}" title="${safeText(ref.evidence)}">Guide: ${safeText(ref.label)} <span class="watch-meta">(${safeText(ref.evidence)})</span></a>`).join("")}
+        <p class="section-note" data-workflow-status role="status" hidden></p>
+      </div>`;
+    }
+
+    function visitReferences(item,from) {
+      return from==="wire"?directGuideReferences(item):[...directGuideReferences(item),...workflowReferences(item)];
+    }
+
     function workflowReferenceTarget(key,filter,from) {
-      if (!key || !["detail","comparison"].includes(from)) return null;
+      if (!key || !["detail","comparison","wire"].includes(from)) return null;
+      if(from==="wire"){
+        if(state.page!=="wire")return null;
+        const identity=parseWirePickKey(key);
+        const rows=identity?wireHeadlines().filter(item=>item.url===identity.url&&item.sourceName===identity.source):[];
+        return rows.length===1&&directGuideReferences(rows[0]).some(ref=>ref.filter===filter)?rows[0]:null;
+      }
       const rows=state.findings.filter(item=>compareKey(item)===key);
       if (rows.length!==1) return null;
       if (from==="detail" ? !allowDetailCompare(key) : !state.compareMode||!state.compareKeys.includes(key)) return null;
-      return workflowReferences(rows[0]).some(ref=>ref.filter===filter)?rows[0]:null;
+      return visitReferences(rows[0],from).some(ref=>ref.filter===filter)?rows[0]:null;
     }
 
     function workflowOriginRoute(page,anchor,timeline,from) {
@@ -5020,6 +5107,11 @@
     let workflowVisit=null, workflowResume=null, workflowRouteSerial=0;
 
     function currentWorkflowItem(record) {
+      if(record?.from==="wire"){
+        const identity=parseWirePickKey(record.key);
+        const rows=identity?wireHeadlines().filter(item=>item.url===identity.url&&item.sourceName===identity.source):[];
+        return rows.length===1?rows[0]:null;
+      }
       const rows=record&&state.findings.filter(item=>compareKey(item)===record.key);
       return rows?.length===1?rows[0]:null;
     }
@@ -5033,12 +5125,13 @@
       const retained=currentWorkflowItem(workflowVisit);
       const note=byId("workflowReturnNote"),button=byId("returnWorkflowOrigin");
       const comparison=workflowVisit.from==="comparison";
-      const stillRelated=retained&&workflowReferences(retained).some(ref=>ref.filter===workflowVisit.filter);
-      const text=!retained?"The original finding is no longer uniquely retained. Return to the previous view instead.":
-        !stillRelated?"The finding evidence or available workflow guides changed in this edition. Return to the current finding or browse the shelf separately.":
-        `Exploring workflow references from: ${displayHeadline(retained)}. These are separate tools, not a compatibility claim.`;
+      const direct=workflowVisit.filter.startsWith("id:"),wire=workflowVisit.from==="wire";
+      const stillRelated=retained&&visitReferences(retained,workflowVisit.from).some(ref=>ref.filter===workflowVisit.filter);
+      const text=!retained?"The original record is no longer uniquely retained. Return to the previous view instead.":
+        !stillRelated?"The recorded evidence or available guides changed in this edition. Return to the current view or browse the shelf separately.":
+        `Exploring ${direct?"a related tool guide":"workflow references"} from: ${displayHeadline(retained)}. These are separate tools, not a compatibility claim.`;
       if (note.textContent!==text) note.textContent=text;
-      button.textContent=retained?(comparison?"Return to comparison":"Return to finding"):"Return to previous view";
+      button.textContent=retained?(comparison?"Return to comparison":wire?"Return to headline":"Return to finding"):"Return to previous view";
     }
 
     function workflowNavStatus(message="") {
@@ -5050,7 +5143,7 @@
       if(from==="detail"&&!byId("findingDialog")?.open) return false;
       const item=workflowReferenceTarget(key,filter,from);
       if (!item) return false;
-      const ref=workflowReferences(item).find(row=>row.filter===filter);
+      const ref=visitReferences(item,from).find(row=>row.filter===filter);
       if (!ref) return false;
       workflowResume=null;
       workflowVisit={key,filter,from,route:workflowOriginRoute(state.page,activePageAnchor,state.timeline,from),
@@ -5072,11 +5165,27 @@
 
     function finishWorkflowReturn(record) {
       const item=currentWorkflowItem(record);
+      if(record.from==="wire"){
+        const identity=JSON.stringify([record.key,record.filter]);
+        const anchor=item?[...byId("deskGrid").querySelectorAll("[data-guide-wire]")].find(link=>link.dataset.guideWire===identity):null;
+        const target=anchor||workflowReturnHeading(record.route);
+        target?.focus({preventScroll:true});
+        target?.scrollIntoView({block:anchor?"center":"start"});
+        if(!anchor)workflowNavStatus("Returned to Wire; the original guide link is no longer visible in this view.");
+        return;
+      }
       if (item&&record.from==="detail") {
         if (byId("findingDialog")?.open) return; // Do not overwrite a dialog the user just opened.
         const opener=detailReturnTarget(record.opener)||workflowReturnHeading(record.route);
         opener?.focus?.({preventScroll:true});
         showFinding(item,opener);
+        if(record.filter.startsWith("id:")){
+          const links=[...byId("findingContent").querySelectorAll("[data-workflow-reference]")];
+          const exact=links.find(link=>link.dataset.workflowKey===record.key&&link.dataset.workflowFilter===record.filter);
+          const target=exact||byId("findingTitle");
+          target?.focus({preventScroll:true});
+          target?.scrollIntoView({block:"center"});
+        }
         return;
       }
       if (item&&record.from==="comparison"&&state.compareMode&&state.compareKeys.includes(record.key)) {
@@ -5109,7 +5218,12 @@
       if (tools&&workflowVisit?.focusPending) {
         workflowVisit.focusPending=false;
         requestAnimationFrame(()=>{
-          if(serial===workflowRouteSerial&&workflowVisit&&activePageAnchor==="tools") byId("toolFilter")?.focus({preventScroll:true});
+          if(serial===workflowRouteSerial&&workflowVisit&&activePageAnchor==="tools"){
+            const id=workflowVisit.filter.startsWith("id:")?workflowVisit.filter.slice(3):"";
+            const card=id&&[...byId("toolsGrid").querySelectorAll("[data-tool-card]")].find(row=>row.dataset.toolCard===id);
+            const target=card?.querySelector("summary")||byId("toolFilter");
+            target?.focus({preventScroll:true});
+          }
         });
       }
       if (workflowResume) {
@@ -5207,6 +5321,7 @@
         ${watchContextMarkup(item)}
         ${practicalGuidance(item) ? `<p class="use"><b>At home</b> · ${safeText(practicalGuidance(item))}</p>` : ""}
         ${practicalPreflightMarkup(item)}
+        ${directGuideMarkup(item,"detail")}
         ${workflowReferenceMarkup(item,"detail")}
         ${item.notes ? `<p class="card-note">${captureNotesMarkup(item, friendlyNotes(item.notes, item))}</p>` : ""}
         <h3>Radar score <span>${item.score.toFixed(2)}</span></h3>
@@ -5406,6 +5521,7 @@
           ${field("Hub catalog evidence",license)}
           ${field("Needs confirmation",needs.length ? needs.slice(0,2).join(" · ")+(needs.length>2?" · More in details":"") : "No recorded confirmation need; not verification")}
         </dl>
+        ${directGuideMarkup(item,"comparison")}
         ${workflowReferenceMarkup(item,"comparison")}
         ${scoreButton(item)}
         <button class="btn" type="button" data-remove-compare="${safeText(compareKey(item))}" aria-label="${safeText("Remove "+displayHeadline(item)+" from comparison")}">Remove selection</button>
@@ -8723,6 +8839,8 @@
         if (guidance) lines.push(`   At home: ${guidance}`);
         const preflight=practicalPreflight(item);
         if (preflight.length) lines.push(`   Verify before trying (task leads, not tested capabilities): ${preflight.join(" · ")}`);
+        for (const ref of directGuideReferences(item))
+          lines.push(`   Related tool guide (not verified compatibility; ${ref.evidence}): ${shortlistLine(ref.label)} · ${workflowReferenceCopyUrl(ref.fragment)}`);
         for (const ref of workflowReferences(item))
           lines.push(`   Workflow reference (separate tools, not verified compatibility): ${ref.label} · ${workflowReferenceCopyUrl(ref.fragment)}`);
         if (explicit) {
