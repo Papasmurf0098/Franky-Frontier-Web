@@ -1086,8 +1086,12 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
     # waits for other configured feeds on the same authority.
     with store.reader() as conn:
         deadlines = [dict(row) for row in conn.execute(
-            "SELECT url, retry_not_before FROM source_state WHERE retry_not_before IS NOT NULL")]
+            "SELECT url, retry_not_before FROM source_state WHERE retry_not_before IS NOT NULL "
+            "UNION ALL SELECT url, retry_not_before FROM server_retry_authority")]
     retry_hosts, invalid_retry_hosts = retry_boundaries(deadlines, moment)
+    restore_gates = getattr(fetcher, "restore_retry_boundaries", None)
+    if callable(restore_gates):
+        restore_gates(retry_hosts, invalid_retry_hosts, moment)
 
     to_check: List[Dict] = []
     skipped: List[Dict] = []
@@ -1240,6 +1244,29 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
                 save_observations(conn, result, moment)
                 _save_source_state(conn, result, states[result["source"]["url"]], moment)
             prune_observations(conn)
+            # Persist actual request and responding authorities, not synthetic
+            # source records. Keep malformed saved waits blocked; prune only
+            # verified expired deadlines and never shorten a valid gate.
+            for row in conn.execute("SELECT url,retry_not_before FROM server_retry_authority").fetchall():
+                deadline = aware_time(row["retry_not_before"])
+                if deadline is not None and deadline <= moment:
+                    conn.execute("DELETE FROM server_retry_authority WHERE url=?", (row["url"],))
+            snapshot = getattr(fetcher, "retry_boundaries_snapshot", None)
+            if callable(snapshot):
+                for authority, deadline in snapshot().items():
+                    until = aware_time(deadline)
+                    if until is None or until <= moment or authority in invalid_retry_hosts:
+                        continue
+                    authority_url = "https://" + authority + "/"
+                    previous_deadline_row = conn.execute("SELECT retry_not_before FROM server_retry_authority WHERE url=?",
+                                            (authority_url,)).fetchone()
+                    if previous_deadline_row is not None:
+                        old_until = aware_time(previous_deadline_row["retry_not_before"])
+                        if old_until is None or old_until >= until:
+                            continue
+                    conn.execute("""INSERT INTO server_retry_authority(url,retry_not_before) VALUES(?,?)
+                        ON CONFLICT(url) DO UPDATE SET retry_not_before=excluded.retry_not_before""",
+                        (authority_url, until.isoformat().replace("+00:00", "Z")))
             for item in skipped:
                 if item["status"] == "circuit_open":
                     conn.execute("UPDATE source_state SET status = 'circuit_open', detail = ? WHERE url = ?", (item["detail"], item["url"]))

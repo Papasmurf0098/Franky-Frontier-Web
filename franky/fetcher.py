@@ -117,7 +117,7 @@ class _SameDomainRedirect(urllib.request.HTTPRedirectHandler):
         try:
             _check_url(newurl, self.allowed_domain)
             if self.before_redirect is not None:
-                self.before_redirect(newurl, code, headers)
+                self.before_redirect(req.full_url, newurl, code, headers)
         except FetchError:
             fp.close()
             raise
@@ -180,7 +180,8 @@ class Fetcher:
         self._robots_locks: Dict[str, threading.Lock] = {}
         self._robots_failures: Dict[str, FetchError] = {}
         self._retry_lock = threading.Lock()
-        self._retry_limits: Dict[str, Tuple[float, str, int]] = {}
+        self._retry_limits: Dict[str, Tuple[float, str, Optional[int]]] = {}
+        self._invalid_saved_retry_hosts = set()
         self._last_hit: Dict[str, float] = {}
         self._hit_lock = threading.Lock()
 
@@ -212,10 +213,32 @@ class Fetcher:
                     self._retry_limits[host] = (until, deadline, status)
         return retry
 
+    def restore_retry_boundaries(self, deadlines: Dict[str, datetime], invalid_hosts, now: datetime) -> None:
+        """Restore durable authority boundaries before any scan request."""
+        with self._retry_lock:
+            self._invalid_saved_retry_hosts = set(invalid_hosts)
+            for authority, deadline in deadlines.items():
+                remaining = (deadline - now).total_seconds()
+                if remaining <= 0:
+                    continue
+                until = time.monotonic() + remaining
+                previous = self._retry_limits.get(authority)
+                if previous is None or until > previous[0]:
+                    self._retry_limits[authority] = (until, deadline.isoformat().replace("+00:00","Z"), None)
+
+    def retry_boundaries_snapshot(self) -> Dict[str, str]:
+        """Capture all still-active requested/responding authority gates."""
+        with self._retry_lock:
+            now = time.monotonic()
+            return {authority: deadline for authority, (until, deadline, _) in self._retry_limits.items()
+                    if until > now}
+
     def _wait_for_retry(self, url: str) -> None:
         host = urlsplit(url).netloc.lower()
         while True:
             with self._retry_lock:
+                if host in self._invalid_saved_retry_hosts:
+                    raise FetchError("Invalid saved server retry timing for this authority; no request made")
                 limit = self._retry_limits.get(host)
                 if limit is None:
                     return
@@ -225,7 +248,7 @@ class Fetcher:
                     self._retry_limits.pop(host, None)
                     return
             if wait > self.max_delay:
-                raise FetchError("HTTP %d; server Retry-After until %s" % (status, deadline),
+                raise FetchError(("HTTP %d; " % status if status is not None else "") + "server Retry-After until %s" % deadline,
                                  status, retryable=True, retry_not_before=deadline)
             self.sleep(wait)
             # Another worker may have received a longer server delay while
@@ -235,9 +258,9 @@ class Fetcher:
                 if latest is None or latest[0] <= until:
                     return
 
-    def _before_redirect(self, url: str, status: int, headers, allowed_domain: Optional[str],
+    def _before_redirect(self, responding_url: str, url: str, status: int, headers, allowed_domain: Optional[str],
                          check_robots: bool) -> None:
-        self._remember_retry(url, status, headers.get("Retry-After"))
+        self._remember_retry(responding_url, status, headers.get("Retry-After"), final_url=url)
         self._wait_for_retry(url)
         if check_robots and self.respect_robots:
             parser = self._robots_for(url, allowed_domain)
@@ -248,8 +271,8 @@ class Fetcher:
     def _open(self, url: str, allowed_domain: Optional[str], headers: Dict[str, str],
               check_redirect_robots: bool = True):
         self._wait_for_retry(url)
-        callback = lambda target, status, response_headers: self._before_redirect(
-            target, status, response_headers, allowed_domain, check_redirect_robots)
+        callback = lambda responding, target, status, response_headers: self._before_redirect(
+            responding, target, status, response_headers, allowed_domain, check_redirect_robots)
         opener = urllib.request.build_opener(_SameDomainRedirect(allowed_domain, callback))
         request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **headers})
         return opener.open(request, timeout=self.timeout)

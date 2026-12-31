@@ -38,3 +38,30 @@ Disposable build replay from saved scan-state commit
 compare equal after removing generated_at (861 base headlines, 2,519
 supplemental headlines, 473 Radar findings, 115 Watchlist entries, 82 staged
 source rows, 33 tool guides). Production files and source history are untouched.
+
+## Persist and restore actual authority gates (2026-12-31)
+
+Review comments 5096375806 (responding-authority persistence) and
+5100974237 (restore request gates) were reproduced on loopback servers:
+a four-hour Retry-After was lost for a redirected destination in a new
+scan after three hours, and another source could redirect around a
+saved deadline. The old scanner skipped only the initially configured
+source authority.
+
+The fetcher now snapshots all active requested/responding authorities,
+including a 3xx Retry-After sender and target. A private
+server_retry_authority table retains these boundaries over SQL save/
+restore; the existing source-state field remains backward compatible.
+Before collection, both valid and malformed known-authority waits are
+restored into the fetcher so redirects, robots and article requests
+cannot bypass them. Expired valid entries are pruned, longer waits are
+preserved, and restored boundaries don't invent an HTTP status. Dashboard
+eligibility uses the same persisted authority evidence without exposing
+private table rows. No production history was edited and no publisher
+was contacted. Requests already in flight cannot be recalled.
+
+Regression coverage: redirected final authority across save/restore and
+fresh fetcher, other-source redirect to deferred authority, legacy and
+invalid saved waits, partial feed article on a different authority,
+exact expiry and public eligibility. Full suites and actual saved-state
+build comparisons recorded in PR review notes.
