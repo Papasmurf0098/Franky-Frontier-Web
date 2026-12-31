@@ -37,11 +37,16 @@ def _print_result(result: Dict) -> None:
         print("  %-28s %-15s %s" % (source["name"], source["status"], normalize_space(source.get("detail", ""))))
     if os.environ.get("GITHUB_ACTIONS"):
         for source in result["sources"]:
-            if source["status"] in FAILED:
+            if source.get("timing_invalid"):
+                print("::warning::Source %s: invalid saved timing; source not checked" % source["name"])
+            elif source["status"] in FAILED:
                 print("::warning::Source %s: %s" % (source["name"], source["status"]))
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_path:
-        rows = "\n".join("| %s | %s |" % (source["name"], source["status"]) for source in result["sources"])
+        def status_label(source):
+            return (source["status"] + " (invalid timing)" if source.get("timing_invalid") else
+                    source["status"] + " (server wait)" if source.get("retry_deferred") else source["status"])
+        rows = "\n".join("| %s | %s |" % (source["name"], status_label(source)) for source in result["sources"])
         with open(summary_path, "a", encoding="utf-8") as summary:
             summary.write(
                 "### Scan %s\n\n%s new, %s updated, %s on the watchlist, %s new headlines.\n\n| Source | Status |\n|---|---|\n%s\n"

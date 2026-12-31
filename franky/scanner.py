@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+from urllib.parse import urlsplit
 
 from . import scoring
 from .adapters import ADAPTERS, AdapterError
@@ -27,10 +28,11 @@ from .fetcher import FetchError, Fetcher, RobotsBlocked, host_in_domain, site_do
 from .lm_studio_changelog import (LISTING as LM_CHANGELOG_URL, NAME as LM_CHANGELOG_NAME,
                                   BIONIC_LISTING, BIONIC_NAME, parse_changelog, parse_bionic_changelog)
 from .parsing import FeedError, canonical_url, external_url, key_sentences, looks_like_feed, parse_feed, parse_page, web_url_parts
-from .report import render_report
+from .report import memo_takeaway, render_report
 from .scoring import assess, freshness_evidence, has_any, similarity
 from .store import Store
 from .timeutil import iso, now_utc, parse_ts
+from .timing_safety import aware_time, invalid_time, invalid_timing_note, retry_boundaries, retry_deferral_note, timing_issue
 
 CHANGELOG_SOURCES = {"lm_studio_changelog": (LM_CHANGELOG_URL, LM_CHANGELOG_NAME, parse_changelog),
                      "bionic_changelog": (BIONIC_LISTING, BIONIC_NAME, parse_bionic_changelog)}
@@ -175,6 +177,12 @@ def _shorten(text: str, limit: int = SUMMARY_LIMIT) -> str:
 
 
 def source_due(source: Dict, state: Dict, now: datetime) -> Tuple[bool, str]:
+    issue = timing_issue(state, source.get("cadence_hours", 24))
+    if issue:
+        return False, "Invalid saved timing (%s); source not checked" % issue
+    retry_at = aware_time(state.get("retry_not_before"))
+    if retry_at and retry_at > now:
+        return False, "Server Retry-After until %s" % iso(retry_at)
     last_checked = parse_ts(state.get("last_checked"))
     if not last_checked:
         return True, "first check"
@@ -185,8 +193,9 @@ def source_due(source: Dict, state: Dict, now: datetime) -> Tuple[bool, str]:
 
 
 def circuit_open(state: Dict, now: datetime) -> bool:
-    until = parse_ts(state.get("circuit_open_until"))
-    return bool(until and until > now)
+    value = state.get("circuit_open_until")
+    until = aware_time(value)
+    return invalid_time(value) or bool(until and until > now)
 
 
 def _description(info: Dict, source: Dict, listing_description: str = "") -> str:
@@ -427,6 +436,7 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
         recovery_selected = len(recovery_pool)
     # Wire-only sources supply headlines, so their article pages are never read.
     read_articles = source.get("read_articles", not source.get("wire_only"))
+    retry_not_before = ""
     items: List[Dict] = []
     article_errors = 0
     failures_in_a_row = 0
@@ -476,6 +486,9 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
                     article_errors += 1
                     failures_in_a_row += 1
                     first_error = first_error or exc.reason
+                    if exc.retry_not_before:
+                        retry_not_before = max(retry_not_before, exc.retry_not_before)
+                        failures_in_a_row = ARTICLE_FAILURE_LIMIT
                     # A temporary failure shouldn't store a blank summary for good. Try next scan.
                     if exc.retryable and not entry["summary"]:
                         deferred += 1
@@ -492,6 +505,7 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
         "deferred": deferred,
         "invalid_links": invalid_links,
         "off_domain": skipped_off_domain,
+        "retry_not_before": retry_not_before,
     }
 
 
@@ -567,6 +581,7 @@ def _collect_page(source: Dict, text: str, final_url: str, domain: str, store: S
     failures_in_a_row = 0
     first_error = ""
     attempted = 0
+    retry_not_before = ""
     for url in candidates:
         seen = store.seen_item(url)
         promote_wire = _wire_promotion(store, source, url, seen)
@@ -582,6 +597,9 @@ def _collect_page(source: Dict, text: str, final_url: str, domain: str, store: S
             article_errors += 1
             failures_in_a_row += 1
             first_error = first_error or exc.reason
+            if exc.retry_not_before:
+                retry_not_before = max(retry_not_before, exc.retry_not_before)
+                failures_in_a_row = ARTICLE_FAILURE_LIMIT
             continue
         if not info["title"]:
             article_errors += 1
@@ -611,6 +629,7 @@ def _collect_page(source: Dict, text: str, final_url: str, domain: str, store: S
         "article_errors": article_errors,
         "first_error": first_error,
         "attempted": attempted,
+        "retry_not_before": retry_not_before,
         "deferred": 0,
         "off_domain": 0,
         "invalid_links": invalid_links,
@@ -665,10 +684,12 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
                 result.update(status="empty", detail=detail)
                 return result
             if collected["attempted"] and collected["article_errors"] >= collected["attempted"]:
-                result.update(status="error", detail="All %d article pages failed to load (%s)." % (collected["attempted"], collected["first_error"]))
+                result.update(status="error", detail="All %d article pages failed to load (%s)." % (collected["attempted"], collected["first_error"]),
+                              retry_not_before=collected.get("retry_not_before") or None)
                 return result
-        result.update(items=collected["items"], seen=collected["seen"])
+        result.update(items=collected["items"], seen=collected["seen"], retry_not_before=collected.get("retry_not_before") or None)
         if collected["article_errors"] or collected["deferred"]:
+            result["coverage_partial"] = True
             # Otherwise the next scan gets a 304 and never retries what failed here.
             result.update(etag="", last_modified="")
         notes = []
@@ -686,6 +707,8 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
             notes.append("%d invalid web links ignored" % collected["invalid_links"])
         if collected["off_domain"]:
             notes.append("%d off-domain links ignored" % collected["off_domain"])
+        if collected.get("retry_not_before") and not any(collected["retry_not_before"] in note for note in notes):
+            notes.append("Server Retry-After until %s" % collected["retry_not_before"])
         result["detail"] = "; ".join(notes)
         if source["kind"] == "api" and is_hub_source(source):
             # Re-use the one already-fetched response, including listings beyond
@@ -699,7 +722,8 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
     except RobotsBlocked as exc:
         result.update(status="robots_blocked", detail=exc.reason)
     except FetchError as exc:
-        result.update(status="error", detail=exc.reason, network_error=exc.network)
+        result.update(status="error", detail=exc.reason, network_error=exc.network,
+                      retry_not_before=exc.retry_not_before)
     except (FeedError, AdapterError) as exc:
         result.update(status="error", detail=str(exc))
     except Exception as exc:  # A bug in one source must not take down the whole scan.
@@ -932,14 +956,15 @@ def _save_source_state(conn, result: Dict, state: Dict, now: datetime) -> None:
     conn.execute(
         """
         INSERT INTO source_state (url, name, status, detail, last_checked, last_success, etag, last_modified,
-                                  consecutive_failures, circuit_open_until, items_seen, items_emitted)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                  consecutive_failures, circuit_open_until, items_seen, items_emitted, retry_not_before)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(url) DO UPDATE SET
           name = excluded.name, status = excluded.status, detail = excluded.detail,
           last_checked = excluded.last_checked, last_success = excluded.last_success,
           etag = excluded.etag, last_modified = excluded.last_modified,
           consecutive_failures = excluded.consecutive_failures, circuit_open_until = excluded.circuit_open_until,
-          items_seen = excluded.items_seen, items_emitted = excluded.items_emitted
+          items_seen = excluded.items_seen, items_emitted = excluded.items_emitted,
+          retry_not_before = excluded.retry_not_before
         """,
         (
             source["url"],
@@ -954,6 +979,7 @@ def _save_source_state(conn, result: Dict, state: Dict, now: datetime) -> None:
             circuit_until,
             result.get("seen", 0),
             len(result.get("items", [])),
+            result.get("retry_not_before") or None,
         ),
     )
 
@@ -1043,17 +1069,45 @@ def run_scan(
     moment = now or now_utc()
     local_day = today or moment.astimezone().date()
     with _ScanLock(store.lock_path):
-        return _run_locked(store, sources, fetcher, trigger, force, moment, local_day)
+        result = _run_locked(store, sources, fetcher, trigger, force, moment, local_day)
+        if result["status"] == "nothing_due":
+            note = invalid_timing_note(result.get("sources", [])) + retry_deferral_note(result.get("sources", []))
+            if note:
+                result["summary"] = result.get("summary", "No sources due.") + note
+        return result
 
 
 def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> Dict:
     enabled = [s for s in sources if s.get("enabled", True)]
     states = {s["url"]: store.source_state(s["url"]) for s in enabled}
 
+    # Retry-After is a server boundary, not a preference. Preserve it across
+    # runs, even when the owner requests a forced scan, and honor recorded
+    # waits for other configured feeds on the same authority.
+    with store.reader() as conn:
+        deadlines = [dict(row) for row in conn.execute(
+            "SELECT url, retry_not_before FROM source_state WHERE retry_not_before IS NOT NULL "
+            "UNION ALL SELECT url, retry_not_before FROM server_retry_authority")]
+    retry_hosts, invalid_retry_hosts = retry_boundaries(deadlines, moment)
+    restore_gates = getattr(fetcher, "restore_retry_boundaries", None)
+    if callable(restore_gates):
+        restore_gates(retry_hosts, invalid_retry_hosts, moment)
+
     to_check: List[Dict] = []
     skipped: List[Dict] = []
     for source in enabled:
         state = states[source["url"]]
+        authority = urlsplit(source["url"]).netloc.lower()
+        issue = "server retry deadline for this authority" if authority in invalid_retry_hosts else timing_issue(state, source.get("cadence_hours", 24))
+        if issue:
+            skipped.append({"name": source["name"], "url": source["url"], "status": "not_due", "timing_invalid": True,
+                            "detail": "Invalid saved timing (%s); no request was made." % issue})
+            continue
+        retry_at = retry_hosts.get(authority)
+        if retry_at:
+            skipped.append({"name": source["name"], "url": source["url"], "status": "not_due", "retry_deferred": True,
+                            "detail": "Server Retry-After until %s" % iso(retry_at)})
+            continue
         if not force and circuit_open(state, moment):
             pause = "Paused after repeated failures until %s." % state.get("circuit_open_until")
             previous = state.get("detail") or ""
@@ -1190,25 +1244,55 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
                 save_observations(conn, result, moment)
                 _save_source_state(conn, result, states[result["source"]["url"]], moment)
             prune_observations(conn)
+            # Persist actual request and responding authorities, not synthetic
+            # source records. Keep malformed saved waits blocked; prune only
+            # verified expired deadlines and never shorten a valid gate.
+            for row in conn.execute("SELECT url,retry_not_before FROM server_retry_authority").fetchall():
+                deadline = aware_time(row["retry_not_before"])
+                if deadline is not None and deadline <= moment:
+                    conn.execute("DELETE FROM server_retry_authority WHERE url=?", (row["url"],))
+            snapshot = getattr(fetcher, "retry_boundaries_snapshot", None)
+            if callable(snapshot):
+                for authority, deadline in snapshot().items():
+                    until = aware_time(deadline)
+                    if until is None or until <= moment or authority in invalid_retry_hosts:
+                        continue
+                    authority_url = "https://" + authority + "/"
+                    previous_deadline_row = conn.execute("SELECT retry_not_before FROM server_retry_authority WHERE url=?",
+                                            (authority_url,)).fetchone()
+                    if previous_deadline_row is not None:
+                        old_until = aware_time(previous_deadline_row["retry_not_before"])
+                        if old_until is None or old_until >= until:
+                            continue
+                    conn.execute("""INSERT INTO server_retry_authority(url,retry_not_before) VALUES(?,?)
+                        ON CONFLICT(url) DO UPDATE SET retry_not_before=excluded.retry_not_before""",
+                        (authority_url, until.isoformat().replace("+00:00", "Z")))
             for item in skipped:
                 if item["status"] == "circuit_open":
                     conn.execute("UPDATE source_state SET status = 'circuit_open', detail = ? WHERE url = ?", (item["detail"], item["url"]))
 
             highlights = new_findings or updated_findings
-            top = "%s (%s)" % (highlights[0]["headline"], highlights[0]["source_name"]) if highlights else "Nothing new since the last scan."
+            partial_count = sum(bool(result.get("coverage_partial")) for result in results)
+            incomplete = bool(failed or offline or partial_count or any(
+                item.get("status") == "circuit_open" or item.get("timing_invalid") or item.get("retry_deferred")
+                for item in skipped))
+            top = memo_takeaway(highlights, new_headlines, len(new_watch), incomplete)
             summary = (
-                "Checked %d sources.%s Found %d new, %d updated, and %d on the watchlist. %d too old to count."
+                "Checked %d sources.%s Found %d new Radar findings, %d updated Radar findings, and %d new Watchlist items. %d too old to count."
                 % (checked, failed_note, len(new_findings), len(updated_findings), len(new_watch), len(stale))
             )
             if set_aside:
                 summary += " %d set aside as discussion with no clear use." % len(set_aside)
-            if new_headlines:
-                summary += " %d new on the news wire." % new_headlines
+            summary += " %d new on the news wire." % new_headlines
+            if partial_count:
+                summary += " %d source%s with incomplete article coverage." % (partial_count, "" if partial_count == 1 else "s")
             if offline:
                 summary = "Couldn't reach any of the %d sources. The scan itself looks offline, so nothing was checked." % checked
             summary += paused_note
             start_day = previous["run_date"] if previous else (local_day - timedelta(days=60)).isoformat()
             status = "offline" if offline else "failed" if len(failed) == checked else "completed_with_errors" if failed else "completed"
+            summary += invalid_timing_note(skipped)
+            summary += retry_deferral_note(skipped)
             conn.execute(
                 """
                 UPDATE runs SET status = ?, finished_at = ?, time_range = ?, summary = ?, top_takeaway = ?,

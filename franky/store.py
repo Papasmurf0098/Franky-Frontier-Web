@@ -131,8 +131,16 @@ CREATE TABLE IF NOT EXISTS source_state (
   last_modified TEXT,
   consecutive_failures INTEGER DEFAULT 0,
   circuit_open_until TEXT,
+  retry_not_before TEXT,
   items_seen INTEGER DEFAULT 0,
   items_emitted INTEGER DEFAULT 0
+);
+
+-- Private retry boundaries for actual HTTP authorities, including redirect
+-- destinations. Never emit these synthetic authority URLs as source records.
+CREATE TABLE IF NOT EXISTS server_retry_authority (
+  url TEXT PRIMARY KEY,
+  retry_not_before TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_findings_run ON findings(run_id);
@@ -167,6 +175,9 @@ class Store:
             # A history saved before the news wire existed has a runs table without this column.
             if "num_headlines" not in [row["name"] for row in conn.execute("PRAGMA table_info(runs)")]:
                 conn.execute("ALTER TABLE runs ADD COLUMN num_headlines INTEGER DEFAULT 0")
+            # Older saved histories have no server Retry-After deadline.
+            if "retry_not_before" not in [row["name"] for row in conn.execute("PRAGMA table_info(source_state)")]:
+                conn.execute("ALTER TABLE source_state ADD COLUMN retry_not_before TEXT")
             conn.execute(
                 "INSERT OR REPLACE INTO meta (key, value) VALUES ('data_schema_version', ?)",
                 (str(DATA_SCHEMA_VERSION),),
@@ -347,6 +358,7 @@ class Store:
                 ORDER BY started_at DESC, substr(run_id,1,20) DESC, CAST(substr(run_id,22) AS INTEGER) DESC, run_id DESC LIMIT ?
             """, (RECENT_SCAN_LIMIT,))]
             sources = [dict(r) for r in conn.execute("SELECT * FROM source_state ORDER BY name")]
+            server_waits = [dict(r) for r in conn.execute("SELECT url, retry_not_before FROM server_retry_authority")]
             catalog = {r["url"]: dict(r) for r in conn.execute(
                 "SELECT c.* FROM catalog_observations c JOIN seen_items s ON s.url=c.url AND s.source_url=c.source_url"
             )} if catalog_owners else {}
@@ -393,7 +405,7 @@ class Store:
             summaries.append(run)
         if include_configured_sources and observation_sources is not None:
             # Derive from the same state snapshot before removing private fields.
-            waits = authority_waits(sources)
+            waits = authority_waits(sources + server_waits)
             source_history = summarize_source_history(history, observation_sources)
             states = {row["url"]: row for row in sources}
             active = []
