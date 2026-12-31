@@ -4,7 +4,13 @@ import shutil
 import unittest
 from datetime import timedelta
 from franky.scan_history import coverage_evidence,summarize_source_history
-from franky.scanner import run_scan
+from franky.scanner import run_scan,load_sources
+from franky.fetcher import FetchResult
+from franky.store import Store
+from franky import state
+from pathlib import Path
+from .test_bionic_changelog import bionic_card
+from .test_lm_studio_changelog import card,page
 from .helpers import FIXED_NOW, FIXED_TODAY, FakeSite, FEED_HEADERS, quick_fetcher, rss, source_for, temp_store
 from . import test_dashboard_logic as dashboard
 
@@ -40,6 +46,59 @@ class PartialCoverage(unittest.TestCase):
         self.assertEqual((recent["read"],recent["partial"]),(1,1))
         self.assertFalse(snapshot["sources"][0].get("coverage_partial",False))
 
+    def test_both_changelog_types_persist_partial_state_through_restore(self):
+        configs=load_sources(Path(__file__).resolve().parents[1]/"config/sources.json")
+        for kind,cards in [("bionic_changelog",[bionic_card(),bionic_card("1.2.8","bad")]),
+                           ("lm_studio_changelog",[card(),card("0.4.31",day="bad")])]:
+            with self.subTest(kind=kind):
+                source=next(s for s in configs if s["kind"]==kind)
+                class Replay:
+                    def __init__(self):
+                        self.body=page(*cards)
+                        self.not_modified=False
+                        self.calls=[]
+                    def get(self,url,**kw):
+                        self.calls.append((url,kw))
+                        if url!=source["url"]:raise AssertionError("unexpected extra request")
+                        return FetchResult(url,url,304 if self.not_modified else 200,self.body,etag='"stable"',not_modified=self.not_modified)
+                fetch=Replay();store=temp_store(self)
+                first=run_scan(store,[source],fetcher=fetch,now=FIXED_NOW,today=FIXED_TODAY)
+                self.assertEqual(first["headlines"],1)
+                self.assertIs(first["sources"][0]["coverage_partial"],True)
+                self.assertIs(store.dashboard_data()["sources"][0].get("coverage_partial"),True)
+                self.assertIn("partial content coverage",first["summary"])
+                self.assertEqual(store.source_state(source["url"])["coverage_partial"],1)
+                self.assertEqual(store.source_state(source["url"])["etag"],"")
+                state.save(store);state.restore(store.data_dir);store=Store(store.data_dir)
+                self.assertIs(store.dashboard_data()["sources"][0].get("coverage_partial"),True)
+                fetch.body=page(cards[0])
+                second=run_scan(store,[source],fetcher=fetch,now=FIXED_NOW+timedelta(days=1),today=FIXED_TODAY+timedelta(days=1))
+                self.assertEqual(second["headlines"],0)
+                self.assertFalse(store.dashboard_data()["sources"][0].get("coverage_partial",False))
+                self.assertEqual(store.source_state(source["url"])["coverage_partial"],0)
+                self.assertEqual(store.source_state(source["url"])["etag"],'"stable"')
+                fetch.not_modified=True
+                third=run_scan(store,[source],fetcher=fetch,now=FIXED_NOW+timedelta(days=2),today=FIXED_TODAY+timedelta(days=2))
+                self.assertEqual(third["sources"][0]["status"],"not_modified")
+                self.assertEqual(len(fetch.calls),3)
+                data=store.dashboard_data(observation_sources=[source],include_configured_sources=True)
+                self.assertFalse(data["sources"][0].get("coverage_partial",False))
+                recent=data["sources"][0]["recent_checks"]["exact"]
+                self.assertEqual((recent["partial"],recent["read"],recent["unchanged"]),(1,1,1))
+
+    def test_legacy_changelog_note_is_exact_and_explicit_false_wins(self):
+        store=temp_store(self);name="Bionic Stable Changelog";url="https://lmstudio.ai/changelog"
+        detail="1 invalid or ambiguous Bionic Stable Changelog cards omitted"
+        with store.transaction() as conn:
+            conn.execute("INSERT INTO source_state(url,name,status,detail) VALUES(?,?,?,?)",(url,name,"ok",detail))
+        self.assertIs(store.dashboard_data()["sources"][0].get("coverage_partial"),True)
+        rows=[{"name":name,"status":"ok","detail":detail},{"name":"Other","status":"ok","detail":detail}]
+        counts,names=coverage_evidence(json.dumps(rows))
+        self.assertEqual(counts["partial"],1);self.assertEqual(names["partial"],[name])
+        with store.transaction() as conn:
+            conn.execute("UPDATE source_state SET coverage_partial=0 WHERE url=?",(url,))
+        self.assertFalse(store.dashboard_data()["sources"][0].get("coverage_partial",False))
+
     def test_legacy_diagnostic_and_malformed_partial_flags(self):
         rows=[
             {"name":"Legacy","status":"ok","detail":"1 article pages failed (HTTP 403)"},
@@ -58,7 +117,7 @@ class PartialCoverage(unittest.TestCase):
 class PartialUI(unittest.TestCase):
     check=dashboard.DashboardLogic.check
     def test_partial_visible_in_attention_masthead_and_source_history(self):
-        self.check("""
+        self.check(r"""
         const blank={read:0,unchanged:0,failed:0,offline:0,not_due:0,paused:0,server_wait:0,invalid_timing:0,unknown:0};
         assert.equal(normalizeScanCoverage({total:1,...blank,read:1}).partial,0);
         assert.equal(normalizeScanCoverage({total:1,...blank,partial:-1}),null);
@@ -79,6 +138,7 @@ class PartialUI(unittest.TestCase):
         assert.match(sourceAttentionSummary([source]),/1 partially read/);
         assert.deepEqual(selectSourceHealth([source],"",true),[source]);
         assert.match(sourceRecentHistoryMarkup(source),/1 partially read/);
+        assert.match(sourceCard({...source,last_success:"2026-11-04T10:02:00Z"},1),/Source response received \(partial read\)/);
         """)
 
     def test_schema_v4_preserves_v3_features_and_requires_partial_bucket(self):
@@ -110,6 +170,10 @@ class PartialUI(unittest.TestCase):
           assert.equal(old.scanHistory[0].coverage.partial,0);
           assert.equal(old.sources[0].retained_wire_count,1);
           assert.equal(old.sources[0].coverage_partial,true);
+          const bionic={name:"Bionic Stable Changelog",status:"ok",detail:"1 invalid or ambiguous Bionic Stable Changelog cards omitted"};
+          assert.equal(normalizeSnapshotSources([bionic],3)[0].coverage_partial,true);
+          assert.equal(normalizeSnapshotSources([{...bionic,name:"Other"}],3)[0].coverage_partial,undefined);
+          assert.equal(normalizeSnapshotSources([{...bionic,status:"error"}],3)[0].coverage_partial,undefined);
           assert.equal(mergeWireSupplement(archive,old.headlines,old.meta).length,2);
           const counts={attempts:1,exact:{...blank,read:1},name_only:blank,other_url:0,not_listed:0,missing_coverage:0};
           state.meta={schemaVersion:3};assert.equal(sourceRecentEvidence({recent_checks:counts}).exact.partial,0);

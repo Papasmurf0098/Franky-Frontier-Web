@@ -2377,9 +2377,12 @@
     function normalizeSnapshotSources(rows, version) {
       if (version === DATA_SCHEMA_VERSION) return rows;
       if (version === OBSERVATION_DATA_SCHEMA_VERSION) {
-        return rows.map(source => source.status === "ok" && typeof source.detail === "string" &&
-          /(?:^|; )[1-9][0-9]* article pages failed \(/.test(source.detail) ?
-          {...source, coverage_partial: true} : source);
+        const partial = source => source.status === "ok" && typeof source.detail === "string" && (
+          /(?:^|; )[1-9][0-9]* article pages failed \(/.test(source.detail) ||
+          (["LM Studio Stable Changelog","Bionic Stable Changelog"].includes(source.name) &&
+            source.detail.split("; ").some(note => /^[1-9][0-9]* invalid or ambiguous /.test(note) &&
+              note.replace(/^[1-9][0-9]* invalid or ambiguous /,"") === source.name + " cards omitted")));
+        return rows.map(source => partial(source) ? {...source, coverage_partial: true} : source);
       }
       return rows.map(({ eligibility, recent_checks, retained_wire_count, configured_family, coverage_partial, ...source }) => source);
     }
@@ -7368,7 +7371,7 @@
           ${sourceEligibilityMarkup(source, now)}
           ${sourceRecentHistoryMarkup(source)}
           ${sourceAttentionAction(source)}
-          ${info.tone !== "good" ? `<p class="source-history">${lastSuccess ? `Last successful check: ${lastSuccess}` : "No successful check recorded"}${failures ? ` · ${failures} consecutive failure${failures === 1 ? "" : "s"}` : ""}</p>` : ""}
+          ${info.tone !== "good" ? `<p class="source-history">${lastSuccess ? `${source.status==="ok"&&source.coverage_partial===true?"Source response received (partial read)":"Last successful check"}: ${lastSuccess}` : "No successful check recorded"}${failures ? ` · ${failures} consecutive failure${failures === 1 ? "" : "s"}` : ""}</p>` : ""}
           ${count ? `<button class="text-link" type="button" data-source="${safeText(source.name)}">${count} on the wire (latest view) ${ICON_OUT}</button>` : `<p class="source-history">0 latest Wire headlines</p>`}
           ${retained===null ? `<p class="source-history">Retained count unavailable.</p><button class="text-link" type="button" data-retained-source="${safeText(source.name)}">Search retained Wire ${ICON_OUT}</button>`
             : retained>(count||0) ? `<p><button class="text-link" type="button" data-retained-source="${safeText(source.name)}">${retained.toLocaleString()} retained Wire (recorded publisher name) ${ICON_OUT}</button></p>`

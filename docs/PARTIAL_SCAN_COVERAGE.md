@@ -80,3 +80,42 @@ device, actual future deployment or source requests were involved.
 
 Compatibility batch: 832 tests passed per timezone (UTC and
 America/New_York); doctor ready.
+
+## Latest-state correction (second review)
+
+The explicit partial flag was saved in run history but latest-source
+export inferred it from article failure notes only. Both official native
+changelog adapters can emit valid cards while rejecting invalid/ambiguous
+cards. The two collector replays reproduced the inconsistency without
+contacting their real publisher. Persist the actual collector flag in a
+nullable, checked source_state column in the same scan transaction;
+legacy NULL rows fall back only to exact scanner article diagnostics or
+the matching official changelog's exact rejected-card diagnostic.
+Explicit complete reads override previous partial notes; successful
+recovery restores conditional validators, and later 304 remains unchanged.
+Keep the exported field boolean/optional, still part of the unmerged v4
+contract. No source schedules, request boundaries or candidate caps changed.
+Use “partial content coverage” in the summary and identify the latest
+partial response as such instead of a full successful check.
+
+Audit of the 136 real saved attempts found one historical article partial
+outcome, no changelog partials and no current partial source. Disposable
+migration of the actual old dump at 74bb8be preserved **all original
+columns and values** across 136 runs, 481 findings, 116 Watchlist items,
+5,712 seen items, 87 historical source rows, 3,356 headlines, 45 guides,
+8 catalog observations and 0 authority rows. All 87 new flags were NULL;
+save/restore retained them and SQLite quick_check was OK. Public payload
+preserved 891 latest + 2,465 older Wire headlines, 481 findings, 116
+Watchlist records and 45 guides exactly. Synthetic Bionic + LM Studio
+first scan: 2 new headlines, 2 partial reads. Next eligible scan after
+fixing the cards: 0 duplicate headlines, 2 complete reads. Four source
+requests total. Tests also cover per-source persisted partial→complete→304,
+legacy exact-name qualification and explicit complete-state precedence.
+
+Actual generated synthetic snapshots (not manually patched client data)
+were replayed in DOM in both timezones: both partial changelogs appeared
+in current Needs attention and recorded scan attention, then a complete
+read cleared current warnings while retaining historical partials. Two
+data fetches, no DOM errors; not physical-device testing.
+
+Latest-state batch: 834 complete tests passed in each timezone, doctor ready.

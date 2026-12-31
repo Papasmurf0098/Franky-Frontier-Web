@@ -956,15 +956,15 @@ def _save_source_state(conn, result: Dict, state: Dict, now: datetime) -> None:
     conn.execute(
         """
         INSERT INTO source_state (url, name, status, detail, last_checked, last_success, etag, last_modified,
-                                  consecutive_failures, circuit_open_until, items_seen, items_emitted, retry_not_before)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                  consecutive_failures, circuit_open_until, items_seen, items_emitted, retry_not_before, coverage_partial)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(url) DO UPDATE SET
           name = excluded.name, status = excluded.status, detail = excluded.detail,
           last_checked = excluded.last_checked, last_success = excluded.last_success,
           etag = excluded.etag, last_modified = excluded.last_modified,
           consecutive_failures = excluded.consecutive_failures, circuit_open_until = excluded.circuit_open_until,
           items_seen = excluded.items_seen, items_emitted = excluded.items_emitted,
-          retry_not_before = excluded.retry_not_before
+          retry_not_before = excluded.retry_not_before, coverage_partial = excluded.coverage_partial
         """,
         (
             source["url"],
@@ -980,6 +980,7 @@ def _save_source_state(conn, result: Dict, state: Dict, now: datetime) -> None:
             result.get("seen", 0),
             len(result.get("items", [])),
             result.get("retry_not_before") or None,
+            int(result["status"] == "ok" and bool(result.get("coverage_partial"))),
         ),
     )
 
@@ -1285,7 +1286,7 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
                 summary += " %d set aside as discussion with no clear use." % len(set_aside)
             summary += " %d new on the news wire." % new_headlines
             if partial_count:
-                summary += " %d source%s with incomplete article coverage." % (partial_count, "" if partial_count == 1 else "s")
+                summary += " %d source%s with partial content coverage." % (partial_count, "" if partial_count == 1 else "s")
             if offline:
                 summary = "Couldn't reach any of the %d sources. The scan itself looks offline, so nothing was checked." % checked
             summary += paused_note

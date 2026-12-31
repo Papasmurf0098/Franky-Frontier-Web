@@ -55,5 +55,5 @@ class MemoOutput(unittest.TestCase):
         source=source_for(site.base+"/feed",read_articles=True)
         result=run_scan(store,[source],fetcher=quick_fetcher(),now=FIXED_NOW,today=FIXED_TODAY)
         self.assertEqual(result["sources"][0]["status"],"ok")
-        self.assertIn("1 source with incomplete article coverage",result["summary"])
+        self.assertIn("1 source with partial content coverage",result["summary"])
         self.assertIn("Coverage incomplete",result["top_takeaway"])

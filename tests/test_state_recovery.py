@@ -62,7 +62,7 @@ class StateRecovery(unittest.TestCase):
             conn.execute("DROP TABLE headlines")
             conn.execute("DROP TABLE catalog_observations")
         state.save(self.store)
-        legacy=self.dump.read_text(encoding="utf-8").replace("  num_headlines INTEGER DEFAULT 0,\n","").replace("  retry_not_before TEXT,\n","")
+        legacy=self.dump.read_text(encoding="utf-8").replace("  num_headlines INTEGER DEFAULT 0,\n","").replace("  retry_not_before TEXT,\n","").replace(",\n  coverage_partial INTEGER CHECK(coverage_partial IN (0,1))","")
         self.dump.write_text(legacy,encoding="utf-8")
         self.assertTrue(state.restore(self.root))
         migrated=Store(self.root)

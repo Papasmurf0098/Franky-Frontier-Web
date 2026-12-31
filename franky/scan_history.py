@@ -7,6 +7,7 @@ from collections import Counter
 from datetime import datetime
 from typing import Dict, List, Optional
 
+from .lm_studio_changelog import NAME as LM_CHANGELOG_NAME, BIONIC_NAME
 from .timeutil import iso
 from .timing_safety import aware_time
 
@@ -49,10 +50,14 @@ def safe_count(value) -> Optional[int]:
 
 
 def partial_diagnostic(row: Dict) -> bool:
-    """Recognize the scanner's saved article-failure note, not publisher text."""
-    detail = row.get("detail")
-    return bool(row.get("status") == "ok" and isinstance(detail, str)
-                and re.search(r"(?:^|; )[1-9][0-9]* article pages failed \(", detail))
+    """Recognize exact scanner-generated partial diagnostics on legacy reads."""
+    detail, name = row.get("detail"), row.get("name")
+    if row.get("status") != "ok" or not isinstance(detail, str):
+        return False
+    if re.search(r"(?:^|; )[1-9][0-9]* article pages failed \(", detail):
+        return True
+    return bool(name in (LM_CHANGELOG_NAME, BIONIC_NAME) and re.search(
+        r"(?:^|; )[1-9][0-9]* invalid or ambiguous " + re.escape(name) + r" cards omitted(?:; |$)", detail))
 
 
 def source_outcomes(raw) -> Optional[List[Dict]]:
