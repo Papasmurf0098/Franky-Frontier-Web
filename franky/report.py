@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 
 def _bullets(lines: List[str], empty: str) -> List[str]:
     return ["- %s" % line for line in lines] or ["- %s" % empty]
 
 
-def render_report(run: Dict, findings: List[Dict], watch_items: List[Dict], failed_sources: List[Dict]) -> str:
+def render_report(run: Dict, findings: List[Dict], watch_items: List[Dict], failed_sources: List[Dict], paused_sources: Optional[List[Dict]] = None) -> str:
     uses: List[str] = []
     for finding in findings:
         use = finding.get("at_home_use")
@@ -28,6 +28,9 @@ def render_report(run: Dict, findings: List[Dict], watch_items: List[Dict], fail
     if failed_sources:
         names = ", ".join(s["name"] for s in failed_sources)
         confidence += " These sources could not be checked this run, so coverage is incomplete: %s." % names
+    if paused_sources:
+        names = ", ".join(s["name"] for s in paused_sources)
+        confidence += " Paused after repeated failures and not checked: %s. Coverage is incomplete." % names
 
     parts = [
         "# Franky Frontier Report: %s" % run["run_id"],
