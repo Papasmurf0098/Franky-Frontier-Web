@@ -361,6 +361,38 @@
       "core_use_case": "Experiment with browser-local image generation, editing, upscaling and supported video diffusion",
       "accessibility": "Browser | Code | Runs locally | Preview/nightly",
       "why_foundational": "Hugging Face's Dec 15, 2026 launch is a preview, not the Python Diffusers runtime or Transformers.js. Compatible model checkpoints run with WebGPU; use checkAvailability before downloading and pin the tested package release. Initial weights may be several GB and cached; model licensing, account-gated downloads, browser and GPU memory vary. Use supported stable browser settings rather than experimental unsafe WebGPU flags. GPU resources can be released with the documented pipeline dispose operation. Publisher timing is single denoising steps on an M4 Max, not total generation or M1 Max/iPhone performance. No device or accuracy test.\nSetup reference: Preview launch, supported models and caveats | https://huggingface.co/blog/diffusersjs\nSetup reference: Availability and resource release | https://github.com/huggingface/diffusers.js/blob/main/README.md\nOfficial source: https://github.com/huggingface/diffusers.js"
+    },
+    {
+      "tool_id": "claude-code",
+      "tool_name": "Claude Code",
+      "category": "Agent tools",
+      "core_use_case": "Use a coding agent that reads a local repository, edits files and runs commands using a configured model provider",
+      "accessibility": "Laptop | Code | Hosted model provider",
+      "why_foundational": "Separate agentic coding client, not the Claude chat website or an on-device inference runtime. Standard documented access uses an eligible paid Claude plan, API billing or an approved hosted provider; the free claude.ai plan does not include Claude Code. Code and relevant context may be sent to the configured provider. Review permissions, file scope, Bash sandbox settings and network rules; do not assume manual approval or sandboxing protects every tool. Check provider charges, model/data policies and review diffs before applying changes.\nSetup reference: Supported access and authentication | https://code.claude.com/docs/en/setup\nSetup reference: Agent overview and execution surfaces | https://code.claude.com/docs/en/overview\nSetup reference: Bash sandbox and permission boundaries | https://code.claude.com/docs/en/sandboxing\nOfficial source: https://github.com/anthropics/claude-code"
+    },
+    {
+      "tool_id": "transformers-python",
+      "tool_name": "Transformers (Python)",
+      "category": "Model libraries",
+      "core_use_case": "Load and experiment with compatible pretrained model checkpoints in Python for text, vision, audio and other tasks",
+      "accessibility": "Laptop | Code | Runs locally | PyTorch MPS",
+      "why_foundational": "Python Transformers is distinct from Transformers.js and their model artifacts and runtime support may differ. Hugging Face documents PyTorch MPS on Apple Silicon; check specific model operators, dtype, memory and runtime versions. Download weights before offline use, then configure local_files_only or offline mode. Prefer safetensors; custom trust_remote_code executes repository code, so review it and pin a trusted revision if needed. Model licensing, gating and disk use vary. No specific 64 GB device fit or speed guarantee.\nSetup reference: Install, cache and offline usage | https://huggingface.co/docs/transformers/installation\nSetup reference: Apple Silicon and MPS | https://huggingface.co/docs/transformers/main/apple_silicon\nSetup reference: Model loading and custom code trust | https://huggingface.co/docs/transformers/models\nOfficial source: https://github.com/huggingface/transformers"
+    },
+    {
+      "tool_id": "vllm",
+      "tool_name": "vLLM",
+      "category": "Local models",
+      "core_use_case": "Serve compatible language and multimodal models through a local or managed inference server",
+      "accessibility": "Laptop | Code | Runs locally",
+      "why_foundational": "Core inference and serving engine. Hardware-specific installation differs for CUDA, other GPU platforms, and CPUs. Official installation docs point Apple Silicon users to the separate community-maintained vLLM-Metal third-party plugin using MLX; a vLLM core release does not establish Mac plugin compatibility. Review endpoint binding and API access, model support and weight licensing; downloaded models and external integrations may require connectivity. Repository release channels can include separate packages such as vllm-proto, not a core runtime release. No device-fit claim.\nSetup reference: Hardware-specific installation | https://docs.vllm.ai/en/stable/getting_started/installation/index.html\nSetup reference: GPU configuration and Apple Silicon plugin | https://docs.vllm.ai/en/stable/getting_started/installation/gpu/\nSetup reference: Serving quickstart | https://docs.vllm.ai/en/stable/getting_started/quickstart/\nOfficial source: https://github.com/vllm-project/vllm"
+    },
+    {
+      "tool_id": "vllm-metal",
+      "tool_name": "vLLM Metal",
+      "category": "Local models",
+      "core_use_case": "Run supported vLLM inference and local serving on Apple Silicon with a separate MLX-backed hardware plugin",
+      "accessibility": "Laptop | Code | Runs locally | Apple Silicon-focused | MLX models",
+      "why_foundational": "The community-maintained vLLM Metal plugin uses MLX as its primary compute backend. Official plugin installation docs require Apple Silicon and macOS 15 or later and describe release-specific Python environments and stable/development installation choices; plain pip install vllm-metal is not supported. Review installer scripts and use a separate environment. Text and a limited set of multimodal checkpoints are documented; feature, checkpoint and quantization compatibility varies. Keep local servers restricted and verify exact releases, model fit and permissions. No measured M1 Max performance or offline guarantee.\nSetup reference: Plugin installation and macOS requirements | https://docs.vllm.ai/projects/vllm-metal/en/stable/installation/\nSetup reference: Supported models and checkpoint caveats | https://docs.vllm.ai/projects/vllm-metal/en/stable/supported_models/\nOfficial source: https://docs.vllm.ai/projects/vllm-metal/en/stable/"
     }
   ]
 }

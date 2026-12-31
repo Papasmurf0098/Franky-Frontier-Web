@@ -5057,7 +5057,9 @@
       ["bionic-ios",["Bionic for iOS"]],["mlx-audio",["MLX Audio"]],["mlx-vlm",["MLX-VLM"]],
       ["mlx-lm",["MLX-LM"]],["qwen-code",["Qwen Code"]],["pocketpal",["PocketPal AI"]],
       ["mcp-inspector",["MCP Inspector"]],["draw-things",["Draw Things"]],
-      ["fish-speech",["Fish Speech","Fish Audio Drama"]],["whisper-cpp",["whisper.cpp"]]
+      ["fish-speech",["Fish Speech","Fish Audio Drama"]],["whisper-cpp",["whisper.cpp"]],
+      ["claude-code",["Claude Code"]],["transformers-python",["Python Transformers","Transformers for Python","Transformers Python"]],
+      ["vllm",["vLLM inference server","vLLM engine","vLLM core"]],["vllm-metal",["vLLM Metal","vLLM-Metal"]]
     ]);
     const DIRECT_GUIDE_PATTERNS=new Map([...DIRECT_GUIDE_TERMS].map(([id,terms])=>[id,
       new RegExp("(^|[^\\p{L}\\p{N}_])(?:"+terms.map(t=>t.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|")+")(?=$|[^\\p{L}\\p{N}_])","iu")
@@ -5093,7 +5095,10 @@
       ["docling",githubGuideRelease("docling-project/docling","v"+RELEASE_VERSION)],
       ["qwen-code",githubGuideRelease("QwenLM/qwen-code","v"+RELEASE_VERSION)],
       ["open-webui",githubGuideRelease("open-webui/open-webui")],
-      ["comfyui",githubGuideRelease("comfyanonymous/ComfyUI",RELEASE_TAG,["Comfy-Org/ComfyUI"])]
+      ["comfyui",githubGuideRelease("comfyanonymous/ComfyUI",RELEASE_TAG,["Comfy-Org/ComfyUI"])],
+      ["claude-code",githubGuideRelease("anthropics/claude-code","v"+RELEASE_VERSION)],
+      ["transformers-python",githubGuideRelease("huggingface/transformers","v"+RELEASE_VERSION)],
+      ["vllm",githubGuideRelease("vllm-project/vllm","v"+RELEASE_VERSION)]
     ]);
 
     let directGuideIndexCache=null;
@@ -5193,6 +5198,7 @@
     }
 
     function guideNewsRoute(tool,kind) {
+      if(kind==="core-release")return toolCoreReleaseRoute(tool);
       if(!tool||!exactTool(tool.id)||!["radar","wire","retained"].includes(kind))return "";
       return makeSharedFragment(kind==="radar"?"radar":"timeline",{guide:"id:"+tool.id,...(kind==="retained"?{scope:"all"}:{})});
     }
@@ -6445,6 +6451,8 @@
       ["Remote agent host","execution:remote-host",["Remote agent host"]],
       ["Remote agent control","execution:remote-control",["Remote agent control"]],
       ["Remote model access","execution:remote-model",["Remote model access"]],
+      ["Hosted model provider","execution:hosted-model",["Hosted model provider"]],
+      ["PyTorch MPS runtime","runtime:pytorch-mps",["PyTorch MPS"]],
       ["GGUF models","model:gguf",["GGUF models"]],
       ["MLX models","model:mlx",["MLX models"]],
       [".litertlm models","model:litertlm",[".litertlm models"]],
@@ -6529,7 +6537,13 @@
         ["ollama","Local model runner with optional cloud modes"],["lm-studio","Desktop model management and local API server"],
         ["llmster","Standalone headless model-serving daemon"],["lm-studio-cli","Manage models, server and daemon lifecycle; not a separate engine"],
         ["jan-desktop","Desktop chat and local API server"],["llama-cpp","GGUF inference engine and HTTP server"],
-        ["omlx","Apple Silicon model-serving and cache manager"],["mlx-lm","Apple Silicon text generation and experimental server"],["litert-lm","Compatible .litertlm model CLI and local HTTP serving"]]}],
+        ["omlx","Apple Silicon model-serving and cache manager"],["mlx-lm","Apple Silicon text generation and experimental server"],["litert-lm","Compatible .litertlm model CLI and local HTTP serving"],
+        ["vllm","Core inference/serving engine; check hardware backend"],["vllm-metal","Separate Apple Silicon MLX plugin for compatible models"]]}],
+      ["workflow:python-models",{label:"Python model experiments",roles:[
+        ["hugging-face","Read model cards and obtain compatible checkpoints"],
+        ["transformers-python","Python model loading and task experiments; check PyTorch MPS support"],
+        ["mlx-lm","Apple Silicon text-generation experiments"],
+        ["mlx-vlm","Apple Silicon vision-language experiments"]]}],
       ["workflow:visual",{label:"Local image and video generation",roles:[
         ["draw-things","Apple-device diffusion app"],["comfyui","Node-based generation workflows"],["diffusers-js","Preview browser-local diffusion option"]]}]
     ]);
@@ -6607,9 +6621,9 @@
       ["chatgpt","ChatGPT"], ["claude","Claude"], ["gemini","Gemini"], ["zapier","Zapier"],
       ["hugging-face","Hugging Face"], ["ollama","Ollama"], ["lm-studio","LM Studio"], ["llmster","llmster"], ["lm-studio-cli","LM Studio CLI"], ["whisper","Whisper"],
       ["fish-speech","Fish Audio"], ["mlx-audio","MLX Audio"], ["transformers-js","Transformers.js"], ["n8n","n8n"],
-      ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"], ["llm-cli","LLM CLI"], ["open-interpreter-rust","Open Interpreter"], ["omlx","oMLX"], ["mlx-vlm","MLX-VLM"], ["docling","Docling"], ["qwen-code","Qwen Code"], ["llama-cpp","llama.cpp"], ["open-webui","Open WebUI"], ["comfyui","ComfyUI"], ["mlx-lm","MLX-LM"], ["whisper-cpp","whisper.cpp"], ["jan-desktop","Jan Desktop"], ["draw-things","Draw Things"], ["local-code","Local Code"], ["jan-agent","Jan Agent"], ["bionic-desktop","LM Studio Bionic"], ["bionic-ios","Bionic for iOS"], ["locally-ai","Locally AI"], ["google-ai-edge-gallery","Google AI Edge Gallery"], ["google-ai-edge-eloquent","Google AI Edge Eloquent"], ["litert-lm","LiteRT-LM"], ["webllm","WebLLM"], ["chrome-built-in-ai","Chrome built-in AI"], ["onnx-runtime-web","ONNX Runtime Web"], ["diffusers-js","Diffusers.js"]
+      ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"], ["llm-cli","LLM CLI"], ["open-interpreter-rust","Open Interpreter"], ["omlx","oMLX"], ["mlx-vlm","MLX-VLM"], ["docling","Docling"], ["qwen-code","Qwen Code"], ["llama-cpp","llama.cpp"], ["open-webui","Open WebUI"], ["comfyui","ComfyUI"], ["mlx-lm","MLX-LM"], ["whisper-cpp","whisper.cpp"], ["jan-desktop","Jan Desktop"], ["draw-things","Draw Things"], ["local-code","Local Code"], ["jan-agent","Jan Agent"], ["bionic-desktop","LM Studio Bionic"], ["bionic-ios","Bionic for iOS"], ["locally-ai","Locally AI"], ["google-ai-edge-gallery","Google AI Edge Gallery"], ["google-ai-edge-eloquent","Google AI Edge Eloquent"], ["litert-lm","LiteRT-LM"], ["webllm","WebLLM"], ["chrome-built-in-ai","Chrome built-in AI"], ["onnx-runtime-web","ONNX Runtime Web"], ["diffusers-js","Diffusers.js"],["claude-code","Claude Code"],["transformers-python","Transformers Python"],["vllm","vLLM"],["vllm-metal","vLLM Metal"]
     ]);
-    const TOOL_RELEASE_SOURCES = new Map([["lm-studio","LM Studio Stable Changelog"],["bionic-desktop","Bionic Stable Changelog"],["piper","Piper Releases"],["mcp-inspector","MCP Inspector Releases"],["mlx-audio","MLX Audio Releases"],["hermes-agent","Hermes Agent Stable Releases"],["pocketpal","PocketPal AI Releases"],["anythingllm","AnythingLLM Releases"],["ollama","Ollama Releases"],["llm-cli","LLM CLI Releases"],["open-interpreter-rust","Open Interpreter Rust Releases"],["omlx","oMLX Releases"],["mlx-vlm","MLX-VLM Releases"],["docling","Docling Releases"],["qwen-code","Qwen Code Releases"],["open-webui","Open WebUI Releases"],["comfyui","ComfyUI Releases"]]);
+    const TOOL_RELEASE_SOURCES = new Map([["lm-studio","LM Studio Stable Changelog"],["bionic-desktop","Bionic Stable Changelog"],["piper","Piper Releases"],["mcp-inspector","MCP Inspector Releases"],["mlx-audio","MLX Audio Releases"],["hermes-agent","Hermes Agent Stable Releases"],["pocketpal","PocketPal AI Releases"],["anythingllm","AnythingLLM Releases"],["ollama","Ollama Releases"],["llm-cli","LLM CLI Releases"],["open-interpreter-rust","Open Interpreter Rust Releases"],["omlx","oMLX Releases"],["mlx-vlm","MLX-VLM Releases"],["docling","Docling Releases"],["qwen-code","Qwen Code Releases"],["open-webui","Open WebUI Releases"],["comfyui","ComfyUI Releases"],["claude-code","Claude Code Releases"],["transformers-python","Transformers Releases"],["vllm","vLLM Releases"]]);
 
     function releaseGuideForSource(source) {
       if (!source || !state.sources.some(row=>row.name===source)) return null;
@@ -6630,7 +6644,11 @@
       const wire = state.headlines.filter(row => row.sourceName === source).length;
       const archiveCount = state.wireAll === null ? undefined : state.wireAll.filter(row=>row.sourceName===source).length;
       const retained = sourceRetainedCount(configured, wire, archiveCount);
-      return { source, wire, ...(retained === null ? {} : {retained}) };
+      const exact=tool.id==="vllm"?{
+        exactWire:toolCoreReleaseRows(tool,state.headlines).length,
+        exactRetained:state.wireAll===null?null:toolCoreReleaseRows(tool,state.wireAll).length
+      }:{};
+      return { source, wire, ...(retained === null ? {} : {retained}),...exact };
     }
 
     // Shared publisher coverage is explicitly separate from exact release channels.
@@ -6655,12 +6673,22 @@
       return {source,wire,...(retained===null?{}:{retained})};
     }
 
+    function toolCoreReleaseRows(tool,rows) {
+      const index=directGuideIndex();
+      return rows.filter(item=>directGuideReferences(item,index).some(ref=>ref.id===tool.id&&ref.officialRelease));
+    }
+
+    function toolCoreReleaseRoute(tool) {
+      if(tool?.id!=="vllm"||!exactTool(tool.id)||!directGuideIndex().releases.has("vLLM Releases"))return "";
+      return makeSharedFragment("timeline",{guide:"release",source:"vLLM Releases",scope:"all"});
+    }
+
     function toolReleaseLead(tool) {
       const source=configuredToolReleaseSource(tool);
       if (!source) return null;
       const retained=state.wireAll!==null, rows=retained?state.wireAll:state.headlines;
       // Both normalized collections already use the recorded event/day/first-seen order.
-      const item=rows.find(row=>row.sourceName===source);
+      const item=tool.id==="vllm"?toolCoreReleaseRows(tool,rows)[0]:rows.find(row=>row.sourceName===source);
       if(!item) return null;
       const event=sourceEventContextLabel(item);
       const date=event+(event==="Source event date unknown"&&parseMoment(item.capturedAt)?" · "+fixedLabel(item):"");
@@ -6669,7 +6697,7 @@
 
     function toolReleaseLeadMarkup(tool) {
       const lead=toolReleaseLead(tool);
-      return lead?`<p class="tool-access"><b>Most recent recorded release headline (${safeText(lead.scope)})</b>: ${wireTitle(lead.item)}<br>${safeText(lead.date)} · Not a verified latest version.</p>`:"";
+      return lead?`<p class="tool-access"><b>Most recent recorded ${tool.id==="vllm"?"core ":""}release headline (${safeText(lead.scope)})</b>: ${wireTitle(lead.item)}<br>${safeText(lead.date)} · Not a verified latest version.</p>`:"";
     }
 
     function toolNewsPreview(tool) {
@@ -6806,16 +6834,25 @@
       ["google-ai-edge-gallery",{target:"litert-lm",label:"Related model runtime",detail:"LiteRT-LM is a related model runtime for supported Gallery weights; Gallery is the app, not the CLI server. Verify model and platform support separately."}],
       ["litert-lm",{target:"google-ai-edge-gallery",label:"Related showcase app",detail:"Google AI Edge Gallery is a separate showcase app for supported models using the LiteRT-LM model runtime, not a remote server client or a required install."}],
       ["transformers-js",{target:"onnx-runtime-web",label:"Related model runtime",detail:"Transformers.js uses ONNX Runtime for model execution; ONNX Runtime Web is a lower-level browser engine, not a separate required remote service."}],
-      ["onnx-runtime-web",{target:"transformers-js",label:"Related task library",detail:"Transformers.js provides higher-level pipelines using ONNX Runtime. It is optional; verify model and backend support for either approach."}]
+      ["onnx-runtime-web",{target:"transformers-js",label:"Related task library",detail:"Transformers.js provides higher-level pipelines using ONNX Runtime. It is optional; verify model and backend support for either approach."}],
+      ["transformers-python",{target:"transformers-js",label:"Separate JavaScript library",detail:"Transformers.js is a different JavaScript task library using ONNX Runtime; Python Transformers uses Python model libraries and documented PyTorch MPS. Do not assume checkpoint or runtime interchangeability."}],
+      ["vllm",{target:"vllm-metal",label:"Apple Silicon hardware plugin",detail:"The community-maintained MLX-backed vLLM Metal plugin uses the core engine but has its own release, model and macOS requirements. Core news is not a plugin release."}],
+      ["vllm-metal",{target:"vllm",label:"Core inference engine",detail:"vLLM Metal installs a compatible core vLLM environment; review plugin-specific instructions, not the core installation alone."}],
+      ["claude-code",{target:"claude",label:"Separate chat interface",detail:"Claude Code operates on repositories and commands using a configured model provider. Claude chat is a separate interface and its free plan does not include Claude Code."}],
+      ["claude",{target:"claude-code",label:"Separate coding client",detail:"Claude Code is a separate agentic development client with repository and command permissions; its access and provider requirements vary from chat."}]
     ]);
-    function toolImplementation(tool) {
-      const relation=TOOL_IMPLEMENTATIONS.get(tool.id);
-      const target=relation&&exactTool(relation.target);
-      return exactTool(tool.id)&&target?{target,detail:relation.detail,label:relation.label||"Separate implementation"}:null;
+    function toolImplementationRows(tool) {
+      if(!exactTool(tool.id))return [];
+      const primary=TOOL_IMPLEMENTATIONS.get(tool.id);
+      const extra=tool.id==="transformers-js"?[{target:"transformers-python",label:"Separate Python library",detail:"Python Transformers is a distinct library with its own checkpoint formats and PyTorch MPS support. It is not required for browser execution."}]:[];
+      return [primary,...extra].filter(Boolean).map(relation=>{
+        const target=exactTool(relation.target);
+        return target?{target,detail:relation.detail,label:relation.label||"Separate implementation"}:null;
+      }).filter(Boolean);
     }
+    function toolImplementation(tool) {return toolImplementationRows(tool)[0]||null;}
     function toolImplementationMarkup(tool) {
-      const relation=toolImplementation(tool);
-      return relation?`<p class="tool-use">${safeText(relation.detail)}</p><button class="btn tool-news-action" type="button" data-tool-related="${safeText(relation.target.id)}">Show ${safeText(relation.target.name)} guide</button>`:"";
+      return toolImplementationRows(tool).map(relation=>`<p class="tool-use">${safeText(relation.detail)}</p><button class="btn tool-news-action" type="button" data-tool-related="${safeText(relation.target.id)}">Show ${safeText(relation.target.name)} guide</button>`).join("");
     }
     function toolSetupReferenceMarkup(tool) {
       const rows=validToolReferences(tool.references,tool.officialUrl);
@@ -6826,12 +6863,13 @@
       const releases=toolReleasePreview(tool),connections=toolConnectionRows(tool);
       const releaseText=releases?`${releases.source} · ${releases.wire} latest Wire · ${releases.retained===undefined?"retained count unavailable":releases.retained+" retained"} (recorded source name, not availability)`:"No mapped release channel in this edition";
       const connected=connections.map(row=>`${row.clientName} → ${row.providerName}${toolConnectionKind(row)?" ("+toolConnectionKind(row)+")":""}`).join(" · ");
-      const lead=toolReleaseLead(tool),implementation=toolImplementation(tool);
+      const lead=toolReleaseLead(tool),implementations=toolImplementationRows(tool);
       return [["Tool type",tool.category],["Curated use",tool.useCase],["Recorded setup labels",tool.access],
         ["Guide and caveats",tool.why],["Configured release tracking",releaseText],
-        ...(lead?[["Most recent recorded release headline",`${displayHeadline(lead.item)} · ${lead.date} · ${lead.scope}; not a verified latest version`]]:[]),
+        ...(releases?.exactWire!==undefined?[["Exact core release records",`${releases.exactWire} latest · ${releases.exactRetained===null?"retained count unknown":releases.exactRetained+" retained"}; channel also contains separate package releases`]]:[]),
+        ...(lead?[[tool.id==="vllm"?"Most recent recorded core release headline":"Most recent recorded release headline",`${displayHeadline(lead.item)} · ${lead.date} · ${lead.scope}; not a verified latest version`]]:[]),
         [toolConnectionHeading(connections),connected||"No curated connection recorded; not proof none exists"],
-        ...(implementation?[[implementation.label,implementation.detail]]:[])];
+        ...implementations.map(implementation=>[implementation.label,implementation.detail])];
     }
 
     function toolOfficialLink(tool) { return secureToolUrl(tool.officialUrl); }
@@ -6959,8 +6997,10 @@
           ${news ? `<p class="tool-access">${news.wire} latest Wire · ${news.radar} Radar (all), literal search ${safeText(news.query)}</p>
             <button class="btn tool-news-action" type="button" data-tool-news="${safeText(tool.id)}">Search retained Wire</button>` : ""}
           ${releases ? `<p class="tool-access">${releases.wire} latest official release headline${releases.wire === 1 ? "" : "s"} · ${releases.retained === undefined ? "retained count unavailable" : `${releases.retained} retained`} (exact source, not verified availability)</p>
+            ${releases.exactWire!==undefined?`<p class="tool-access">Exact core release records · ${releases.exactWire} latest · ${releases.exactRetained===null?"retained count unknown until loaded":releases.exactRetained+" retained"}. Channel may include separate packages such as vllm-proto.</p>
+              ${toolCoreReleaseRoute(tool)?`<a class="btn tool-news-action" data-guide-news="${safeText(tool.id)}:core-release" href="${safeText(toolCoreReleaseRoute(tool))}">Browse exact core releases</a>`:""}`:""}
             ${toolReleaseLeadMarkup(tool)}
-            <button class="btn tool-news-action" type="button" data-tool-releases="${safeText(tool.id)}">Browse official releases</button>
+            <button class="btn tool-news-action" type="button" data-tool-releases="${safeText(tool.id)}">${tool.id==="vllm"?"Browse full release channel":"Browse official releases"}</button>
             <button class="btn tool-news-action" type="button" data-source-health="${safeText(releases.source)}">Check release source health</button>` : ""}
           ${announcements ? `<p class="tool-access">${announcements.wire} latest Wire · ${announcements.retained===undefined?"retained count unavailable":announcements.retained+" retained"} · shared publisher announcements, not product-specific releases.</p>
             <button class="btn tool-news-action" type="button" data-tool-announcements="${safeText(tool.id)}">Browse retained publisher announcements</button>
@@ -7029,8 +7069,7 @@
         const docs=toolOfficialLink(tool);
         if(docs)lines.push(`    Official documentation: ${docs}`);
         for(const {label,url} of validToolReferences(tool.references,tool.officialUrl))lines.push(`    ${shortlistLine(label,80)}: ${url}`);
-        const related=toolImplementation(tool);
-        if(related&&related.label!=="Separate implementation"){
+        for(const related of toolImplementationRows(tool).filter(row=>row.label!=="Separate implementation")){
           const outside=!rows.some(row=>row.id===related.target.id);
           const relatedUrl=toolOfficialLink(related.target);
           lines.push(`    ${related.label}: ${shortlistLine(related.target.name)}${outside?" (related guide outside visible guides)":""} — ${shortlistLine(related.detail)}${relatedUrl?" · "+relatedUrl:""}`);
