@@ -53,7 +53,7 @@ class WirePicks(unittest.TestCase):
     def test_delayed_copy_cannot_restore_old_chosen_list(self):
         self.check("""
           const a={url:"https://example.test/a",sourceName:"A",headline:"First"},b={url:"https://example.test/b",sourceName:"B",headline:"Second"};
-          state.headlines=[a,b];state.wirePickKeys=[wirePickKey(a)];
+          state.page="wire";state.wirePickMode=true;state.headlines=[a,b];state.wirePickKeys=[wirePickKey(a)];
           const status={textContent:""},field={hidden:true,value:"",focus(){},select(){}},output={hidden:true};
           document.getElementById=id=>id==="wirePickCopyStatus"?status:id==="wirePickText"?field:output;
           let reject;

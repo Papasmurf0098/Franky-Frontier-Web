@@ -26,6 +26,7 @@ class WireReadingList(unittest.TestCase):
 
     def test_copy_fallback_is_explicit_and_cleared_when_matching_pool_changes(self):
         self.check("""
+          state.page="wire";
           const button={disabled:true,textContent:""},status={hidden:true,textContent:""},
             field={hidden:true,value:"",focus(){},select(){this.selected=true}};
           document.getElementById=id=>id==="copyWireReadingList"?button:id==="wireReadingStatus"?status:field;
@@ -44,6 +45,7 @@ class WireReadingList(unittest.TestCase):
 
     def test_delayed_clipboard_failure_does_not_restore_old_list(self):
         self.check("""
+          state.page="wire";
           const button={disabled:true,textContent:""},status={hidden:true,textContent:""},
             field={hidden:true,value:"",focus(){},select(){}};
           document.getElementById=id=>id==="copyWireReadingList"?button:id==="wireReadingStatus"?status:field;

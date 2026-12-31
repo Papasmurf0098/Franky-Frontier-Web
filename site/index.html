@@ -4040,6 +4040,7 @@
     const latestWireNote = "Latest view: up to 150 per desk. Load the retained 30-day Wire to search further back.";
 
     function showWireScope(message = "") {
+      updateViewCopyContext("wire");
       byId("wireScope").disabled = !state.meta.generatedAt;
       byId("wireScope").textContent = wireController ? "Cancel loading" :
         state.wireFull ? "Use latest headlines" : "Load all retained headlines";
@@ -4098,7 +4099,7 @@
     async function expandWire(display = true) {
       if (!state.meta.generatedAt) return;
       if (wireController) {
-        if (display) wireLoadDisplay = true;
+        if (display && !wireLoadDisplay) {wireLoadDisplay = true;updateViewCopyContext("wire");}
         return;
       }
       if (state.wireAll !== null) {
@@ -4417,7 +4418,7 @@
     async function copyWireReadingList() {
       const snapshot=wireReadingContext,{count,total,text}=buildWireReadingList(snapshot);
       if(!count) return;
-      const token=++wireReadingToken,stillCurrent=()=>token===wireReadingToken&&snapshot.signature===wireReadingContext?.signature;
+      const token=++wireReadingToken,origin=document.activeElement,stillCurrent=()=>state.page==="wire"&&token===wireReadingToken&&snapshot.signature===wireReadingContext?.signature;
       const status=byId("wireReadingStatus"),field=byId("wireReadingText");
       status.hidden=false;status.textContent="Copying Wire reading list…";field.hidden=true;field.value="";
       try {
@@ -4428,7 +4429,8 @@
       } catch {
         if(!stillCurrent())return;
         status.textContent=`Select and copy ${count} of ${total} matching Wire headlines manually.`;
-        field.value=text;field.hidden=false;field.focus();field.select();
+        field.value=text;field.hidden=false;
+        if(document.activeElement===origin){field.focus();field.select();}
       }
     }
 
@@ -4582,8 +4584,8 @@
     async function copyChosenWireList() {
       const {count,text}=buildChosenWireList();
       if(!count)return;
-      const token=++wirePickCopyToken,signature=previousWirePickSignature,selection=JSON.stringify(state.wirePickKeys);
-      const stillCurrent=()=>token===wirePickCopyToken&&signature===previousWirePickSignature&&selection===JSON.stringify(state.wirePickKeys);
+      const token=++wirePickCopyToken,origin=document.activeElement,signature=previousWirePickSignature,selection=JSON.stringify(state.wirePickKeys);
+      const stillCurrent=()=>state.page==="wire"&&state.wirePickMode&&token===wirePickCopyToken&&signature===previousWirePickSignature&&selection===JSON.stringify(state.wirePickKeys);
       const status=byId("wirePickCopyStatus"),field=byId("wirePickText");
       byId("wirePickOutput").hidden=false;status.textContent="Copying chosen headlines…";field.hidden=true;field.value="";
       try {
@@ -4594,8 +4596,24 @@
       } catch {
         if(!stillCurrent())return;
         status.textContent=`Select and copy ${count} chosen headlines manually.`;
-        field.value=text;field.hidden=false;field.focus();field.select();
+        field.value=text;field.hidden=false;
+        if(document.activeElement===origin){field.focus();field.select();}
       }
+    }
+
+    function clearWirePickCopyFeedback() {
+      wirePickCopyToken++;
+      const output=byId("wirePickOutput"),status=byId("wirePickCopyStatus"),field=byId("wirePickText");
+      if(output)output.hidden=true;
+      if(status)status.textContent="";
+      if(field){field.hidden=true;field.value="";}
+    }
+
+    function clearWireReadingCopyFeedback() {
+      wireReadingToken++;
+      const status=byId("wireReadingStatus"),field=byId("wireReadingText");
+      if(status){status.hidden=true;status.textContent="";}
+      if(field){field.hidden=true;field.value="";}
     }
 
     function wireRadarMatchCounts(items, latestRunId, filters = state.filters) {
@@ -6825,7 +6843,7 @@
     }
 
     function startWorkflowNews(filter,task,kind) {
-      if(state.page!=="radar"||activePageAnchor!=="tools"||filter!==state.toolFilter) return false;
+      if(state.page!=="radar"||filter!==state.toolFilter) return false;
       const row=workflowNewsRows(filter).find(item=>item.task===task),fragment=workflowNewsRoute(row,kind);
       if(!fragment) return false;
       const place=parseViewHash(fragment);
@@ -8285,7 +8303,10 @@
     let activePageAnchor="";
     function showPage(page, anchor) {
       if(state.page==="home" && page!=="home") clearLatestScanBriefFeedback();
-      if(state.page==="wire"&&page!=="wire"&&viewCopyRequests.has("wire"))clearViewCopyFeedback("wire");
+      if(state.page==="wire"&&(page!=="wire"||anchor!==activePageAnchor)){
+        if(viewCopyRequests.has("wire"))clearViewCopyFeedback("wire");
+        clearWireReadingCopyFeedback();clearWirePickCopyFeedback();
+      }
       // Tools and Watchlist are sections of Radar, not independent top-level pages.
       if(state.page==="radar"&&(page!=="radar"||anchor!==activePageAnchor)){
         for(const key of ["radar","watchlist","tools"])if(viewCopyRequests.has(key))clearViewCopyFeedback(key);
@@ -8493,7 +8514,7 @@
         observationOrder: state.timeline && state.wireSince && state.wireObservationOrder==="capture" ? "capture" :
           byId("wireObserved").getAttribute("aria-pressed") === "true" && state.wireObservationOrder === "latest" ? "latest" : "",
         runId: state.wireRun || "", sinceRun: state.wireSince || "", recordUrl: state.wireRecordUrl || "", recordSource: state.wireRecordSource || "",
-        scope: (state.wireFull || ((state.wireRun || state.wireSince || state.wireRecordUrl) && wireController && wireLoadDisplay)) ? "all" : "", search: state.filters.search
+        scope: (state.wireFull || (wireController && wireLoadDisplay)) ? "all" : "", search: state.filters.search
       };
       if (state.timeline && !byId("showSummaries").checked) values.summaries = "0";
       if (period === "slot" && state.range) {
@@ -8973,6 +8994,7 @@
       byId("copyWireReadingList").addEventListener("click",()=>void copyWireReadingList());
       byId("wirePickToggle").addEventListener("click",()=>{
         state.wirePickMode=!state.wirePickMode;
+        if(!state.wirePickMode)clearWirePickCopyFeedback();
         state.wirePickNotice="";renderDesks();
         if(state.wirePickMode)byId("wirePickTitle").focus({preventScroll:true});
       });
