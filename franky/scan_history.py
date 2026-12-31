@@ -15,8 +15,8 @@ ATTENTION_NAME_LIMIT = 12
 RUN_ID = re.compile(r"(FF-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6})(?:-([0-9]{1,5}))?")
 STATUSES = {"completed", "completed_with_errors", "failed", "offline", "interrupted"}
 TRIGGERS = {"schedule", "push", "workflow_dispatch", "manual"}
-BUCKETS = ("read", "unchanged", "failed", "offline", "not_due", "paused", "server_wait", "invalid_timing", "unknown")
-ATTENTION = ("failed", "offline", "paused", "server_wait", "invalid_timing", "unknown")
+BUCKETS = ("read", "partial", "unchanged", "failed", "offline", "not_due", "paused", "server_wait", "invalid_timing", "unknown")
+ATTENTION = ("partial", "failed", "offline", "paused", "server_wait", "invalid_timing", "unknown")
 SOURCE_BUCKETS = {
     "ok": "read", "not_modified": "unchanged", "error": "failed",
     "robots_blocked": "failed", "empty": "failed", "offline": "offline",
@@ -48,6 +48,13 @@ def safe_count(value) -> Optional[int]:
     return value if type(value) is int and 0 <= value <= 2**53 - 1 else None
 
 
+def partial_diagnostic(row: Dict) -> bool:
+    """Recognize the scanner's saved article-failure note, not publisher text."""
+    detail = row.get("detail")
+    return bool(row.get("status") == "ok" and isinstance(detail, str)
+                and re.search(r"(?:^|; )[1-9][0-9]* article pages failed \(", detail))
+
+
 def source_outcomes(raw) -> Optional[List[Dict]]:
     """Validate one saved outcome list. URLs stay internal for identity checks."""
     if not isinstance(raw, str):
@@ -71,9 +78,15 @@ def source_outcomes(raw) -> Optional[List[Dict]]:
         seen.add(name.casefold())
         bucket = SOURCE_BUCKETS.get(status, "unknown")
         invalid, retry = row.get("timing_invalid", False), row.get("retry_deferred", False)
-        if (type(invalid) is not bool or type(retry) is not bool or (invalid and retry)
+        partial = row.get("coverage_partial", False)
+        if "coverage_partial" not in row and partial_diagnostic(row):
+            partial = True
+        if (type(partial) is not bool or (partial and status != "ok") or
+                type(invalid) is not bool or type(retry) is not bool or (invalid and retry)
                 or ((invalid or retry) and status != "not_due")):
             bucket = "unknown"
+        elif partial:
+            bucket = "partial"
         elif status == "not_due":
             if invalid:
                 bucket = "invalid_timing"

@@ -13,7 +13,7 @@ from typing import Dict, Iterator, List, Optional, Tuple
 from . import DATA_SCHEMA_VERSION
 from .catalog import is_hub_source, published_observation
 from .eligibility import authority_waits, eligibility
-from .scan_history import RECENT_SCAN_LIMIT, summarize_history, summarize_source_history, valid_run_id
+from .scan_history import RECENT_SCAN_LIMIT, partial_diagnostic, summarize_history, summarize_source_history, valid_run_id
 from .timeutil import iso, now_utc, parse_ts
 
 SCHEMA = """
@@ -431,6 +431,8 @@ class Store:
                     active.append(item)
             sources = sorted(active, key=lambda row: row["name"])
         for source in sources:
+            if partial_diagnostic(source):
+                source["coverage_partial"] = True
             source.pop("etag", None)
             source.pop("last_modified", None)
             source.pop("retry_not_before", None)

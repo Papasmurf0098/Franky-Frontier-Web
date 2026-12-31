@@ -6980,6 +6980,7 @@
     /* ---------- Sources page ---------- */
 
     function sourceInfo(source) {
+      if (source.status === "ok" && source.coverage_partial === true) return {label:"Partially read",tone:"warn"};
       return Object.hasOwn(SOURCE_STATES, source.status)
         ? SOURCE_STATES[source.status] : { label: source.status || "Not checked", tone: "warn" };
     }
@@ -6987,7 +6988,7 @@
     function sourceHealthCounts(rows) {
       const result = { read: 0, unchanged: 0, attention: 0 };
       for (const source of rows) {
-        if (source.status === "ok") result.read++;
+        if (source.status === "ok" && source.coverage_partial !== true) result.read++;
         else if (source.status === "not_modified") result.unchanged++;
         else result.attention++;
       }
@@ -6995,18 +6996,19 @@
     }
 
     function sourceAttentionBreakdown(rows) {
-      const result={failedOrBlocked:0,pausedOrOffline:0,unconfirmed:0};
+      const result={failedOrBlocked:0,pausedOrOffline:0,unconfirmed:0,partial:0};
       for(const source of rows) {
         if(sourceInfo(source).tone==="good")continue;
-        if(["error","empty","robots_blocked"].includes(source.status))result.failedOrBlocked++;
+        if(source.status==="ok" && source.coverage_partial===true)result.partial++;
+        else if(["error","empty","robots_blocked"].includes(source.status))result.failedOrBlocked++;
         else if(["circuit_open","offline"].includes(source.status))result.pausedOrOffline++;
         else result.unconfirmed++;
       }
       return result;
     }
     function sourceAttentionSummary(rows) {
-      const {failedOrBlocked,pausedOrOffline,unconfirmed}=sourceAttentionBreakdown(rows);
-      return [failedOrBlocked?`${failedOrBlocked} failed, unreadable or robots-blocked`:"",
+      const {failedOrBlocked,pausedOrOffline,unconfirmed,partial}=sourceAttentionBreakdown(rows);
+      return [partial?`${partial} partially read`:"",failedOrBlocked?`${failedOrBlocked} failed, unreadable or robots-blocked`:"",
         pausedOrOffline?`${pausedOrOffline} paused or offline`:"",
         unconfirmed?`${unconfirmed} without recognized check status`:""].filter(Boolean).join(" · ");
     }
@@ -7255,7 +7257,7 @@
         if (!values || typeof values !== "object" || Array.isArray(values)) return null;
         const counts = {};
         for (const key of Object.keys(SCAN_BUCKET_LABELS)) {
-          const value = scanCount(values[key]);
+          const value = key === "partial" && !Object.hasOwn(values,key) ? 0 : scanCount(values[key]);
           if (value === null) return null;
           counts[key] = value;
         }
@@ -7294,14 +7296,14 @@
         const missing=v.missing ? ` ${v.missing} successful read${v.missing===1?"":"s"} with counts unavailable.` : "";
         return `<p><b>${label}:</b> ${available}${missing}</p>`;
       };
-      return `<p class="watch-meta">Source-level candidate counts before global scoring and de-duplication, not final published outputs. Read outcomes may include partial article errors; source limits differ.</p>
+      return `<p class="watch-meta">Source-level candidate counts before global scoring and de-duplication, not final published outputs. Partial reads, when separately recorded, are excluded from these candidate totals; source limits differ.</p>
         ${line("Exact URL candidates",counts.exact)}${line("Name-only candidates",counts.nameOnly)}`;
     }
 
     function sourceHistoryIssueCount(source) {
       const evidence = sourceRecentEvidence(source);
       if (!evidence || !(evidence.exactCount + evidence.nameCount)) return null;
-      return ["failed", "offline", "paused", "server_wait", "invalid_timing"].reduce((sum,key) =>
+      return ["partial", "failed", "offline", "paused", "server_wait", "invalid_timing"].reduce((sum,key) =>
         sum + evidence.exact[key] + evidence.nameOnly[key], 0);
     }
 
@@ -7367,10 +7369,10 @@
       failed: "Failed", offline: "Offline", interrupted: "Interrupted", unknown: "Status not recorded" });
     const SCAN_TRIGGER_LABELS = Object.freeze({ schedule: "Scheduled", push: "Code push",
       workflow_dispatch: "Manual workflow", manual: "Manual", unknown: "Trigger not recorded" });
-    const SCAN_BUCKET_LABELS = Object.freeze({ read: "Read", unchanged: "Unchanged", failed: "Could not read",
+    const SCAN_BUCKET_LABELS = Object.freeze({ read: "Read", partial: "Partially read", unchanged: "Unchanged", failed: "Could not read",
       offline: "Offline", not_due: "Not due", paused: "Failure cooldown", server_wait: "Server wait",
       invalid_timing: "Invalid saved timing", unknown: "Unclassified" });
-    const SCAN_ATTENTION = ["failed", "offline", "paused", "server_wait", "invalid_timing", "unknown"];
+    const SCAN_ATTENTION = ["partial", "failed", "offline", "paused", "server_wait", "invalid_timing", "unknown"];
 
     function scanRunId(value) {
       const m=typeof value==="string" && /^FF-(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})(\d{2})(?:-\d{1,5})?$/.exec(value);
@@ -7441,7 +7443,7 @@
     function normalizeScanCoverage(raw) {
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
       const result = { total: scanCount(raw.total) };
-      for (const key of Object.keys(SCAN_BUCKET_LABELS)) result[key] = scanCount(raw[key]);
+      for (const key of Object.keys(SCAN_BUCKET_LABELS)) result[key] = key === "partial" && !Object.hasOwn(raw,key) ? 0 : scanCount(raw[key]);
       if (Object.values(result).some(value => value === null) ||
           Object.keys(SCAN_BUCKET_LABELS).reduce((sum, key) => sum + result[key], 0) !== result.total) return null;
       return result;
@@ -8052,9 +8054,9 @@
       if (values.some(value => value == null)) parts.push("some output counts not recorded");
       if (!["completed","completed_with_errors"].includes(status)) parts.push("scan status not recorded");
       const coverage = attempt?.coverage;
-      const affected = coverage ? ["failed", "offline", "paused", "server_wait", "invalid_timing"].reduce((count,key) => count + (coverage[key] || 0),0) : 0;
+      const affected = coverage ? ["partial", "failed", "offline", "paused", "server_wait", "invalid_timing"].reduce((count,key) => count + (coverage[key] || 0),0) : 0;
       const partial = status === "completed_with_errors" || affected > 0;
-      const issue = partial ? ` · <strong>${status === "completed_with_errors" ? "Incomplete coverage" : "Partial coverage"}</strong>${affected ? ` (${affected} source${affected === 1 ? "" : "s"} unread or deferred)` : ""}.${coverageLink}` :
+      const issue = partial ? ` · <strong>${status === "completed_with_errors" ? "Incomplete coverage" : "Partial coverage"}</strong>${affected ? ` (${affected} source${affected === 1 ? "" : "s"} unread, partially read or deferred)` : ""}.${coverageLink}` :
         coverage?.unknown ? ` · ${coverage.unknown} outcome${coverage.unknown === 1 ? "" : "s"} unclassified.${coverageLink}` :
         !coverage ? ` · Coverage not recorded.${coverageLink}` : "";
       return `Last recorded scan: <strong>${safeText(when)}</strong>, ${safeText(parts.join(", ") || "nothing new")}${issue}${wireLink}`;
