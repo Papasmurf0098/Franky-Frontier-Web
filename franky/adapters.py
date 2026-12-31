@@ -320,10 +320,82 @@ def hugging_face_papers(data: object) -> List[Dict]:
     return entries
 
 
+def hugging_face_mlx_models(data: object) -> List[Dict]:
+    """Public Hub catalog leads with explicit MLX tag or library metadata."""
+    entries = []
+    for model in _rows(data):
+        tags = [tag for tag in model.get("tags", []) if isinstance(tag, str)] if isinstance(model.get("tags"), list) else []
+        if "mlx" not in tags and model.get("library_name") != "mlx":
+            continue
+        if model.get("private") is True or model.get("disabled") is True:
+            continue
+        for entry in hugging_face_models([model]):
+            license_tags = {tag.split(":", 1)[1] for tag in tags if tag.startswith("license:")}
+            licence = next(iter(license_tags)) if len(license_tags) == 1 else ""
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", licence):
+                licence = ""
+            # Stable source-specific wording: do not alter the generic Hub
+            # adapter's existing title/summary fingerprints.
+            entry["summary"] = "Trending MLX catalog model on Hugging Face%s." % (", license %s" % licence if licence else "")
+            signal = entry["signal"]
+            if len(license_tags) > 1 and "conflicting license tags" not in signal:
+                signal += "; conflicting license tags"
+            for key, label in (("pipeline_tag", "task tag"), ("library_name", "library tag")):
+                value = model.get(key)
+                if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", value) and label + ":" not in signal:
+                    signal += "; %s: %s" % (label, value)
+            gated = model.get("gated")
+            if "gated access" not in signal:
+                if gated == "manual":
+                    signal += "; gated access (manual approval)"
+                elif gated == "auto":
+                    signal += "; gated access (automatic approval mode)"
+                elif gated is True:
+                    signal += "; gated access (account and request required)"
+            if gated is False and "access gate: explicitly not gated" not in signal:
+                signal += "; access gate: explicitly not gated"
+            entry["signal"] = signal + "; MLX catalog metadata, not verified compatibility or memory fit"
+            entries.append(entry)
+    return entries
+
+
+def github_hermes_release(data: object) -> List[Dict]:
+    """Official public latest stable release for NousResearch/hermes-agent."""
+    if not isinstance(data, dict):
+        raise AdapterError("expected a release object")
+    tag = _text(data.get("tag_name"))
+    link = _text(data.get("html_url"))
+    prefix, separator, link_tag = link.rpartition("/")
+    if (data.get("draft") is not False or data.get("prerelease") is not False
+            or not re.fullmatch(r"v?\d{1,6}\.\d{1,6}\.\d{1,6}", tag)
+            or separator != "/" or link_tag != tag
+            or prefix.lower() != "https://github.com/nousresearch/hermes-agent/releases/tag"):
+        return []
+    # The endpoint supplies an exact UTC publication instant. Do not substitute
+    # a commit / creation date, a release name, or a locally assumed timestamp.
+    raw = _text(data.get("published_at"))
+    published_at = parse_timestamp(raw)
+    if not published_at or published_at != raw:
+        return []
+    summary = normalize_space(URL_IN_TEXT.sub("", strip_tags(_text(data.get("body"))[:10000])))[:600]
+    return [{
+        "title": "Hermes Agent " + tag,
+        # GitHub owner/repo names are case-insensitive; release tags are not.
+        "link": "https://github.com/NousResearch/hermes-agent/releases/tag/" + tag,
+        "published": published_at[:10],
+        "published_at": published_at,
+        "summary": summary,
+        "signal": "Official stable release",
+        "strength": 0,
+    }]
+
+
 ADAPTERS: Dict[str, Callable[[object], List[Dict]]] = {
     "hacker_news": hacker_news,
     "github_repositories": github_repositories,
+    "github_hermes_release": github_hermes_release,
     "hugging_face_models": hugging_face_models,
+    "hugging_face_mlx_models": hugging_face_mlx_models,
     "hugging_face_papers": hugging_face_papers,
     "openrouter_free_models": openrouter_free_models,
     "dev_articles": dev_articles,
