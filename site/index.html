@@ -3193,6 +3193,7 @@
 
     const SOURCE_EVENT_LABELS = new Map([
       ["Hermes Agent Stable Releases", "Released"],
+      ["LM Studio Stable Changelog", "First saved build date"],
       ["OpenRouter: Free models", "Listed"],
       ["Hugging Face: Trending GGUF", "Hub repo created"],
       ["Hugging Face: Trending MLX", "Hub repo created"],
@@ -3209,7 +3210,7 @@
     const OFFICIAL_RELEASE_CHANNELS = new Set([
       "Ollama Releases","Open WebUI Releases","ComfyUI Releases","Transformers Releases",
       "Claude Code Releases","vLLM Releases","LLM CLI Releases","MLX Audio Releases",
-      "MCP Inspector Releases","Piper Releases","Hermes Agent Stable Releases","PocketPal AI Releases","AnythingLLM Releases","Open Interpreter Rust Releases","oMLX Releases","MLX-VLM Releases","Docling Releases","Qwen Code Releases"
+      "MCP Inspector Releases","Piper Releases","Hermes Agent Stable Releases","PocketPal AI Releases","AnythingLLM Releases","Open Interpreter Rust Releases","oMLX Releases","MLX-VLM Releases","Docling Releases","Qwen Code Releases","LM Studio Stable Changelog"
     ]);
     const WIRE_EVENT_LABELS = {
       release: "Official release channels", catalog: "Model catalog listings",
@@ -6304,7 +6305,7 @@
       ["fish-speech","Fish Audio"], ["mlx-audio","MLX Audio"], ["transformers-js","Transformers.js"], ["n8n","n8n"],
       ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"], ["llm-cli","LLM CLI"], ["open-interpreter-rust","Open Interpreter"], ["omlx","oMLX"], ["mlx-vlm","MLX-VLM"], ["docling","Docling"], ["qwen-code","Qwen Code"], ["llama-cpp","llama.cpp"], ["open-webui","Open WebUI"], ["comfyui","ComfyUI"], ["mlx-lm","MLX-LM"], ["whisper-cpp","whisper.cpp"], ["jan-desktop","Jan Desktop"], ["draw-things","Draw Things"], ["local-code","Local Code"], ["jan-agent","Jan Agent"]
     ]);
-    const TOOL_RELEASE_SOURCES = new Map([["piper","Piper Releases"],["mcp-inspector","MCP Inspector Releases"],["mlx-audio","MLX Audio Releases"],["hermes-agent","Hermes Agent Stable Releases"],["pocketpal","PocketPal AI Releases"],["anythingllm","AnythingLLM Releases"],["ollama","Ollama Releases"],["llm-cli","LLM CLI Releases"],["open-interpreter-rust","Open Interpreter Rust Releases"],["omlx","oMLX Releases"],["mlx-vlm","MLX-VLM Releases"],["docling","Docling Releases"],["qwen-code","Qwen Code Releases"],["open-webui","Open WebUI Releases"],["comfyui","ComfyUI Releases"]]);
+    const TOOL_RELEASE_SOURCES = new Map([["lm-studio","LM Studio Stable Changelog"],["piper","Piper Releases"],["mcp-inspector","MCP Inspector Releases"],["mlx-audio","MLX Audio Releases"],["hermes-agent","Hermes Agent Stable Releases"],["pocketpal","PocketPal AI Releases"],["anythingllm","AnythingLLM Releases"],["ollama","Ollama Releases"],["llm-cli","LLM CLI Releases"],["open-interpreter-rust","Open Interpreter Rust Releases"],["omlx","oMLX Releases"],["mlx-vlm","MLX-VLM Releases"],["docling","Docling Releases"],["qwen-code","Qwen Code Releases"],["open-webui","Open WebUI Releases"],["comfyui","ComfyUI Releases"]]);
 
     function releaseGuideForSource(source) {
       if (!source || !state.sources.some(row=>row.name===source)) return null;

@@ -42,7 +42,7 @@ class LMStudioRoleUI(unittest.TestCase):
           assert.deepEqual(selectToolRows(state.tools,filter,"","llmster").map(t=>t.id),["llmster"]);
           for(const tool of [gui,daemon,cli]){
             assert.deepEqual(parseViewHash(makeSharedFragment("tools",{filter:"id:"+tool.id})).shared,{filter:"id:"+tool.id});
-            assert.equal(TOOL_RELEASE_SOURCES.has(tool.id),false);
+            assert.equal(TOOL_RELEASE_SOURCES.has(tool.id),tool.id==="lm-studio");
           }
           assert.equal(TOOL_NEWS_TERMS.get(cli.id),"LM Studio CLI");
         """)
