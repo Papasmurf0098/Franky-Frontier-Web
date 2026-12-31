@@ -79,6 +79,8 @@ def restore(state_dir: Path) -> bool:
     sidecars = [Path(str(database) + suffix) for suffix in ("-wal", "-shm", "-journal")]
     if database.is_symlink() or any(path.is_symlink() for path in sidecars):
         raise sqlite3.DatabaseError("Working history path is a symlink; restore refused.")
+    if dump.is_symlink():
+        raise sqlite3.DatabaseError("Saved history dump is a symlink; restore refused.")
     if not dump.exists():
         if database.exists() or any(path.exists() for path in sidecars):
             raise FileNotFoundError("Saved SQL is missing but a working history database exists; refusing to start over.")
