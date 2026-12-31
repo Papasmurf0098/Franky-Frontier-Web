@@ -20,7 +20,6 @@ import threading
 import time
 import urllib.error
 import urllib.request
-import urllib.robotparser
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
@@ -30,6 +29,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 from .parsing import web_url_parts
 from .parsing import URL_PATH_SAFE
 from .timeutil import iso
+from .robots import MAX_ROBOTS_BYTES, RobotsPolicy
 
 USER_AGENT = "FrankyFrontier/0.1 (personal news scanner)"
 ROBOTS_AGENT = "FrankyFrontier"
@@ -175,7 +175,7 @@ class Fetcher:
         self.respect_robots = respect_robots
         self.sleep = sleep
         self.clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
-        self._robots: Dict[str, urllib.robotparser.RobotFileParser] = {}
+        self._robots: Dict[str, RobotsPolicy] = {}
         self._robots_lock = threading.Lock()
         self._robots_locks: Dict[str, threading.Lock] = {}
         self._robots_failures: Dict[str, FetchError] = {}
@@ -254,7 +254,7 @@ class Fetcher:
         request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **headers})
         return opener.open(request, timeout=self.timeout)
 
-    def _robots_for(self, url: str, allowed_domain: Optional[str]) -> urllib.robotparser.RobotFileParser:
+    def _robots_for(self, url: str, allowed_domain: Optional[str]) -> RobotsPolicy:
         parts = urlsplit(url)
         origin = "%s://%s" % (parts.scheme, parts.netloc)
         with self._robots_lock:
@@ -276,18 +276,30 @@ class Fetcher:
             self._robots[origin] = parser
             return parser
 
-    def _read_robots(self, origin: str, allowed_domain: Optional[str]) -> urllib.robotparser.RobotFileParser:
-        parser = urllib.robotparser.RobotFileParser()
+    def _read_robots(self, origin: str, allowed_domain: Optional[str]) -> RobotsPolicy:
         url = origin + "/robots.txt"
         self._throttle(urlsplit(url).netloc.lower())
         try:
             with self._open(url, allowed_domain, {}, check_redirect_robots=False) as response:
-                body = response.read(500_000).decode("utf-8", "replace")
-            parser.parse(body.splitlines())
+                if response.status != 200:
+                    raise FetchError("robots.txt returned unexpected HTTP %d" % response.status, response.status)
+                if response.headers.get("Content-Range") is not None:
+                    raise FetchError("robots.txt returned a partial response")
+                body = response.read(MAX_ROBOTS_BYTES + 1)
+                if len(body) > MAX_ROBOTS_BYTES:
+                    raise FetchError("robots.txt exceeds bounded size")
+                lengths = response.headers.get_all("Content-Length", [])
+                if any(not value.isascii() or not value.isdecimal() or int(value) != len(body)
+                       for value in lengths):
+                    raise FetchError("robots.txt incomplete or inconsistent response")
+            try:
+                return RobotsPolicy.parse(body)
+            except (UnicodeError, ValueError) as exc:
+                raise FetchError("robots.txt could not be interpreted safely") from exc
         except urllib.error.HTTPError as exc:
             exc.close()
             if exc.code in (401, 403):
-                parser.disallow_all = True
+                return RobotsPolicy(disallow_all=True)
             elif exc.code == 429 or exc.code >= 500:
                 retry = self._remember_retry(url, exc.code, exc.headers.get("Retry-After") if exc.headers else None,
                                              final_url=exc.geturl())
@@ -296,8 +308,10 @@ class Fetcher:
                 if deadline:
                     detail += "; server Retry-After until %s" % deadline
                 raise FetchError(detail, exc.code, retryable=True, retry_not_before=deadline) from exc
+            elif exc.code in (404, 410):
+                return RobotsPolicy()
             else:
-                parser.allow_all = True
+                raise FetchError("robots.txt returned unexpected HTTP %d" % exc.code, exc.code) from exc
         except OffDomain as exc:
             # Following a different authority is outside this scanner's domain rule;
             # the inability to read its rules is not permission to crawl.
@@ -308,9 +322,6 @@ class Fetcher:
             raise FetchError("could not read robots.txt: %s" % _reason(exc), retryable=True, network=True) from exc
         except (ValueError, OverflowError) as exc:
             raise FetchError("could not read robots.txt: %s" % exc) from exc
-        # can_fetch() answers False until a parser is marked as read, even with no rules.
-        parser.modified()
-        return parser
 
     def _backoff(self, attempt: int) -> float:
         ceiling = min(self.max_delay, self.base_delay * (2 ** attempt))
