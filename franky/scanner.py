@@ -37,6 +37,12 @@ from .timing_safety import aware_time, invalid_time, invalid_timing_note, retry_
 CHANGELOG_SOURCES = {"lm_studio_changelog": (LM_CHANGELOG_URL, LM_CHANGELOG_NAME, parse_changelog),
                      "bionic_changelog": (BIONIC_LISTING, BIONIC_NAME, parse_bionic_changelog)}
 
+# Public registry feeds are package-listing events, not model releases or
+# compatibility evidence. Admit only exact, separately researched project routes.
+PYPI_PROJECTS = {"mlx": ("MLX PyPI packages", "MLX"),
+                 "sherpa-onnx": ("sherpa-onnx PyPI packages", "sherpa-onnx")}
+PYPI_VERSION = re.compile(r"(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}")
+
 CLUSTER_THRESHOLD = 0.55
 CIRCUIT_FAILURE_LIMIT = 3
 CIRCUIT_COOLDOWN = timedelta(hours=24)
@@ -131,6 +137,16 @@ def load_sources(path: Path) -> List[Dict]:
         if "recover_recent_feed_gaps" in source and (source["kind"] != "feed" or
                 not isinstance(source["recover_recent_feed_gaps"], bool)):
             raise ConfigError("source %s needs recover_recent_feed_gaps to be boolean and feed-only" % name)
+        if ("pypi_project" in source or name in {row[0] for row in PYPI_PROJECTS.values()}
+                or source["url"] in {"https://pypi.org/rss/project/%s/releases.xml" % project for project in PYPI_PROJECTS}):
+            project = source.get("pypi_project")
+            if (not isinstance(project, str) or project not in PYPI_PROJECTS
+                    or name != PYPI_PROJECTS[project][0]
+                    or source["url"] != "https://pypi.org/rss/project/%s/releases.xml" % project
+                    or source["kind"] != "feed" or source.get("wire_only") is not True
+                    or source.get("read_articles") is not False or source.get("max_items", 8) > 3
+                    or source.get("cadence_hours", 24) < 24 or source.get("recover_recent_feed_gaps")):
+                raise ConfigError("PyPI package feeds require a reviewed project route, Wire-only, no article reads, daily cadence and at most three versions")
         feed_link_pattern = source.get("feed_link_pattern")
         if feed_link_pattern is not None:
             if source["kind"] != "feed" or not isinstance(feed_link_pattern, str) or not feed_link_pattern or len(feed_link_pattern)>512:
@@ -222,6 +238,20 @@ def expand_url(url: str, now: datetime) -> str:
 def _without_excluded_titles(entries: List[Dict], source: Dict) -> List[Dict]:
     pattern = source.get("exclude_title_pattern")
     return [entry for entry in entries if not re.search(pattern, entry["title"])] if pattern else entries
+
+
+def _pypi_package_entries(entries: List[Dict], project: str) -> List[Dict]:
+    """Exact numeric triplet and project/version URL; no inferred package state."""
+    kept = []
+    label = PYPI_PROJECTS[project][1]
+    for entry in entries:
+        version = entry["title"]
+        expected = "https://pypi.org/project/%s/%s/" % (project, version)
+        if not PYPI_VERSION.fullmatch(version) or entry["link"] != expected:
+            continue
+        kept.append(dict(entry, title="%s package release %s" % (label, version),
+                         summary="PyPI package listing. Review the release page, required platform, Python and model compatibility, and any yanked status before installing."))
+    return kept
 
 
 def _with_feed_links(entries: List[Dict], source: Dict) -> List[Dict]:
@@ -377,6 +407,10 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
     # A valid feed can contain only prereleases, dependency artifacts or
     # out-of-scope links. That is a successful read, not an empty/broken feed.
     readable = len(parsed)
+    pypi_excluded = 0
+    if source.get("pypi_project") in PYPI_PROJECTS:
+        parsed = _pypi_package_entries(parsed, source["pypi_project"])
+        pypi_excluded = readable - len(parsed)
     entries = _with_feed_links(_without_excluded_titles(parsed, source), source)
     # A feed can publish the same canonical link with different titles or
     # tracking parameters. Only valid, unique, same-domain URLs use up the
@@ -496,6 +530,7 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
         items.append(item)
     return {
         "old_dated_feed": old_dated,
+        "pypi_excluded": pypi_excluded,
         "recent_gap_candidates": recovery_selected,
         "items": items,
         # A feed whose entries are all off topic was still read fine, so that isn't "empty".
@@ -693,6 +728,9 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
             # Otherwise the next scan gets a 304 and never retries what failed here.
             result.update(etag="", last_modified="")
         notes = []
+        if collected.get("pypi_excluded"):
+            count = collected["pypi_excluded"]
+            notes.append("%d package %s outside exact triplet/link scope omitted" % (count, "entry" if count == 1 else "entries"))
         if collected.get("changelog_rejected"):
             notes.append("%d invalid or ambiguous %s cards omitted" % (collected["changelog_rejected"], source["name"]))
         if collected.get("recent_gap_candidates"):
