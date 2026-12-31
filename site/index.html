@@ -1659,6 +1659,11 @@
                 <p class="section-note" id="toolsShareStatus" role="status" hidden></p>
                 <input id="toolsShareLink" type="text" readonly aria-label="Tools view link" hidden>
               </div>
+              <div class="share-view" id="workflowChecklistOutput" hidden>
+                <button class="btn" id="copyWorkflowChecklist" type="button">Copy workflow setup checklist</button>
+                <p class="section-note" id="workflowChecklistStatus" role="status" hidden></p>
+                <textarea id="workflowChecklistText" readonly aria-label="Workflow setup checklist" hidden></textarea>
+              </div>
               <section class="compare-panel" id="toolComparePanel" aria-labelledby="toolCompareTitle" hidden>
                 <h3 id="toolCompareTitle" tabindex="-1">Compare up to three tools</h3>
                 <p class="section-note">Choose from any shelf filter. Curated guides and recorded release context are not benchmark, cost, privacy or hardware-fit tests.</p>
@@ -4602,6 +4607,7 @@
     }
 
     function renderDesks() {
+      updateViewCopyContext("wire");
       const searching = isSearching();
       const period = byId("wirePeriod").value;
       const range = period === "slot" ? state.range : period ? periodRange(Number(period)) : null;
@@ -5124,6 +5130,7 @@
 
     let compareVisible = new Set(), previousCompareMarkup = null;
     function renderComparison(matches) {
+      updateRadarCopyContext();
       const panel = byId("comparePanel");
       if (!panel) return;
       if (matches) compareVisible = new Set(matches.map(compareKey));
@@ -5800,6 +5807,7 @@
 
     let previousWatchMarkup = null;
     function renderWatchlist() {
+      updateViewCopyContext("watchlist");
       const filters = state.watchFilters;
       const selection = selectWatchRows(state.watchlist, filters);
       const items = selection.matches;
@@ -6404,7 +6412,60 @@
       if(focused)(box.querySelector(`[data-tool-recover="${focused}"]`)||byId("toolFilter")).focus({preventScroll:true});
     }
 
+    function buildWorkflowChecklist() {
+      const group=TOOL_WORKFLOWS.get(state.toolFilter);
+      if(!group)return {count:0,text:""};
+      const rows=selectToolRows(state.tools,state.toolFilter,state.toolAccessFilter,state.toolQuery);
+      if(!rows.length)return {count:0,text:""};
+      const lines=["Franky Frontier — workflow setup checklist",group.label,
+        `Snapshot: ${shortlistLine(state.meta.generatedAt)||"Unknown"}`,
+        `${rows.length} of ${group.roles.length} curated roles or alternatives shown; search and access filters may omit guides.`,
+        "Separate roles and alternatives, not a tested pipeline. Check the specific model, setup, permissions, access and hardware fit.",
+        "Choose only the tools needed; verify each step before using personal files."];
+      for(const tool of rows) {
+        lines.push("",`[ ] ${shortlistLine(tool.name)} — ${workflowRole(tool,state.toolFilter)}`);
+        if(tool.access)lines.push(`    Recorded setup labels: ${shortlistLine(tool.access,240)}`);
+        if(tool.why)lines.push(`    Guide and caveats: ${shortlistLine(tool.why,600)}`);
+        const docs=toolOfficialLink(tool);
+        if(docs)lines.push(`    Official documentation: ${docs}`);
+        for(const {label,url} of validToolReferences(tool.references,tool.officialUrl))lines.push(`    ${shortlistLine(label,80)}: ${url}`);
+      }
+      return {count:rows.length,text:lines.join("\n")};
+    }
+
+    let workflowCopyToken=0,workflowCopySignature="";
+    function clearWorkflowCopyFeedback() {
+      workflowCopyToken++;
+      const status=byId("workflowChecklistStatus"),field=byId("workflowChecklistText");
+      if(status){status.hidden=true;status.textContent="";}
+      if(field){field.hidden=true;field.value="";}
+    }
+    function updateWorkflowCopyContext() {
+      const snapshot=buildWorkflowChecklist(),signature=JSON.stringify([state.toolFilter,state.toolAccessFilter,state.toolQuery,snapshot.text]);
+      if(signature!==workflowCopySignature){workflowCopySignature=signature;clearWorkflowCopyFeedback();}
+      return snapshot;
+    }
+    async function copyWorkflowChecklist() {
+      const {count,text}=updateWorkflowCopyContext();
+      if(!count)return;
+      const token=++workflowCopyToken,origin=document.activeElement,signature=workflowCopySignature;
+      const current=()=>token===workflowCopyToken&&state.page==="radar"&&JSON.stringify([state.toolFilter,state.toolAccessFilter,state.toolQuery,buildWorkflowChecklist().text])===signature;
+      const status=byId("workflowChecklistStatus"),field=byId("workflowChecklistText");
+      status.hidden=false;status.textContent="Copying workflow checklist…";field.hidden=true;field.value="";
+      try {
+        if(!navigator.clipboard?.writeText)throw Error("Clipboard unavailable");
+        await navigator.clipboard.writeText(text);
+        if(current())status.textContent=`Copied setup checklist for ${count} visible guides.`;
+      }catch{
+        if(!current())return;
+        status.textContent=`Select and copy the checklist for ${count} visible guides manually.`;
+        field.value=text;field.hidden=false;
+        if(document.activeElement===origin){field.focus();field.select();}
+      }
+    }
+
     function renderTools() {
+      updateViewCopyContext("tools");
       const query=state.toolQuery;
       const tools = selectToolRows(state.tools, state.toolFilter, state.toolAccessFilter,query);
       renderCountedOptions(byId("toolFilter"), toolFilterChoices(state.tools, state.toolFilter, state.toolAccessFilter,query), state.toolFilter);
@@ -6420,6 +6481,9 @@
       const note=byId("toolWorkflowNote"),hint=toolWorkflowNote(state.toolFilter);
       if(note.textContent!==hint)note.textContent=hint;
       renderToolRecovery({filter:state.toolFilter,access:state.toolAccessFilter,query});
+      const checklist=updateWorkflowCopyContext(),checklistOutput=byId("workflowChecklistOutput");
+      checklistOutput.hidden=!checklist.count;
+      byId("copyWorkflowChecklist").textContent=`Copy workflow setup checklist (${checklist.count})`;
       const markup = tools.length ? tools.map(tool=>toolCard(tool,state.toolFilter)).join("") :
         `<li class="memo-text">${state.tools.length ? "No tools match this filter." : "No tools on the shelf yet."}</li>`;
       if (markup !== previousToolMarkup) {
@@ -7262,6 +7326,8 @@
     }
 
     function renderRadarResults() {
+      updateViewCopyContext("radar");
+      updateRadarCopyContext();
       const focused = document.activeElement;
       const focusedKey = focused?.closest?.("#findingDialog") ? "" : focused?.getAttribute?.("data-compare-key");
       renderTopStories();
@@ -7794,9 +7860,16 @@
       return parseViewHash(window.location.hash);
     }
 
+    let activePageAnchor="";
     function showPage(page, anchor) {
       if(state.page==="home" && page!=="home") clearLatestScanBriefFeedback();
-      if(state.page==="radar" && page!=="radar") {clearWatchChecklistFeedback();clearToolComparisonNotesFeedback();}
+      if(state.page==="wire"&&page!=="wire"&&viewCopyRequests.has("wire"))clearViewCopyFeedback("wire");
+      // Tools and Watchlist are sections of Radar, not independent top-level pages.
+      if(state.page==="radar"&&(page!=="radar"||anchor!==activePageAnchor)){
+        for(const key of ["radar","watchlist","tools"])if(viewCopyRequests.has(key))clearViewCopyFeedback(key);
+        clearRadarCopyFeedback();clearWatchChecklistFeedback();clearToolComparisonNotesFeedback();clearWorkflowCopyFeedback();
+      }
+      activePageAnchor=anchor;
       if(state.page==="sources"&&page!=="sources")clearSourceShareFeedback();
       state.page = page;
       if (page === "sources" && hasData) renderSources();
@@ -7817,6 +7890,7 @@
       const place = readHash();
       if (place) {
         if (place.invalidView || place.shared) {
+          if(viewCopyRequests.has(place.sharePage||place.page))clearViewCopyFeedback(place.sharePage||place.page);
           if (place.invalidView) {
             setShareStatus(place.sharePage||place.page, "This view link is invalid or unsupported. Filters were not changed.");
           } else if (!hasData) {
@@ -8006,12 +8080,30 @@
       return values;
     }
 
+    // Only track copies begun by an explicit action; preserve ordinary shared-route messages.
+    const viewCopyRequests=new Map();
+    function viewCopyContext(page) {
+      return JSON.stringify([page,currentSharedValues(page),state.meta.generatedAt,
+        page==="wire"?state.timeline:null,page==="tools"?[state.toolCompareMode,state.toolCompareIds]:null]);
+    }
+    function clearViewCopyFeedback(page) {
+      viewCopyRequests.delete(page);
+      setShareStatus(page,"");
+    }
+    function updateViewCopyContext(page) {
+      const request=viewCopyRequests.get(page);
+      if(request&&request.signature!==viewCopyContext(page))clearViewCopyFeedback(page);
+    }
+
     async function copySharedView(page, override = null) {
       const exactTool=page==="tools" && override?.filter?.startsWith("id:");
       const comparisonLink=page==="tools" && validToolComparison(override?.compare);
       const sourceLink=page==="sources",exactSource=sourceLink&&override?.exact==="1";
       const sourceToken=sourceLink?++sourceShareToken:0,origin=document.activeElement;
-      const current=()=>!sourceLink||(sourceToken===sourceShareToken&&state.page==="sources");
+      const request=sourceLink?null:{signature:viewCopyContext(page),page:state.page};
+      if(request)viewCopyRequests.set(page,request);
+      const current=()=>sourceLink?(sourceToken===sourceShareToken&&state.page==="sources"):
+        viewCopyRequests.get(page)===request&&state.page===request.page&&viewCopyContext(page)===request.signature;
       const routeName = page === "wire" && state.timeline ? "timeline" : page;
       let link;
       try {
@@ -8024,7 +8116,7 @@
         setShareStatus(page, "This view cannot be linked. Try a shorter search or clear an unsupported filter.");
         return;
       }
-      if(sourceLink)setShareStatus(page,exactSource?"Copying exact publisher link…":"Copying source view link…");
+      setShareStatus(page,sourceLink?(exactSource?"Copying exact publisher link…":"Copying source view link…"):"Copying link…");
       try {
         if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") throw new Error("Clipboard unavailable");
         await navigator.clipboard.writeText(link);
@@ -8034,7 +8126,7 @@
         if(!current())return;
         setShareStatus(page, exactSource?"Copy the exact publisher link manually. Other source filters are omitted.":comparisonLink?"Copy the selected comparison link manually. Includes only selected tool IDs.":exactTool?"Copy the selected tool link manually. Other shelf filters and search are omitted.":"Copy the selected view link manually. It includes the selected filters and search.", link);
         const input = byId(`${page}ShareLink`);
-        if(!sourceLink||document.activeElement===origin){input.focus();input.select();}
+        if(document.activeElement===origin){input.focus();input.select();}
       }
     }
 
@@ -8186,9 +8278,27 @@
       return { count: items.length, total: matches.length, text: lines.join("\n") };
     }
 
+    let radarCopyRequest=null;
+    function radarCopyContext(explicit) {
+      return JSON.stringify([state.filters,state.sort,state.meta.generatedAt,explicit?[state.compareMode,state.compareKeys]:null,
+        buildRadarShortlist(explicit?comparedRows():null).text]);
+    }
+    function clearRadarCopyFeedback() {
+      radarCopyRequest=null;
+      const status=byId("radarShortlistStatus"),field=byId("radarShortlistText");
+      if(status){status.hidden=true;status.textContent="";}
+      if(field){field.hidden=true;field.value="";}
+    }
+    function updateRadarCopyContext() {
+      if(radarCopyRequest&&radarCopyContext(radarCopyRequest.explicit)!==radarCopyRequest.signature)clearRadarCopyFeedback();
+    }
+
     async function copyRadarShortlist(selected = null) {
       const explicit = Array.isArray(selected);
       const { count, total, text } = buildRadarShortlist(selected);
+      const request={explicit,signature:radarCopyContext(explicit),page:state.page},origin=document.activeElement;
+      radarCopyRequest=request;
+      const current=()=>radarCopyRequest===request&&state.page===request.page&&radarCopyContext(explicit)===request.signature;
       const status = byId("radarShortlistStatus");
       const field = byId("radarShortlistText");
       status.hidden = false;
@@ -8198,16 +8308,18 @@
         status.textContent = "No matching findings to copy.";
         return;
       }
+      status.textContent=explicit?"Copying selected findings…":"Copying Radar shortlist…";
       try {
         if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") throw new Error("Clipboard unavailable");
         await navigator.clipboard.writeText(text);
+        if(!current())return;
         status.textContent = explicit ? `Copied ${count} selected findings.` : `Copied ${count} of ${total} matching findings.`;
       } catch {
+        if(!current())return;
         status.textContent = explicit ? `Select and copy the ${count} selected findings manually.` : `Select and copy the shortlist of ${count} of ${total} matching findings manually.`;
         field.value = text;
         field.hidden = false;
-        field.focus();
-        field.select();
+        if(document.activeElement===origin){field.focus();field.select();}
       }
     }
 
@@ -8857,6 +8969,7 @@
         renderTools();
         if (state.toolCompareMode) byId("toolCompareTitle").focus({preventScroll:true});
       });
+      byId("copyWorkflowChecklist").addEventListener("click",()=>void copyWorkflowChecklist());
       byId("copyToolCompareNotes").addEventListener("click",()=>void copyToolComparisonNotes());
       byId("copyToolCompareLink").addEventListener("click",()=>{
         const compare=state.toolCompareIds.join(",");
