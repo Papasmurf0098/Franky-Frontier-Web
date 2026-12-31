@@ -297,6 +297,30 @@
       "core_use_case": "Start, inspect and continue linked computer agent sessions from iPhone or iPad; choose chat and dictation modes separately",
       "accessibility": "Phone | No-code | Remote agent control",
       "why_foundational": "Publisher launched Bionic for iOS on Dec 22, 2026. Remote projects execute on the linked host, not the phone; not arbitrary native iPhone control. Sign in on both devices, enable remote agent control on a compatible desktop Bionic or llmster host, and keep it reachable. Inspect diffs and permissions from the phone. Apple Foundation model chat and compatible on-device dictation are separate options; computer dictation streams audio to a linked device. Hosted cloud models require account/credits. Review network, host permissions and transcript storage; local chat does not prove offline agent execution.\nSetup reference: iPhone launch and remote project setup | https://lmstudio.ai/blog/bionic-ios\nSetup reference: Host remote agent control | https://lmstudio.ai/blog/agent-remote-control\nSetup reference: LM Link model and device boundaries | https://lmstudio.ai/docs/lmlink/basics/faq\nSetup reference: Cloud billing and credits | https://lmstudio.ai/docs/bionic/accounts-plans-and-billing\nOfficial source: https://bionic.com/download/ios"
+    },
+    {
+      "tool_id": "locally-ai",
+      "tool_name": "Locally AI by LM Studio",
+      "category": "Local models",
+      "core_use_case": "On-device MLX chat and image understanding; optionally access models running on a linked computer",
+      "accessibility": "Both | No-code | Runs locally | Apple Silicon-focused | Remote model access",
+      "why_foundational": "The App Store lists iOS/iPadOS 18.1+ and macOS 26.0+; download compatible models first and verify memory fit. The local chat mode does not need LM Link. Optional LM Link connects Locally on mobile to LM Studio on a reachable computer, not another Locally app. Both need the same account and internet to establish the encrypted connection; a backgrounded mobile app may disconnect. Remote inference uses the computer's resources, not the phone's, and is not remote agent control. Check the chosen model, storage and data settings.\nSetup reference: Apple availability and device requirements | https://apps.apple.com/us/app/locally-ai-by-lm-studio/id6741426692\nSetup reference: Link mobile to desktop model inference | https://lmstudio.ai/docs/lmlink/lmlink-in-locally\nSetup reference: LM Link connection and privacy boundaries | https://lmstudio.ai/docs/lmlink/basics/faq\nOfficial source: https://lmstudio.ai/locally"
+    },
+    {
+      "tool_id": "google-ai-edge-gallery",
+      "tool_name": "Google AI Edge Gallery",
+      "category": "Local models",
+      "core_use_case": "Explore downloaded models with chat, image prompts, speech demos and device-specific benchmarks",
+      "accessibility": "Both | No-code | Runs locally",
+      "why_foundational": "Google's experimental showcase documents iOS 17 and Android 12 minimums and a separate macOS application. After compatible model downloads, try chat, image prompts, Audio Scribe and on-device benchmarks where supported. Agent Skills, tool calls, network-backed skills and available demos vary by platform/model; review permissions and attachments before enabling them. A demo does not imply arbitrary native phone control or tested performance on any particular device.\nSetup reference: Project requirements and app downloads | https://github.com/google-ai-edge/gallery/blob/main/README.md\nSetup reference: Gemma deployment guide | https://github.com/google-gemma/docs/blob/main/docs/deployment/ai-edge-gallery.md\nSetup reference: Local speech recognition and synthesis | https://developers.googleblog.com/on-device-speech-recognition-and-text-to-speech-in-google-ai-edge-gallery/\nSetup reference: macOS showcase and separate local code demos | https://developers.googleblog.com/bringing-gemma-4-12b-to-your-laptop-unlocking-local-agentic-workflows-with-google-ai-edge/\nOfficial source: https://github.com/google-ai-edge/gallery"
+    },
+    {
+      "tool_id": "google-ai-edge-eloquent",
+      "tool_name": "Google AI Edge Eloquent",
+      "category": "Speech",
+      "core_use_case": "Dictate and polish text locally; transcribe audio or video files and review original text",
+      "accessibility": "Both | No-code | Runs locally",
+      "why_foundational": "The iOS listing requires iOS/iPadOS 16.0+ and documents local speech recognition and automatic rewriting, plus a copy-original option and media import. Polished text can change wording; use the original transcript and check against the recording where fidelity matters. Optional advanced cloud features and account-derived dictionary are separate; review privacy settings. The separately released Mac app supports hotkey dictation, voice editing and local file transcription. Check model downloads, OS and hardware requirements; no guarantee of verbatim output or device fit.\nSetup reference: iOS requirements, original text and file import | https://apps.apple.com/us/app/google-ai-edge-eloquent/id6756505519\nSetup reference: macOS dictation, voice editing and local transcription | https://developers.googleblog.com/bringing-gemma-4-12b-to-your-laptop-unlocking-local-agentic-workflows-with-google-ai-edge/\nOfficial source: https://developers.google.com/edge/eloquent"
     }
   ]
 }
