@@ -4832,25 +4832,88 @@
       return /^Hacker News(?::|$)/i.test(item.sourceName || "") && /^Ask HN:/i.test(String(item.headline || "").trim());
     }
 
+    // Only exact old scanner templates are transformed; keep the captured
+    // wording intact in data and leave other recorded guidance alone.
+    const LEGACY_GUIDANCE_TOPICS = new Map([
+      ["Make images or video for a project at home.", "image or video"],
+      ["Work with voice or audio from home.", "voice or audio"],
+      ["Hand a routine task to an automation or agent.", "automation or agent workflows"],
+      ["Build a small tool or script around it.", "coding or APIs"],
+      ["Speed up research, writing, or document work.", "research, writing or documents"]
+    ]);
+    const TASK_PREFLIGHT = Object.freeze({
+      tts: "Speech synthesis: confirm supported languages, voice permissions and audio output options.",
+      asr: "Transcription: confirm accepted audio formats, language coverage and privacy.",
+      rag: "Document retrieval: confirm supported document types, indexing and citation behavior.",
+      image: "Image generation: confirm model license, supported runtime and memory requirements.",
+      coding: "Coding agents: confirm tool permissions, sandboxing and whether changes require review.",
+      vision: "Image understanding: confirm accepted image inputs and model/runtime requirements.",
+      document: "Document parsing: confirm supported PDF/document formats, OCR and export options.",
+      video: "Video generation: confirm supported inputs, duration, runtime and memory requirements."
+    });
+
+    function guidanceFlags(item) {
+      const match = String(item.notes || "").match(/^Flags: ([a-z_]+(?:, [a-z_]+)*)(?=\.|\n|$)/);
+      return new Set(match ? match[1].split(", ") : []);
+    }
+
+    function guidanceContext(item) {
+      if (isPublisherCaseStudy(item)) return "customer";
+      if (isAskDiscussion(item)) return "discussion";
+      const format = recordedPublisherLearningFormat(item);
+      if (format==="webinar" || format==="demo") return format;
+      return guidanceFlags(item).has("corporate_news") ? "corporate" : "";
+    }
+
     function practicalGuidance(item) {
-      // Older scan rows used a single laptop recommendation for every local-use lead.
-      // Adjust generated guidance at display time; preserve recorded source summaries,
-      // findings, scores, and scan history.
-      if (isPublisherCaseStudy(item))
+      // Preserve historical scores, links, summaries, and stored advice.
+      const context=guidanceContext(item), flags=guidanceFlags(item);
+      if (context==="customer")
         return "Read the publisher's customer example for workflow ideas; check separately which tools and access are available to you.";
-      if (isAskDiscussion(item))
+      if (context==="discussion")
         return "Read the discussion for ideas; verify any concrete suggestion before trying it.";
-      const format=recordedPublisherLearningFormat(item);
-      if (format==="webinar")
+      if (context==="webinar")
         return "Read or watch the publisher's webinar for ideas; check separately which demonstrated tools and access are available to you.";
-      if (format==="demo")
+      if (flags.has("availability_unverified"))
+        return "Check availability before planning a hands-on trial.";
+      if (context==="demo")
         return "Review the publisher's demonstration; verify the demonstrated tool, access and requirements separately.";
+      if (context==="corporate")
+        return "Business or organizational context, not a confirmed personal-use opportunity. Verify any separate tool release.";
+      if (flags.has("local_inference_unverified"))
+        return "Check whether AI processing runs on your device or uses a provider; verify access and setup.";
       const parts = accessParts(item);
-      if (item.atHomeUse !== "Try running it locally on your laptop." || !parts.includes("Runs locally"))
-        return item.atHomeUse;
-      const target = parts.includes("Both") ? "phone or laptop" : parts.includes("Phone") ? "phone"
-        : parts.includes("Laptop") ? "laptop" : "device";
-      return `Check whether processing runs on your ${target} or uses a provider; verify runtime and memory requirements.`;
+      if (item.atHomeUse === "Try running it locally on your laptop.") {
+        const target = parts.includes("Both") ? "phone or laptop" : parts.includes("Phone") ? "phone"
+          : parts.includes("Laptop") ? "laptop" : "device";
+        return `Check whether processing runs on your ${target} or uses a provider; verify runtime and memory requirements.`;
+      }
+      if (LEGACY_GUIDANCE_TOPICS.has(item.atHomeUse))
+        return `Topic lead: ${LEGACY_GUIDANCE_TOPICS.get(item.atHomeUse)}. Verify whether a usable tool, access and setup are actually offered.`;
+      if (item.atHomeUse === "Worth trying hands-on at home.")
+        return "Possible hands-on lead. Verify that a usable tool, access and setup instructions are actually available.";
+      return item.atHomeUse;
+    }
+
+    function practicalPreflight(item) {
+      // Questions, corporate stories and waitlists are not setup leads.
+      if (guidanceContext(item) || guidanceFlags(item).has("availability_unverified")) return [];
+      const tasks=taskEvidence(item);
+      if (!tasks.length) return [];
+      const checks=[];
+      const hub=effectiveHubEvidence(item);
+      if (hub && (hubGateGroup(hub)==="gated" || hub.gating==="conflicting recorded gate metadata"))
+        checks.push("Catalog access: confirm current model-card terms and any required approval before planning a trial.");
+      for (const id of new Set(tasks.map(task=>task.id))) {
+        if (checks.length>=2) break;
+        if (Object.prototype.hasOwnProperty.call(TASK_PREFLIGHT,id)) checks.push(TASK_PREFLIGHT[id]);
+      }
+      return checks;
+    }
+
+    function practicalPreflightMarkup(item) {
+      const checks=practicalPreflight(item);
+      return checks.length ? `<p class="mention-note"><b>Verify before trying</b> · ${checks.map(safeText).join(" · ")} These checks follow recorded task mentions, not tested capabilities.</p>` : "";
     }
 
     function friendlyNotes(notes, item) {
@@ -4926,6 +4989,7 @@
         <p class="section-note" id="detailCompareStatus" role="status"></p>
         ${watchContextMarkup(item)}
         ${practicalGuidance(item) ? `<p class="use"><b>At home</b> · ${safeText(practicalGuidance(item))}</p>` : ""}
+        ${practicalPreflightMarkup(item)}
         ${item.notes ? `<p class="card-note">${captureNotesMarkup(item, friendlyNotes(item.notes, item))}</p>` : ""}
         <h3>Radar score <span>${item.score.toFixed(2)}</span></h3>
         ${rows ? `<dl>${rows}</dl>` : ""}
@@ -5118,6 +5182,7 @@
           ${field("Recorded access",item.access)}
           ${field("Recorded summary",shortlistLine(displaySummary(item),160))}
           ${field("At home",practicalGuidance(item))}
+          ${practicalPreflight(item).length ? field("Verify before trying",practicalPreflight(item).join(" · ")+" (recorded task leads, not tested capabilities)") : ""}
           ${field("Task leads",taskText ? taskText+" (not verified capability)" : "No recorded task lead")}
           ${field("Source mentions",sourceText ? sourceText+" (not verified support)" : "No recorded platform mention")}
           ${field("Hub catalog evidence",license)}
@@ -8256,6 +8321,8 @@
         if (summary) lines.push(`   Recorded summary: ${summary}`);
         const guidance = shortlistLine(practicalGuidance(item), 180);
         if (guidance) lines.push(`   At home: ${guidance}`);
+        const preflight=practicalPreflight(item);
+        if (preflight.length) lines.push(`   Verify before trying (task leads, not tested capabilities): ${preflight.join(" · ")}`);
         if (explicit) {
           lines.push(`   Recorded access: ${shortlistLine(item.access)||"Not recorded"}`);
           lines.push(`   Saved heuristic score: ${Number.isFinite(item.score)?item.score:"Unknown"} (not a benchmark)`);

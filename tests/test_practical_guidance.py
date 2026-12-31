@@ -91,7 +91,8 @@ class PracticalGuidance(unittest.TestCase):
             const other={...raw,sourceUrl:url};
             assert.equal(isPublisherCaseStudy(other),false,url);
             assert.doesNotMatch(metaLine(other),/Publisher customer story/);
-            assert.equal(practicalGuidance(other),raw.atHomeUse);
+            assert.match(practicalGuidance(other),/Possible hands-on lead/);
+            assert.doesNotMatch(practicalGuidance(other),/customer example/);
           }
           assert.equal(isPublisherCaseStudy({...raw,sourceName:"Another publisher"}),false);
         """)
