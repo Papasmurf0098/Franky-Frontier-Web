@@ -78,7 +78,7 @@ class WireObservationPublication(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             out=build_site(store,Path(__file__).resolve().parents[1]/"site",Path(tmp)/"dist",now=FIXED_NOW,sources=sources,repository="owner/repo")
             base=json.loads((out/"data.json").read_text());extra=json.loads((out/"wire-more.json").read_text())
-        self.assertEqual((base["schema_version"],extra["schema_version"]),(3,2))
+        self.assertEqual((base["schema_version"],extra["schema_version"]),(4,2))
         self.assertEqual((len(base["headlines"]),len(extra["headlines"])),(150,5))
         self.assertTrue(all(r["later_observed_at"]==later for r in base["headlines"]+extra["headlines"]))
         self.assertEqual(store.dashboard_data(),before)

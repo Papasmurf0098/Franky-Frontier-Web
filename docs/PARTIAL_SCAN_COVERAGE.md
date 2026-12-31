@@ -50,3 +50,33 @@ Next: once approved and merged, verify the next naturally published
 snapshot; only classify real partial outcomes as such.
 
 Full suite: 831 tests passed in UTC and 831 in America/New_York; doctor ready.
+
+## Compatibility correction after review
+
+The pre-deployment dashboard (schema 3) would accept a schema-3 payload
+with a new nonzero partial bucket, then reject its coverage sum and fail
+to show the warning. This is a real data-contract incompatibility, not a
+cosmetic additive change. Advance the publisher and reader to data
+schema 4; leave the unchanged Wire supplement at version 2. The new
+reader continues to recognize schema 3 observation/catalog/source/history
+evidence and schema 2 without those capabilities. Same-edition schema
+upgrades remain ordered; unsupported versions trigger the existing
+reload notice. A missing required partial bucket in version 4 coverage
+or per-source counts is unavailable rather than assumed zero. For legacy
+version 3 latest-source notes, the reader can recognize the exact
+scanner diagnostic; historical aggregated v3 counts cannot be corrected
+until the publisher is upgraded.
+
+A disposable build from actual saved SQL preserved every headline,
+finding, Watchlist item and guide. An already-open production schema-3
+HTML document loaded the real v3 snapshot, rejected the v4 update with
+the format-changed notice and retained its old data. The new reader
+accepted the real v3 snapshot, then the v4 rebuild with a synthetic
+partial outcome, retained all 28 observed rows and seven catalog rows,
+displayed the partial source and scan issue, and loaded the matching
+complete Wire supplement. In simulated DOM replay both timezones, old
+reader made two requests, new reader three, no DOM errors. No physical
+device, actual future deployment or source requests were involved.
+
+Compatibility batch: 832 tests passed per timezone (UTC and
+America/New_York); doctor ready.

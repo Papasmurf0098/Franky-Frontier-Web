@@ -80,3 +80,50 @@ class PartialUI(unittest.TestCase):
         assert.deepEqual(selectSourceHealth([source],"",true),[source]);
         assert.match(sourceRecentHistoryMarkup(source),/1 partially read/);
         """)
+
+    def test_schema_v4_preserves_v3_features_and_requires_partial_bucket(self):
+        self.check("""
+        const generated="2026-11-04T12:00:00Z", run="FF-2026-11-04-100000";
+        const capture="2026-11-03T10:00:00Z",later="2026-11-04T10:00:00Z";
+        const blank={read:0,unchanged:0,failed:0,offline:0,not_due:0,paused:0,server_wait:0,invalid_timing:0,unknown:0};
+        const source={name:"P",status:"ok",coverage_partial:true,retained_wire_count:1,configured_family:"Test"};
+        const item={url:"https://x.test/one",headline:"Example",captured_at:capture,later_observed_at:later};
+        const attempt={run_id:run,status:"completed",coverage:{total:1,...blank,partial:1},attention:{partial:["P"]}};
+        const base={schema_version:4,generated_at:generated,latest_run_id:run,repository:"owner/repo",
+         headlines:[item],findings:[],summaries:[],scanHistory:[attempt],watchlist:[],foundationalTools:[],sources:[source]};
+        (async()=>{
+          assert.equal(DATA_SCHEMA_VERSION,4);
+          global.fetch=async()=>({ok:true,json:async()=>base});
+          const current=await loadFrankyData();
+          assert.equal(current.headlines[0].laterObservedAt,later);
+          assert.equal(current.scanHistory[0].coverage.partial,1);
+          assert.equal(current.sources[0].coverage_partial,true);
+          assert.equal(current.sources[0].retained_wire_count,1);
+          const archive={schema_version:2,generated_at:generated,latest_run_id:run,repository:"owner/repo",base_count:1,total_count:2,
+            headlines:[{...item,url:"https://x.test/older"}]};
+          assert.equal(mergeWireSupplement(archive,current.headlines,current.meta).length,2);
+          assert.throws(()=>mergeWireSupplement({...archive,schema_version:1},current.headlines,current.meta),/snapshot/i);
+          const previous={...base,schema_version:3,scanHistory:[{...attempt,coverage:{total:1,...blank,read:1},attention:{}}],sources:[{name:"P",status:"ok",retained_wire_count:1,detail:"1 article pages failed (HTTP 403)"}]};
+          global.fetch=async()=>({ok:true,json:async()=>previous});
+          const old=await loadFrankyData();
+          assert.equal(old.headlines[0].laterObservedAt,later);
+          assert.equal(old.scanHistory[0].coverage.partial,0);
+          assert.equal(old.sources[0].retained_wire_count,1);
+          assert.equal(old.sources[0].coverage_partial,true);
+          assert.equal(mergeWireSupplement(archive,old.headlines,old.meta).length,2);
+          const counts={attempts:1,exact:{...blank,read:1},name_only:blank,other_url:0,not_listed:0,missing_coverage:0};
+          state.meta={schemaVersion:3};assert.equal(sourceRecentEvidence({recent_checks:counts}).exact.partial,0);
+          state.meta={schemaVersion:4};assert.equal(sourceRecentEvidence({recent_checks:counts}),null);
+          assert.equal(sourceRecentEvidence({recent_checks:{...counts,exact:{...blank,partial:1},name_only:{...blank,partial:0}}}).exact.partial,1);
+          const model={url:"https://huggingface.co/example/model",source_name:"Hugging Face: Trending models",headline:"Model",captured_at:capture,
+            catalog_observation:{observed_at:later,license:"mit",task:"text-generation",library:"transformers",gate:"not_gated",license_conflict:false}};
+          assert.equal(normalizeHeadlines([model],4,generated)[0].catalogObservation.license,"mit");
+          assert.equal(normalizeHeadlines([model],3,generated)[0].catalogObservation.license,"mit");
+          assert.equal(normalizeHeadlines([model],2,generated)[0].catalogObservation,null);
+          assert.equal(snapshotRelation(generated,generated,4,3),"newer");
+          assert.equal(snapshotRelation(generated,generated,3,4),"older");
+          assert.equal(normalizeScanHistory(previous.scanHistory,4,generated)[0].coverage,null);
+          assert.throws(()=>validateDataSnapshot({...base,schema_version:5}),/format changed/);
+          assert.throws(()=>validateDataSnapshot({...base,headlines:[{url:item.url}]}),/observation/);
+        })().catch(e=>{console.error(e);process.exitCode=1});
+        """)

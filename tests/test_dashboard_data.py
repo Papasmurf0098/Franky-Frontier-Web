@@ -25,7 +25,7 @@ class DashboardData(unittest.TestCase):
               const newest=await loadFrankyData();
               assert.equal(newest.meta.schemaVersion,3);
               assert.equal(newest.headlines[0].laterObservedAt,"2026-11-03T10:00:00Z");
-              for (const bad of [{...valid, findings:undefined}, {...valid, schema_version:4}, {...valid, schema_version:3, headlines:[{}]},
+              for (const bad of [{...valid, findings:undefined}, {...valid, schema_version:5}, {...valid, schema_version:3, headlines:[{}]},
                   {...valid, generated_at:"bad"}, {...valid, sources:[null]},
                   {...valid, headlines:{}}, {}]) {
                 global.fetch=async()=>({ok:true,json:async()=>bad});

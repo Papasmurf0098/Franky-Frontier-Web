@@ -2183,7 +2183,7 @@
     }
 
     function normalizeCatalogObservation(row, sourceName, url, schemaVersion, generatedAt) {
-      if (schemaVersion !== 3 || !HUB_CATALOG_NAMES.includes(sourceName) || !exactHubModelUrl({ url })) return null;
+      if (!hasObservationSchema(schemaVersion) || !HUB_CATALOG_NAMES.includes(sourceName) || !exactHubModelUrl({ url })) return null;
       const raw = row.catalog_observation;
       if (!raw || typeof raw !== "object" || Array.isArray(raw) || typeof raw.license_conflict !== "boolean") return null;
       const observed = eligibilityMoment(raw.observed_at), captured = eligibilityMoment(row.captured_at);
@@ -2221,7 +2221,7 @@
           date,
           publishedAt,
           capturedAt,
-          laterObservedAt: schemaVersion === 3 ? laterObservation(item.later_observed_at, capturedAt, generatedAt) : "",
+          laterObservedAt: hasObservationSchema(schemaVersion) ? laterObservation(item.later_observed_at, capturedAt, generatedAt) : "",
           catalogObservation: normalizeCatalogObservation(item, sourceName, pick(item, "url"), schemaVersion, generatedAt),
           signal: evidence.text,
           hnDiscussionId: evidence.id,
@@ -2341,13 +2341,18 @@
       }));
     }
 
-    const DATA_SCHEMA_VERSION = 3;
+    const DATA_SCHEMA_VERSION = 4;
+    const OBSERVATION_DATA_SCHEMA_VERSION = 3;
     const LEGACY_DATA_SCHEMA_VERSION = 2;
+
+    function hasObservationSchema(version) {
+      return version === OBSERVATION_DATA_SCHEMA_VERSION || version === DATA_SCHEMA_VERSION;
+    }
 
     function validateDataSnapshot(payload) {
       if (!payload || typeof payload !== "object" || Array.isArray(payload))
         throw new Error("Invalid data snapshot");
-      if (![LEGACY_DATA_SCHEMA_VERSION, DATA_SCHEMA_VERSION].includes(payload.schema_version))
+      if (payload.schema_version !== LEGACY_DATA_SCHEMA_VERSION && !hasObservationSchema(payload.schema_version))
         throw new Error("Data format changed; refresh the page");
       for (const key of ["headlines", "findings", "summaries", "watchlist", "foundationalTools", "sources"]) {
         if (!Array.isArray(payload[key]) || payload[key].some(row => !row || typeof row !== "object" || Array.isArray(row)))
@@ -2355,7 +2360,7 @@
       }
       if (!parseMoment(payload.generated_at) || typeof payload.repository !== "string")
         throw new Error("Invalid data snapshot metadata");
-      if (payload.schema_version === DATA_SCHEMA_VERSION &&
+      if (hasObservationSchema(payload.schema_version) &&
           payload.headlines.some(row => typeof row.later_observed_at !== "string"))
         throw new Error("Incomplete Wire observation fields in data snapshot");
     }
@@ -2367,6 +2372,16 @@
       if (+next === +was && candidateSchema !== previousSchema)
         return candidateSchema > previousSchema ? "newer" : "older";
       return next < was ? "older" : +next === +was ? "same" : "newer";
+    }
+
+    function normalizeSnapshotSources(rows, version) {
+      if (version === DATA_SCHEMA_VERSION) return rows;
+      if (version === OBSERVATION_DATA_SCHEMA_VERSION) {
+        return rows.map(source => source.status === "ok" && typeof source.detail === "string" &&
+          /(?:^|; )[1-9][0-9]* article pages failed \(/.test(source.detail) ?
+          {...source, coverage_partial: true} : source);
+      }
+      return rows.map(({ eligibility, recent_checks, retained_wire_count, configured_family, coverage_partial, ...source }) => source);
     }
 
     async function loadFrankyData() {
@@ -2394,7 +2409,7 @@
         scanHistory: normalizeScanHistory(payload.scanHistory, payload.schema_version, payload.generated_at),
         watchlist: normalizeWatchlist(payload.watchlist),
         tools: normalizeTools(payload.foundationalTools),
-        sources: payload.schema_version === 3 ? payload.sources : payload.sources.map(({ eligibility, recent_checks, retained_wire_count, configured_family, ...source }) => source),
+        sources: normalizeSnapshotSources(payload.sources, payload.schema_version),
         meta: {
           schemaVersion: payload.schema_version,
           generatedAt: pick(payload, "generated_at"),
@@ -2408,7 +2423,7 @@
     const LEGACY_WIRE_SUPPLEMENT_VERSION = 1;
 
     function mergeWireSupplement(payload, base, meta) {
-      const current = meta.schemaVersion === DATA_SCHEMA_VERSION;
+      const current = hasObservationSchema(meta.schemaVersion);
       const expectedVersion = current ? WIRE_SUPPLEMENT_VERSION : LEGACY_WIRE_SUPPLEMENT_VERSION;
       if (!payload || payload.schema_version !== expectedVersion ||
           payload.generated_at !== meta.generatedAt ||
@@ -2431,7 +2446,7 @@
         }
         seen.add(row.url);
       }
-      const older = normalizeHeadlines(payload.headlines, current ? DATA_SCHEMA_VERSION : LEGACY_DATA_SCHEMA_VERSION, meta.generatedAt);
+      const older = normalizeHeadlines(payload.headlines, meta.schemaVersion, meta.generatedAt);
       return base.concat(older).sort((a, b) => b.when - a.when ||
         (parseMoment(b.capturedAt)?.getTime() || 0) - (parseMoment(a.capturedAt)?.getTime() || 0) ||
         (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
@@ -4689,7 +4704,7 @@
       const onlyWatched = byId("wireWatched").getAttribute("aria-pressed") === "true";
       const observedButton = byId("wireObserved");
       const onlyObserved = observedButton.getAttribute("aria-pressed") === "true";
-      const observationAvailable = state.meta.schemaVersion === DATA_SCHEMA_VERSION;
+      const observationAvailable = hasObservationSchema(state.meta.schemaVersion);
       const runId = state.wireRun, sinceRun = state.wireSince, recordUrl = state.wireRecordUrl, recordSource = state.wireRecordSource;
       const filtered = Boolean(searching || range || source || family || eventType || task || deskId || onlyScored || onlyWatched || onlyObserved || runId || sinceRun || recordUrl);
       const items = wireHeadlines();
@@ -7257,7 +7272,7 @@
         if (!values || typeof values !== "object" || Array.isArray(values)) return null;
         const counts = {};
         for (const key of Object.keys(SCAN_BUCKET_LABELS)) {
-          const value = key === "partial" && !Object.hasOwn(values,key) ? 0 : scanCount(values[key]);
+          const value = key === "partial" && state.meta.schemaVersion !== DATA_SCHEMA_VERSION && !Object.hasOwn(values,key) ? 0 : scanCount(values[key]);
           if (value === null) return null;
           counts[key] = value;
         }
@@ -7440,17 +7455,17 @@
       return Number.isSafeInteger(value) && value >= 0 ? value : null;
     }
 
-    function normalizeScanCoverage(raw) {
+    function normalizeScanCoverage(raw, requirePartial = false) {
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
       const result = { total: scanCount(raw.total) };
-      for (const key of Object.keys(SCAN_BUCKET_LABELS)) result[key] = key === "partial" && !Object.hasOwn(raw,key) ? 0 : scanCount(raw[key]);
+      for (const key of Object.keys(SCAN_BUCKET_LABELS)) result[key] = key === "partial" && !requirePartial && !Object.hasOwn(raw,key) ? 0 : scanCount(raw[key]);
       if (Object.values(result).some(value => value === null) ||
           Object.keys(SCAN_BUCKET_LABELS).reduce((sum, key) => sum + result[key], 0) !== result.total) return null;
       return result;
     }
 
     function normalizeScanHistory(rows, schemaVersion, generatedAt) {
-      if (schemaVersion !== 3 || !Array.isArray(rows)) return null;
+      if (!hasObservationSchema(schemaVersion) || !Array.isArray(rows)) return null;
       const generated = eligibilityMoment(generatedAt);
       const knownTime = value => {
         const moment = eligibilityMoment(value);
@@ -7465,7 +7480,7 @@
         const startedAt = knownTime(row.started_at);
         const finished = knownTime(row.finished_at);
         const finishedAt = startedAt && finished && Date.parse(finished) >= Date.parse(startedAt) ? finished : "";
-        const coverage = normalizeScanCoverage(row.coverage), attention = {};
+        const coverage = normalizeScanCoverage(row.coverage, schemaVersion === DATA_SCHEMA_VERSION), attention = {};
         if (coverage && row.attention && typeof row.attention === "object" && !Array.isArray(row.attention)) {
           for (const key of SCAN_ATTENTION) {
             if (!Array.isArray(row.attention[key])) continue;
@@ -9437,7 +9452,7 @@
       byId("wireObservationOrder").addEventListener("change", event => {
         state.wireObservationOrder = selectWireOrder(event.currentTarget.value,
           state.timeline && Boolean(state.wireSince),
-          byId("wireObserved").getAttribute("aria-pressed")==="true" && state.meta.schemaVersion===DATA_SCHEMA_VERSION);
+          byId("wireObserved").getAttribute("aria-pressed")==="true" && hasObservationSchema(state.meta.schemaVersion));
         resetWireCount();
         renderDesks();
       });
