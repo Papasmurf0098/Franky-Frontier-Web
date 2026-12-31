@@ -572,16 +572,24 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
     domain = site_domain(source["url"])
     result: Dict = {"source": source, "status": "ok", "detail": "", "items": [], "seen": 0, "network_error": False}
     try:
+        # Validators refer to a particular successful representation, not to
+        # every expanded URL under a common rolling source identity. All current
+        # rolling endpoints are queried once as usual, without stale validators.
+        rolling = bool(URL_DATE_TOKEN.search(source["url"]))
+        can_validate = not force and not rolling and bool(parse_ts(state.get("last_success")))
+        etag = (state.get("etag") or "") if can_validate else ""
+        last_modified = (state.get("last_modified") or "") if can_validate else ""
         fetched = fetcher.get(
-            expand_url(source["url"], now),
-            allowed_domain=domain,
-            etag="" if force else (state.get("etag") or ""),
-            last_modified="" if force else (state.get("last_modified") or ""),
+            expand_url(source["url"], now), allowed_domain=domain,
+            etag=etag, last_modified=last_modified,
         )
-        if fetched.not_modified:
-            result.update(status="not_modified", detail="Unchanged since last check.", etag=state.get("etag"), last_modified=state.get("last_modified"))
+        if fetched.not_modified or fetched.status == 304:
+            if fetched.status != 304 or not (etag or last_modified):
+                result.update(status="error", detail="HTTP 304 without a conditional request backed by a successful read; no content checked.")
+                return result
+            result.update(status="not_modified", detail="Server confirmed unchanged against the last successful read.", etag=etag, last_modified=last_modified)
             return result
-        result.update(etag=fetched.etag, last_modified=fetched.last_modified)
+        result.update(etag="" if rolling else fetched.etag, last_modified="" if rolling else fetched.last_modified)
         if source["kind"] == "api":
             # No results is a normal answer here, unlike a feed or page with nothing readable.
             collected = _collect_api(source, fetched.text, store, today=today or now.astimezone().date())
