@@ -1260,6 +1260,10 @@
           <button class="btn" type="button" data-collection-search="sources">Open sources</button>
           <p class="filter-hint">Opening replaces that collection’s filters, not your headline search. Tools use word-prefix matching outside quotes; source search checks names.</p>
         </div>
+        <div class="source-lookup" id="wireWorkflowNewsReturn" hidden>
+          <p class="section-note" data-workflow-news-return-note></p>
+          <button class="btn" type="button" data-return-workflow-news>Return to workflow guides</button>
+        </div>
         <div class="wire-scope">
           <button class="btn" id="wireScope" type="button" disabled aria-describedby="wireScopeNote">Load all retained headlines</button>
           <p class="section-note" id="wireScopeNote" role="status">Latest view: up to 150 per desk. Load the retained 30-day Wire to search further back.</p>
@@ -1387,6 +1391,10 @@
               <div id="radarSinceFilter" class="section-note" hidden><p id="radarSinceNote"></p><div class="field"><label for="radarSinceGroup">Scoring history</label><select id="radarSinceGroup"><option value="">All scoring history</option><option value="new">First scored after</option><option value="older">Older rescored</option><option value="unknown">First scoring run unknown</option></select></div><button type="button" class="btn" data-recover-facet="sinceRun">Clear scoring cutoff</button></div>
             </div>
 
+            <div class="source-lookup" id="radarWorkflowNewsReturn" hidden>
+              <p class="section-note" data-workflow-news-return-note></p>
+              <button class="btn" type="button" data-return-workflow-news>Return to workflow guides</button>
+            </div>
             <div class="controls">
               <div class="controls-row">
                 <div class="tabs" role="group" aria-label="Radar views">
@@ -1664,6 +1672,11 @@
                 <p class="section-note" id="toolsShareStatus" role="status" hidden></p>
                 <input id="toolsShareLink" type="text" readonly aria-label="Tools view link" hidden>
               </div>
+              <details class="wire-refine" id="workflowNews" hidden>
+                <summary id="workflowNewsSummary">Related saved news and Radar leads</summary>
+                <div id="workflowNewsRows"></div>
+                <p class="section-note" id="workflowNewsStatus" role="status" hidden></p>
+              </details>
               <div class="share-view" id="workflowChecklistOutput" hidden>
                 <button class="btn" id="copyWorkflowChecklist" type="button">Copy workflow setup checklist</button>
                 <p class="section-note" id="workflowChecklistStatus" role="status" hidden></p>
@@ -6736,6 +6749,126 @@
       }
     }
 
+    // Reverse of the exact task-to-workflow reference mapping. Counts use
+    // the saved collections, not the current headline or tool filters.
+    function workflowNewsRows(filter) {
+      if (!TOOL_WORKFLOWS.has(filter)||!selectToolRows(state.tools,filter).length) return [];
+      const groups=TASK_GROUPS.filter(group=>TASK_WORKFLOW_REFERENCES.get(group.id)===filter);
+      const count=(items,id)=>items.filter(item=>hasMention(taskEvidence(item),id)).length;
+      return groups.map(group=>({task:group.id,label:group.label,
+        radar:count(state.findings,group.id),latest:count(state.headlines,group.id),
+        retained:Array.isArray(state.wireAll)?count(state.wireAll,group.id):null}));
+    }
+
+    function workflowNewsRoute(row,kind) {
+      if (!row||!TASK_GROUPS.some(group=>group.id===row.task)) return "";
+      if (kind==="radar"&&row.radar>0) return makeSharedFragment("radar",{task:row.task});
+      if (kind==="latest"&&row.latest>0) return makeSharedFragment("timeline",{task:row.task});
+      if (kind==="retained"&&(row.retained===null||row.retained>0))
+        return makeSharedFragment("timeline",{task:row.task,scope:"all"});
+      return "";
+    }
+
+    function workflowNewsMarkup(rows) {
+      if (!rows.length) return "";
+      const link=(row,kind,label)=>{
+        const route=workflowNewsRoute(row,kind);
+        return route?`<a class="btn" href="${safeText(route)}" data-workflow-news-task="${row.task}" data-workflow-news-kind="${kind}" data-workflow-news-filter="${safeText(state.toolFilter)}">${safeText(label)}</a>`:
+          `<span class="section-note">${safeText(label)}</span>`;
+      };
+      return `<p class="section-note">Exact recorded task mentions and catalog tags, not verified compatibility with these tools. Counts ignore current search and filters. Opening a view replaces its news filters; your workflow, tool search and comparisons stay selected. Retained Wire loads only if you choose it.</p>
+        ${rows.map(row=>`<div class="source-lookup"><p class="section-note"><b>${safeText(row.label)}</b></p><div class="mention-actions">
+        ${link(row,"radar",`Radar (${row.radar})`)}
+        ${link(row,"latest",`Latest Wire (${row.latest})`)}
+        ${link(row,"retained",row.retained===null?"Load retained Wire (count unknown)":`Retained Wire (${row.retained})`)}
+        </div></div>`).join("")}`;
+    }
+
+    function workflowNewsStatus(message="") {
+      const status=byId("workflowNewsStatus");
+      if(status){status.hidden=!message;status.textContent=message;}
+    }
+
+    function renderWorkflowNews() {
+      const panel=byId("workflowNews"),box=byId("workflowNewsRows");
+      if (!panel||!box) return;
+      const rows=workflowNewsRows(state.toolFilter),markup=workflowNewsMarkup(rows);
+      panel.hidden=!rows.length;
+      if (box.innerHTML===markup) return;
+      const focused=box.contains(document.activeElement)?document.activeElement.dataset:null;
+      box.innerHTML=markup;
+      workflowNewsStatus();
+      if(focused) {
+        const link=[...box.querySelectorAll("[data-workflow-news-task]")].find(el=>el.dataset.workflowNewsTask===focused.workflowNewsTask&&el.dataset.workflowNewsKind===focused.workflowNewsKind&&el.dataset.workflowNewsFilter===focused.workflowNewsFilter);
+        (link||(panel.hidden?byId("toolFilter"):byId("workflowNewsSummary")))?.focus({preventScroll:true});
+      }
+    }
+
+    let workflowNewsVisit=null,workflowNewsResume=null,workflowNewsSerial=0;
+    function workflowNewsAtDestination(record,page=state.page,anchor=activePageAnchor) {
+      return Boolean(record&&page===record.page&&anchor===record.anchor);
+    }
+
+    function startWorkflowNews(filter,task,kind) {
+      if(state.page!=="radar"||activePageAnchor!=="tools"||filter!==state.toolFilter) return false;
+      const row=workflowNewsRows(filter).find(item=>item.task===task),fragment=workflowNewsRoute(row,kind);
+      if(!fragment) return false;
+      const place=parseViewHash(fragment);
+      if(!place?.shared) return false;
+      workflowNewsResume=null;
+      workflowNewsVisit={filter,task,kind,page:place.page,anchor:place.anchor,origin:workflowVisit,focusPending:true};
+      go(fragment.slice(1));
+      return true;
+    }
+
+    function renderWorkflowNewsReturn() {
+      for(const [page,id] of [["radar","radarWorkflowNewsReturn"],["wire","wireWorkflowNewsReturn"]]) {
+        const panel=byId(id);
+        if(!panel) continue;
+        const record=workflowNewsVisit;
+        panel.hidden=page!==state.page||!workflowNewsAtDestination(record);
+        if(!panel.hidden) {
+          const name=TOOL_WORKFLOWS.get(record.filter)?.label||"Workflow guides";
+          panel.querySelector("[data-workflow-news-return-note]").textContent=`Browsing task leads from ${name}. Return to the previous tool search and comparison.`;
+        }
+      }
+    }
+
+    function returnFromWorkflowNews() {
+      if(!workflowNewsAtDestination(workflowNewsVisit))return false;
+      workflowNewsResume=workflowNewsVisit;
+      workflowNewsVisit=null;
+      workflowVisit=workflowNewsResume.origin;
+      renderWorkflowNewsReturn();
+      go("tools");
+      return true;
+    }
+
+    function updateWorkflowNewsRoute(page,anchor) {
+      const serial=++workflowNewsSerial,record=workflowNewsVisit;
+      if(record&&!workflowNewsAtDestination(record,page,anchor))workflowNewsVisit=null;
+      renderWorkflowNewsReturn();
+      if(workflowNewsVisit?.focusPending) {
+        workflowNewsVisit.focusPending=false;
+        requestAnimationFrame(()=>{
+          if(serial===workflowNewsSerial&&workflowNewsAtDestination(record)&&workflowNewsVisit===record)
+            byId(page==="radar"?"feedTitle":"desksTitle")?.focus({preventScroll:true});
+        });
+      }
+      const resume=workflowNewsResume;
+      workflowNewsResume=null;
+      if(resume&&page==="radar"&&anchor==="tools")requestAnimationFrame(()=>{
+        if(serial!==workflowNewsSerial||state.page!=="radar"||activePageAnchor!=="tools")return;
+        renderWorkflowNews();
+        const panel=byId("workflowNews");
+        if(panel&&!panel.hidden)panel.open=true;
+        const link=[...(byId("workflowNewsRows")?.querySelectorAll("[data-workflow-news-task]")||[])].find(el=>el.dataset.workflowNewsTask===resume.task&&el.dataset.workflowNewsKind===resume.kind&&el.dataset.workflowNewsFilter===resume.filter);
+        const target=link||(panel&&!panel.hidden?byId("workflowNewsSummary"):byId("toolFilter"));
+        target?.focus({preventScroll:true});target?.scrollIntoView({block:"center"});
+        if(!link) workflowNewsStatus("Returned to the workflow. That task view is no longer available.");
+      });
+    }
+
     function renderTools() {
       updateViewCopyContext("tools");
       const query=state.toolQuery;
@@ -6770,6 +6903,7 @@
       }
       renderToolComparison(tools);
       renderWorkflowReturnPanel();
+      renderWorkflowNews();
     }
 
     /* ---------- Sources page ---------- */
@@ -8158,6 +8292,7 @@
       if (target) target.scrollIntoView({ block: "start" });
       else window.scrollTo(0, 0);
       updateWorkflowVisitRoute(page,anchor);
+      updateWorkflowNewsRoute(page,anchor);
     }
 
     function route() {
@@ -8817,6 +8952,7 @@
     function bindEvents() {
       byId("closeFinding").addEventListener("click", () => byId("findingDialog").close());
       byId("returnWorkflowOrigin").addEventListener("click", returnFromWorkflow);
+      document.querySelectorAll("[data-return-workflow-news]").forEach(button=>button.addEventListener("click",returnFromWorkflowNews));
       byId("refreshFinding").addEventListener("click", refreshActiveDetail);
       byId("findingDialog").addEventListener("close", closeDetailState);
       byId("copyWireReadingList").addEventListener("click",()=>void copyWireReadingList());
@@ -8853,6 +8989,14 @@
         (target || els.feedTitle).scrollIntoView({block:"center"});
       });
       document.addEventListener("click", event => {
+        const newsLink=event.target.closest("a[data-workflow-news-task]");
+        if(newsLink&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){
+          event.preventDefault();
+          const {workflowNewsFilter,workflowNewsTask,workflowNewsKind}=newsLink.dataset;
+          if(!startWorkflowNews(workflowNewsFilter,workflowNewsTask,workflowNewsKind))
+            workflowNewsStatus("That task view changed or is no longer available. Choose a current view.");
+          return;
+        }
         const workflowLink=event.target.closest("a[data-workflow-reference]");
         if (workflowLink&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey) {
           event.preventDefault();
