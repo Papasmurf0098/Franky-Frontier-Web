@@ -22,7 +22,7 @@ class ToolsShelfConfig(unittest.TestCase):
         store.seed_tools(tools,"2026-12-31")
         self.assertEqual(store.dashboard_data()["foundationalTools"],first)
         self.assertTrue({"jan-desktop","draw-things","local-code","jan-agent","aider"} <= ids)
-        self.assertEqual(len(first),35)
+        self.assertEqual(len(first),37)
         inspector=next(t for t in first if t["tool_id"]=="mcp-inspector")
         self.assertIn("https://github.com/modelcontextprotocol/inspector",inspector["why_foundational"])
         self.assertIn("Configured services",inspector["why_foundational"])
@@ -122,7 +122,7 @@ class ToolsShelfUI(unittest.TestCase):
             assert.deepEqual(selectToolRows(tools,"category:Speech").map(x=>x.id),["a","b"]);
             assert.equal(selectToolRows(tools,"category:Missing").length,0);
             assert.deepEqual(toolFilterChoices(tools,"category:Missing"),[
-             ["All tools (4)",""],["Local-capable (2)","mode:local"],["Configured release channel (0)","mode:releases"],["Documented local connections (0)","mode:connections"],
+             ["All tools (4)",""],["Local-capable (2)","mode:local"],["Configured release channel (0)","mode:releases"],["Documented setup connections (0)","mode:connections"],
              ["Automation (1)","category:Automation"],["Local models (1)","category:Local models"],
              ["Speech (2)","category:Speech"],["Missing (not on this edition’s shelf)","category:Missing"]
             ]);

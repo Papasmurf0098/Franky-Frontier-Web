@@ -6162,7 +6162,9 @@
       ["No-code","effort:no-code",["No-code"]],
       ["Low-code","effort:low-code",["Low-code"]],
       ["Code","effort:code",["Code"]],
-      ["Preview/nightly","stage:preview",["Preview/nightly"]]
+      ["Preview/nightly","stage:preview",["Preview/nightly"]],
+      ["Remote agent host","execution:remote-host",["Remote agent host"]],
+      ["Remote agent control","execution:remote-control",["Remote agent control"]]
     ];
 
     function matchesToolAccess(tool, filter) {
@@ -6221,7 +6223,12 @@
       ["workflow:agents",{label:"Local coding and agents",roles:[
         ["qwen-code","Terminal coding client"],["aider","Git-aware coding client and review"],["jan-agent","Preview terminal agent (separate model provider)"],["local-code","Permitted local workspace and agent runtime"],
         ["hermes-agent","Configurable agent runtime"],["open-interpreter-rust","Terminal agent"],
-        ["llm-cli","Repeatable model prompts and scripting"],["mcp-inspector","Inspect and test MCP tools"]]}],
+        ["llm-cli","Repeatable model prompts and scripting"],["mcp-inspector","Inspect and test MCP tools"],
+        ["bionic-desktop","Coding and document agent; choose execution and permissions"]]}],
+      ["workflow:remote-agents",{label:"Remote agent control",roles:[
+        ["bionic-desktop","Linked desktop agent host or controller"],
+        ["llmster","Compatible opt-in headless agent host"],
+        ["bionic-ios","Phone controller for a linked host, not on-phone agent execution"]]}],
       ["workflow:model-serving",{label:"Local model serving",roles:[
         ["ollama","Local model runner with optional cloud modes"],["lm-studio","Desktop model management and local API server"],
         ["llmster","Standalone headless model-serving daemon"],["lm-studio-cli","Manage models, server and daemon lifecycle; not a separate engine"],
@@ -6233,7 +6240,8 @@
 
     function toolWorkflowNote(filter) {
       const group=TOOL_WORKFLOWS.get(filter);
-      return group?group.label+": separate roles and alternatives, not a tested pipeline. Check each tool, model, data permissions and setup.":
+      return group?group.label+": separate roles and alternatives, not a tested pipeline. Check each tool, model, data permissions and setup."+
+        (filter==="workflow:remote-agents"?" Remote projects execute on the permitted, reachable linked host, not the phone. Model inference location is a separate choice.":""):
         "Choose a workflow for curated starting points across tool categories.";
     }
     function workflowRole(tool,filter) {
@@ -6268,7 +6276,7 @@
         [`All tools (${pool.length})`, ""],
         [`Local-capable (${pool.filter(localCapableTool).length})`, "mode:local"],
         [`Configured release channel (${pool.filter(configuredToolReleaseSource).length})`, "mode:releases"],
-        [`Documented local connections (${pool.filter(tool=>toolConnectionRows(tool).length>0).length})`, "mode:connections"],
+        [`Documented setup connections (${pool.filter(tool=>toolConnectionRows(tool).length>0).length})`, "mode:connections"],
         ...[...TOOL_WORKFLOWS].filter(([key])=>key===current||selectToolRows(tools,key).length).map(([key,group])=>
           [`Workflow: ${group.label} (${selectToolRows(tools,key,access,query).length})`,key]),
         ...categories.map(category => [`${category} (${pool.filter(tool => tool.category === category).length})`, `category:${category}`])
@@ -6303,7 +6311,7 @@
       ["chatgpt","ChatGPT"], ["claude","Claude"], ["gemini","Gemini"], ["zapier","Zapier"],
       ["hugging-face","Hugging Face"], ["ollama","Ollama"], ["lm-studio","LM Studio"], ["llmster","llmster"], ["lm-studio-cli","LM Studio CLI"], ["whisper","Whisper"],
       ["fish-speech","Fish Audio"], ["mlx-audio","MLX Audio"], ["transformers-js","Transformers.js"], ["n8n","n8n"],
-      ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"], ["llm-cli","LLM CLI"], ["open-interpreter-rust","Open Interpreter"], ["omlx","oMLX"], ["mlx-vlm","MLX-VLM"], ["docling","Docling"], ["qwen-code","Qwen Code"], ["llama-cpp","llama.cpp"], ["open-webui","Open WebUI"], ["comfyui","ComfyUI"], ["mlx-lm","MLX-LM"], ["whisper-cpp","whisper.cpp"], ["jan-desktop","Jan Desktop"], ["draw-things","Draw Things"], ["local-code","Local Code"], ["jan-agent","Jan Agent"]
+      ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"], ["llm-cli","LLM CLI"], ["open-interpreter-rust","Open Interpreter"], ["omlx","oMLX"], ["mlx-vlm","MLX-VLM"], ["docling","Docling"], ["qwen-code","Qwen Code"], ["llama-cpp","llama.cpp"], ["open-webui","Open WebUI"], ["comfyui","ComfyUI"], ["mlx-lm","MLX-LM"], ["whisper-cpp","whisper.cpp"], ["jan-desktop","Jan Desktop"], ["draw-things","Draw Things"], ["local-code","Local Code"], ["jan-agent","Jan Agent"], ["bionic-desktop","LM Studio Bionic"], ["bionic-ios","Bionic for iOS"]
     ]);
     const TOOL_RELEASE_SOURCES = new Map([["lm-studio","LM Studio Stable Changelog"],["piper","Piper Releases"],["mcp-inspector","MCP Inspector Releases"],["mlx-audio","MLX Audio Releases"],["hermes-agent","Hermes Agent Stable Releases"],["pocketpal","PocketPal AI Releases"],["anythingllm","AnythingLLM Releases"],["ollama","Ollama Releases"],["llm-cli","LLM CLI Releases"],["open-interpreter-rust","Open Interpreter Rust Releases"],["omlx","oMLX Releases"],["mlx-vlm","MLX-VLM Releases"],["docling","Docling Releases"],["qwen-code","Qwen Code Releases"],["open-webui","Open WebUI Releases"],["comfyui","ComfyUI Releases"]]);
 
@@ -6330,7 +6338,7 @@
     }
 
     // Shared publisher coverage is explicitly separate from exact release channels.
-    const TOOL_ANNOUNCEMENT_SOURCES=new Map([["draw-things","Draw Things Announcements"],["local-code","Draw Things Announcements"]]);
+    const TOOL_ANNOUNCEMENT_SOURCES=new Map([["draw-things","Draw Things Announcements"],["local-code","Draw Things Announcements"],["lm-studio","LM Studio Announcements"],["bionic-desktop","LM Studio Announcements"],["bionic-ios","LM Studio Announcements"]]);
     function announcementGuidesForSource(source) {
       if(!source||!state.sources.some(row=>row.name===source))return [];
       return [...TOOL_ANNOUNCEMENT_SOURCES].filter(([,name])=>name===source).map(([id])=>exactTool(id)).filter(Boolean);
@@ -6380,6 +6388,9 @@
 
     // Exact documented integration pairs, not inferred from product keywords.
     const TOOL_CONNECTIONS = [
+      {client:"bionic-ios",provider:"bionic-desktop",kind:"remote-agent",detail:"Remote agent control via LM Link; sign in on both devices and explicitly permit control on the reachable desktop host. Project files and commands are on that host, not the phone.",docs:"https://lmstudio.ai/blog/bionic-ios"},
+      {client:"bionic-ios",provider:"llmster",kind:"remote-agent",detail:"The iOS launch documents pairing with a compatible headless llmster agent host. Remote agent control and host permissions must be enabled; do not infer that every daemon version supports it.",docs:"https://lmstudio.ai/blog/bionic-ios"},
+      {client:"bionic-desktop",provider:"lm-studio",detail:"Publisher documents local model inference via running LM Studio desktop in Bionic 1.1.8 release notes, requiring LM Studio 0.4.26 or newer. Verify current compatible versions and model selection; not remote agent control.",docs:"https://lmstudio.ai/changelog/bionic-v1.1.8"},
       {client:"lm-studio-cli",provider:"lm-studio",detail:"Official local control CLI included with the desktop GUI; manage models and HTTP serving, not an inference engine. Daemon down does not stop the GUI.",docs:"https://lmstudio.ai/docs/app/basics/lmstudio-vs-llmster-vs-lms"},
       {client:"lm-studio-cli",provider:"llmster",detail:"Official CLI controls the standalone daemon and its model lifecycle; explicitly unload models or stop the server and daemon as appropriate. Not an inference engine.",docs:"https://lmstudio.ai/docs/developer/core/headless"},
       {client:"qwen-code",provider:"ollama",detail:"Configure Qwen Code with the documented compatible local Ollama server endpoint and supported model; model tool use varies.",docs:"https://qwenlm.github.io/qwen-code-docs/en/users/configuration/model-providers/"},
@@ -6413,7 +6424,7 @@
     function toolConnectionMarkup(tool) {
       const rows=toolConnectionRows(tool);
       return !rows.length?"":`<div class="tool-connections">
-        <p class="tool-access"><b>Documented local connections</b> · setup required; not a hardware, privacy or availability guarantee.</p>
+        <p class="tool-access"><b>${rows.some(row=>row.kind==="remote-agent")?"Documented setup connections (including remote agent control)":"Documented local connections"}</b> · setup required; not a hardware, privacy or availability guarantee.</p>
         ${rows.map(row=>`<div class="tool-connection">
           <p class="tool-use"><b>${safeText(row.clientName)} → ${safeText(row.providerName)}</b> · ${safeText(row.detail)}</p>
           <button class="btn tool-news-action" type="button" data-tool-related="${safeText(row.target.id)}" title="Show this tool; only incompatible tool filters clear">Show ${safeText(row.target.name)}</button>
@@ -6506,12 +6517,12 @@
     function toolCompareFields(tool) {
       const releases=toolReleasePreview(tool),connections=toolConnectionRows(tool);
       const releaseText=releases?`${releases.source} · ${releases.wire} latest Wire · ${releases.retained===undefined?"retained count unavailable":releases.retained+" retained"} (recorded source name, not availability)`:"No mapped release channel in this edition";
-      const connected=connections.map(row=>`${row.clientName} → ${row.providerName}`).join(" · ");
+      const connected=connections.map(row=>`${row.clientName} → ${row.providerName}${row.kind==="remote-agent"?" (remote agent control)":""}`).join(" · ");
       const lead=toolReleaseLead(tool),implementation=toolImplementation(tool);
       return [["Tool type",tool.category],["Curated use",tool.useCase],["Recorded setup labels",tool.access],
         ["Guide and caveats",tool.why],["Configured release tracking",releaseText],
         ...(lead?[["Most recent recorded release headline",`${displayHeadline(lead.item)} · ${lead.date} · ${lead.scope}; not a verified latest version`]]:[]),
-        ["Documented local connections",connected||"No curated connection recorded; not proof none exists"],
+        [connections.some(row=>row.kind==="remote-agent")?"Documented setup connections":"Documented local connections",connected||"No curated connection recorded; not proof none exists"],
         ...(implementation?[["Separate implementation",implementation.detail]]:[])];
     }
 
@@ -6629,7 +6640,7 @@
         ${tool.access ? `<p class="tool-access">${safeText(tool.access)}</p>` : ""}
         ${workflowRole(tool,filter)?`<p class="tool-access">Workflow role: ${safeText(workflowRole(tool,filter))}</p>`:""}
         ${ambiguous?`<p class="tool-access">Ambiguous tool ID; exact guide actions unavailable in this edition.</p>`:""}
-        ${connectionCount ? `<p class="tool-access">${connectionCount} documented local connection${connectionCount===1?"":"s"}</p>` : ""}
+        ${connectionCount ? `<p class="tool-access">${connectionCount} documented ${toolConnectionRows(tool).some(row=>row.kind==="remote-agent")?"setup":"local"} connection${connectionCount===1?"":"s"}</p>` : ""}
         ${toolCompareButtons(tool)}
         ${tool.why || news || releases || announcements || connections || setup || implementation || shareable ? `<details class="tool-detail" data-tool-id="${safeText(tool.id)}"><summary>Why this tool / news</summary>
           ${tool.why ? `<p class="tool-use">${safeText(tool.why)}</p>` : ""}
@@ -6716,7 +6727,7 @@
         if(seen.has(key))continue;
         seen.add(key);
         const outside=!visible.has(row.client)||!visible.has(row.provider);
-        connections.push(`${shortlistLine(row.clientName)} → ${shortlistLine(row.providerName)}${outside?" (related guide outside visible guides)":""}: ${row.docs}`);
+        connections.push(`${shortlistLine(row.clientName)} → ${shortlistLine(row.providerName)}${row.kind==="remote-agent"?" (remote agent control)":""}${outside?" (related guide outside visible guides)":""}: ${row.docs}`);
       }
       if(connections.length)lines.push("","Documented setup connections (optional; not automatically required or tested):",...connections.map(line=>"    "+line));
       return {count:rows.length,text:lines.join("\n")};

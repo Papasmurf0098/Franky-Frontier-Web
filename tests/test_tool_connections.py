@@ -65,7 +65,7 @@ class DocumentedToolConnections(unittest.TestCase):
           assert.equal(TOOL_NEWS_TERMS.get("llama-cpp"),"llama.cpp");
           assert.equal(TOOL_RELEASE_SOURCES.has("llama-cpp"),false);
           assert.deepEqual(selectToolRows(state.tools,"mode:connections").map(x=>x.id),["llama-cpp","open-interpreter-rust"]);
-          assert.deepEqual(toolFilterChoices(state.tools,"","device:laptop","llama.cpp").find(x=>x[1]==="mode:connections"),["Documented local connections (1)","mode:connections"]);
+          assert.deepEqual(toolFilterChoices(state.tools,"","device:laptop","llama.cpp").find(x=>x[1]==="mode:connections"),["Documented setup connections (1)","mode:connections"]);
           assert.deepEqual(relatedToolFilters(interpreter,"mode:connections","device:laptop","llama.cpp"),{filter:"mode:connections",access:"device:laptop",query:""});
           assert.match(toolCard(llama),/1 documented local connection/);
           assert.doesNotMatch(toolCard(other),/documented local connection/);

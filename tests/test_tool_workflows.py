@@ -34,7 +34,8 @@ class ToolWorkflows(unittest.TestCase):
         import json
         rows=[{"id":t["tool_id"],"name":t["tool_name"],"access":t["accessibility"]} for t in load_tools(Path(__file__).resolve().parents[1]/"config/foundational_tools.json")]
         self.check(f"state.tools={json.dumps(rows)};"+r"""
-          assert.equal(TOOL_WORKFLOWS.size,6);
+          assert.equal(TOOL_WORKFLOWS.size,7);
+          assert.deepEqual(selectToolRows(state.tools,"workflow:remote-agents","device:phone").map(x=>x.id),["bionic-ios"]);
           for(const [filter,group] of TOOL_WORKFLOWS){
             assert.equal(selectToolRows(state.tools,filter).length,group.roles.length);
             assert.equal(new Set(group.roles.map(([id])=>id)).size,group.roles.length);
