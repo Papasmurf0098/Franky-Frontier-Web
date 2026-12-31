@@ -299,6 +299,7 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
             "text": "",
             "url": url,
             "feed_updated": entry.get("feed_updated", ""),
+            "feed_category": entry.get("feed_category", ""),
             "published": entry["published"],
             "published_at": entry.get("published_at", ""),
             "published_source": "feed:entry" if entry["published"] else "unknown",
@@ -609,6 +610,12 @@ def _save_headline(conn, entry: Dict, run_id: str, now: datetime) -> bool:
     url = item["url"]
     summary = _shorten(item["description"], WIRE_SUMMARY_LIMIT)
     signal = item.get("signal", "") or _feed_date_note(item)
+    # Keep the publisher's explicit content format on the Wire without a schema
+    # change or arbitrary feed text. It is not a release/availability claim.
+    formats = {"publisher_webinar": "webinar", "publisher_demo": "demonstration", "publisher_guide": "guide"}
+    labels = [label for flag, label in formats.items() if flag in entry.get("assessment", {}).get("flags", [])]
+    if source.get("name") == "OpenAI News" and len(labels) == 1:
+        signal = " · ".join(part for part in (signal, "Publisher RSS format: " + labels[0]) if part)
     known = conn.execute("SELECT source_name FROM headlines WHERE url = ?", (url,)).fetchone()
     if known:
         # The first source to report a page keeps it, the same rule the findings follow.
