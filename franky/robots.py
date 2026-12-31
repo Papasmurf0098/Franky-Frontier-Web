@@ -20,6 +20,10 @@ _AGENT = re.compile(r"(?:[A-Za-z_-]+|\*)\Z")
 _FIELD = re.compile(r"[A-Za-z][A-Za-z0-9_-]*\Z")
 
 
+class RobotsParseError(ValueError):
+    """A fixed, publisher-text-free diagnostic for a rejected policy."""
+
+
 def _encoded_octet(value: int) -> str:
     # Distinguish encoded reserved octets from real URL separators. One
     # character per octet also prevents a wildcard matching half of %HH.
@@ -34,12 +38,12 @@ def _normalize(value: str, pattern: bool = False) -> str:
         if char == "%":
             pair = value[i+1:i+3]
             if len(pair) != 2 or any(digit not in _HEX for digit in pair):
-                raise ValueError("invalid percent escape in robots path")
+                raise RobotsParseError("invalid percent escape in robots path")
             result.append(_encoded_octet(int(pair, 16)))
             i += 3
             continue
         if ord(char) < 32 or ord(char) == 127:
-            raise ValueError("invalid control in robots path")
+            raise RobotsParseError("invalid control in robots path")
         if char in _RAW_URL or (pattern and char == "*"):
             result.append(char)
         else:
@@ -100,11 +104,11 @@ class RobotsPolicy:
     @classmethod
     def parse(cls, body: bytes) -> RobotsPolicy:
         if len(body) > MAX_ROBOTS_BYTES:
-            raise ValueError("robots.txt exceeds bounded size")
+            raise RobotsParseError("robots.txt exceeds bounded size")
         text = body.decode("utf-8-sig", "strict")
         # A challenge/error document must not become an empty allow policy.
         if text.lstrip().startswith(("<", "{", "[")) or any(ord(c) < 32 and c not in "\t\r\n" for c in text):
-            raise ValueError("robots.txt is not a plain rules document")
+            raise RobotsParseError("robots.txt is not a plain rules document")
         groups = []
         agents = []
         rules = []
@@ -117,18 +121,18 @@ class RobotsPolicy:
                 continue
             noncomment = True
             if line.startswith(("<", "{", "[")):
-                raise ValueError("robots.txt contains an unexpected document")
+                raise RobotsParseError("robots.txt contains an unexpected document")
             field, sep, value = line.partition(":")
             field, value = field.strip().lower(), value.strip()
             if not sep or not _FIELD.fullmatch(field):
                 # Malformed recognized directives are ambiguous; do not turn
                 # a possible denial into permission.
                 if line.lower().startswith(("user-agent", "allow", "disallow")):
-                    raise ValueError("robots.txt contains malformed directive")
+                    raise RobotsParseError("robots.txt contains malformed directive")
                 continue
             if field == "user-agent":
                 if not _AGENT.fullmatch(value):
-                    raise ValueError("robots.txt contains invalid user-agent")
+                    raise RobotsParseError("robots.txt contains invalid user-agent")
                 meaningful = True
                 if seen_rule:
                     groups.append((tuple(agents), tuple(rules)))
@@ -141,7 +145,7 @@ class RobotsPolicy:
                 if not value:
                     continue
                 if not value.startswith("/") or any(c.isspace() for c in value):
-                    raise ValueError("robots.txt contains invalid rule path")
+                    raise RobotsParseError("robots.txt contains invalid rule path")
                 anchored = value.endswith("$")
                 path = _normalize(value[:-1] if anchored else value, pattern=True)
                 rules.append(_Rule(field == "allow", path, anchored))
@@ -150,7 +154,7 @@ class RobotsPolicy:
         if agents:
             groups.append((tuple(agents), tuple(rules)))
         if noncomment and not meaningful:
-            raise ValueError("robots.txt contains no recognizable rules")
+            raise RobotsParseError("robots.txt contains no recognizable rules")
         return cls(tuple(groups))
 
     def can_fetch(self, agent: str, url: str) -> bool:

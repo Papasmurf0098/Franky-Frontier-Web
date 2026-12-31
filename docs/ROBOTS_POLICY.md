@@ -65,3 +65,30 @@ fresh fetcher, other-source redirect to deferred authority, legacy and
 invalid saved waits, partial feed article on a different authority,
 exact expiry and public eligibility. Full suites and actual saved-state
 build comparisons recorded in PR review notes.
+
+## Diagnose strict-policy coverage failures (2026-12-31)
+
+Natural scheduled run 53007812319 published edition FF-2026-12-31-172352
+at 17:23 UTC after a scheduling gap. Its 21 due sources yielded six
+successful reads, two unchanged responses and 13 refusals, all reported
+with the same generic parser error. All 13 had previously been read or
+confirmed unchanged before PR #16. The exact rejection category per
+publisher is not recorded; this is not evidence that a feed is allowed.
+
+The parser now emits only fixed, authored refusal diagnoses (invalid
+UTF-8, user-agent token, malformed directive, invalid path or percent
+escape, unexpected/non-rules document, unrecognized document). No
+publisher text, malformed input or decoder exception detail is copied to
+public source health. The existing failure cache, per-source retry,
+status, redirect checks, rule matching and denial decisions are unchanged.
+[RFC 9309 §2.3.1.5](https://www.rfc-editor.org/rfc/rfc9309.html#section-2.3.1.5)
+provides parse-error guidance; this project intentionally remains more
+conservative when permission is uncertain. No policy bypass, new source
+request or production scan was performed.
+
+Tests: eight rejected loopback policy shapes are distinct and cached, each
+with zero feed requests; saved source health preserves the safe reason and
+omits the source marker. Existing valid/invalid policy and redirect tests
+remain unchanged. Next: observe naturally eligible policy checks, not
+repeated or forced publisher requests, and investigate the actual category
+before proposing any further parser change.

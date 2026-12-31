@@ -29,7 +29,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 from .parsing import web_url_parts
 from .parsing import URL_PATH_SAFE
 from .timeutil import iso
-from .robots import MAX_ROBOTS_BYTES, RobotsPolicy
+from .robots import MAX_ROBOTS_BYTES, RobotsParseError, RobotsPolicy
 
 USER_AGENT = "FrankyFrontier/0.1 (personal news scanner)"
 ROBOTS_AGENT = "FrankyFrontier"
@@ -317,7 +317,13 @@ class Fetcher:
                     raise FetchError("robots.txt incomplete or inconsistent response")
             try:
                 return RobotsPolicy.parse(body)
-            except (UnicodeError, ValueError) as exc:
+            except UnicodeError as exc:
+                # Decoder errors can include untrusted bytes. Never echo them.
+                raise FetchError("robots.txt could not be interpreted safely: invalid UTF-8") from exc
+            except RobotsParseError as exc:
+                # Only fixed parser-authored diagnostics, not raw directive text.
+                raise FetchError("robots.txt could not be interpreted safely: %s" % exc) from exc
+            except ValueError as exc:
                 raise FetchError("robots.txt could not be interpreted safely") from exc
         except urllib.error.HTTPError as exc:
             exc.close()
