@@ -22,6 +22,7 @@ from typing import Dict, List, Optional, Tuple
 from . import scoring
 from .adapters import ADAPTERS, AdapterError
 from .fetcher import FetchError, Fetcher, RobotsBlocked, host_in_domain, site_domain
+from .lm_studio_changelog import LISTING as LM_CHANGELOG_URL, NAME as LM_CHANGELOG_NAME, parse_changelog
 from .parsing import FeedError, canonical_url, external_url, key_sentences, looks_like_feed, parse_feed, parse_page, web_url_parts
 from .report import render_report
 from .scoring import assess, freshness_evidence, has_any, similarity
@@ -100,8 +101,13 @@ def load_sources(path: Path) -> List[Dict]:
             value = source.get(key, default)
             if not isinstance(value, int) or isinstance(value, bool) or value < 1:
                 raise ConfigError("source %s needs %s to be a whole number above 0" % (name, key))
-        if source["kind"] not in ("feed", "page", "api"):
+        if source["kind"] not in ("feed", "page", "api", "lm_studio_changelog"):
             raise ConfigError("source %s has unknown kind %s" % (name, source["kind"]))
+        if source["kind"] == "lm_studio_changelog" and (
+                source["url"] != LM_CHANGELOG_URL or name != LM_CHANGELOG_NAME or
+                source.get("wire_only") is not True or source.get("read_articles") is not False or
+                source.get("max_items", 8) > 3 or source.get("cadence_hours", 24) < 24):
+            raise ConfigError("LM Studio changelog requires the exact official URL/name, Wire-only, no article reads, daily cadence and at most three versions")
         if source["kind"] == "api" and source.get("adapter") not in ADAPTERS:
             raise ConfigError("source %s needs an adapter, one of: %s" % (name, ", ".join(sorted(ADAPTERS))))
         for key in ("require_keywords", "exclude_keywords"):
@@ -485,6 +491,42 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
     }
 
 
+def _collect_lm_changelog(source: Dict, text: str, final_url: str, store: Store, today: date) -> Dict:
+    if final_url != LM_CHANGELOG_URL:
+        raise FeedError("LM Studio changelog redirected away from its exact stable listing")
+    rows, rejected = parse_changelog(text, today)
+    if not rows:
+        raise FeedError("LM Studio changelog had no valid stable version cards")
+    # The source date is the publisher-listed build date, not the original
+    # version release date. The first Wire event date is immutable; newer
+    # builds update the title/summary plus explicit latest build date signal.
+    with store.reader() as conn:
+        prior = {row["url"]: dict(row) for row in conn.execute(
+            "SELECT url, headline, signal FROM headlines WHERE source_name = ?", (LM_CHANGELOG_NAME,))}
+    items = []
+    cutoff = (today - timedelta(days=scoring.MAX_FRESHNESS_DAYS)).isoformat()
+    candidates = [row for row in rows if row["published"] >= cutoff][:source.get("max_items", 3)]
+    for row in candidates:
+        url, title, day = row["link"], row["title"], row["published"]
+        old = prior.get(url)
+        if old:
+            build_match = re.search(r"\(Build ([1-9][0-9]{0,5})\)$", old["headline"])
+            date_match = re.search(r"Publisher listing: Build [1-9][0-9]{0,5} dated ([0-9]{4}-[0-9]{2}-[0-9]{2})", old["signal"])
+            if (build_match and row["build"] < int(build_match[1])) or (date_match and day < date_match[1]):
+                continue
+        mark, seen, promote_wire, recover_stale, skip = _feed_candidate_state(source, store, row, url, today)
+        if skip or (seen and seen["outcome"] == "wire" and not old):
+            # Already-retained version aged out; do not recapture its URL as a new release.
+            continue
+        items.append({"title": title, "description": row["summary"], "text": "", "url": url,
+                      "published": day, "published_at": "", "published_source": "changelog:listed_build_day",
+                      "signal": f"Publisher listing: Build {row['build']} dated {day}. First recorded build date retained; builds share this version URL. Not first release timestamp.",
+                      "status": "updated" if seen and not recover_stale else "new",
+                      "fingerprint": mark, "promote_wire": False})
+    return {"items": items, "seen": len(rows), "article_errors": 0, "first_error": "",
+            "deferred": rejected, "invalid_links": 0, "off_domain": 0, "changelog_rejected": rejected}
+
+
 def _collect_page(source: Dict, text: str, final_url: str, domain: str, store: Store, fetcher: Fetcher, force: bool) -> Dict:
     listing = parse_page(text, final_url)
     include = re.compile(source["article_path"])
@@ -593,6 +635,9 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
         if source["kind"] == "api":
             # No results is a normal answer here, unlike a feed or page with nothing readable.
             collected = _collect_api(source, fetched.text, store, today=today or now.astimezone().date())
+        elif source["kind"] == "lm_studio_changelog":
+            collected = _collect_lm_changelog(source, fetched.text, fetched.final_url, store,
+                                              today or now.astimezone().date())
         elif source["kind"] == "feed" or looks_like_feed(fetched.text):
             collected = _collect_feed(source, fetched.text, fetched.final_url, domain, store, fetcher,
                                       today=today or now.astimezone().date())
@@ -615,6 +660,8 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
             # Otherwise the next scan gets a 304 and never retries what failed here.
             result.update(etag="", last_modified="")
         notes = []
+        if collected.get("changelog_rejected"):
+            notes.append("%d invalid or ambiguous LM Studio changelog cards omitted" % collected["changelog_rejected"])
         if collected.get("recent_gap_candidates"):
             notes.append("%d recent unseen feed candidates selected beyond the quiet cap" % collected["recent_gap_candidates"])
         if collected["article_errors"]:

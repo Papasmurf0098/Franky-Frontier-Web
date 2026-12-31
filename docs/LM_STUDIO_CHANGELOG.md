@@ -1,0 +1,19 @@
+# LM Studio stable changelog (2026-12-31)
+
+[Issue #46](https://github.com/Papasmurf0098/Franky-Frontier-Web/issues/46), [official listing](https://lmstudio.ai/changelog/lmstudio) and [exact 0.4.32 version page](https://lmstudio.ai/changelog/lmstudio/lmstudio-v0.4.32). Previous research made two robots-respecting bounded reads; this development round reused the captured HTML, no new publisher requests.
+
+## Scope and design
+
+One daily conditional request to the exact stable desktop changelog, no version/article requests, no preview/Bionic source or invented link. A dedicated adapter validates exact same-origin version permalink with 3 whole-number version components, matching card anchor and H2 title, dedicated plain calendar date field, explicit newest build and descending distinct build labels. Ignore scripts and templates outside cards; reject malformed/nested/ambiguous cards, invalid/future dates, foreign/credential/query links and oversized inputs; at most 24 cards, bounded nodes/depth/text per card. A valid card's short summary uses only its latest build section, not prior build notes. Valid partial listings report rejected cards and clear validators so the next eligible check retries rather than accepting a stale 304; zero valid cards is an error.
+
+Wire-only, maximum three versions per daily read, standard freshness/seen/robots/retry and conditional response safeguards. No scoring/watchlist change. Version URL is the identity. Save source-event day as the first recorded publisher-listed build day (not first release date, not capture timestamp). Later higher builds on the same permalink update the title/summary/signal in the existing retained record, leave first day/run ID/capture unchanged, count zero new headlines, and explicitly display the current publisher-listed build day. A lower build or earlier listed date does not regress evidence. Previously retained Wire versions that aged out are not recaptured as new versions; a valid old card cannot take a recent candidate slot. The original body of old builds is not a saved version history. A new genuine version permalink may create one new headline.
+
+The companion dashboard review change recognizes the exact source as an official release channel, labels dates “First saved build date,” and links the desktop guide to this source. It does not label llmster or lms as separately tracked release products; actual current latest version is not verified by a retained headline.
+
+## Verified replay
+
+Actual untouched listing response from prior 04:00 UTC research: 78,661 UTF-8 bytes, 10 valid, zero rejected, versions 0.4.32 through 0.4.23. Three newest eligible version records in disposable state: 0.4.32 Build 3 Dec 19, 0.4.31 Build 1 Dec 9, 0.4.30 Build 2 Dec 5. First scan 3 Wire, 0 Radar, 0 Watchlist; next-day identical replay 0 new Wire. Exactly two simulated listing requests, no version-page fetches. Disposable build with current config: 83 sources, 35 guides, 3 new Wire headlines. No production scan or state change.
+
+Synthetic regression coverage: exact card title/path/date/build association, foreign/preview/Bionic/nested/scripts/duplicate/future rejection, bounds, immutable source config, cap, zero-duplicate replay, higher-build update without recapture, earlier build ignored, aged-out version not reintroduced, conditional 304, partial invalid card clears validators, wrong redirect rejected. Companion UI tests exact source/date/guide scope and source label when later observed.
+
+Simulated DOM using the three-record disposable edition in both UTC and America/New_York verified exact desktop-guide source counts, first-saved-build date and Build 3 headline, explicit retained release browsing, exact release-event filter count of three and return to the desktop guide. One base data request, one deliberate optional archive request, zero DOM errors. Not physical iPhone testing or live publication.
