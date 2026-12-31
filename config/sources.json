@@ -146,6 +146,25 @@
       "negative_keywords": []
     },
     {
+      "name": "LM Studio Announcements",
+      "company": "LM Studio",
+      "url": "https://lmstudio.ai/rss.xml",
+      "kind": "feed",
+      "enabled": true,
+      "trust_tier": "Tier 1",
+      "desk": "Builders",
+      "wire_only": true,
+      "read_articles": false,
+      "category": "Model / Tool Launches",
+      "cadence_hours": 24,
+      "max_items": 3,
+      "device_access": "Both",
+      "technical_barrier": "Low-code",
+      "positive_keywords": [],
+      "negative_keywords": [],
+      "feed_link_pattern": "https://lmstudio\\.ai/blog/[A-Za-z0-9-]+/?"
+    },
+    {
       "name": "Draw Things Announcements",
       "company": "Draw Things",
       "url": "https://releases.drawthings.ai/feed",
