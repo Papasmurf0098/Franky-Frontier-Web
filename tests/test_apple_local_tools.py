@@ -11,7 +11,7 @@ class AppleLocalTools(unittest.TestCase):
     def test_three_distinct_tools_with_specific_setup_and_privacy_caveats(self):
         tools={t["tool_id"]:t for t in load_tools(BASE/"config/foundational_tools.json")}
         jan=tools["jan-desktop"];draw=tools["draw-things"];code=tools["local-code"]
-        self.assertEqual(jan["accessibility"],"Laptop | No-code | Runs locally")
+        self.assertEqual(jan["accessibility"],"Laptop | No-code | Runs locally | GGUF models | MLX models")
         self.assertIn("Apple Silicon",jan["why_foundational"])
         self.assertIn("GGUF",jan["why_foundational"]);self.assertIn("MLX",jan["why_foundational"])
         self.assertIn("https://docs.jan.ai/desktop",jan["why_foundational"])

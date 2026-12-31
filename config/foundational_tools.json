@@ -47,16 +47,16 @@
       "tool_name": "Ollama",
       "category": "Local models",
       "core_use_case": "Run open models on your own laptop",
-      "accessibility": "Laptop | Low-code | Runs locally",
-      "why_foundational": "A local model runner with optional cloud features. Choose a local model and check its memory, license and runtime requirements. The local API needs no API key; keep it bound to localhost unless secured appropriately. Disable cloud features for local-only mode; even a localhost client can select a cloud model. Review the model name and network settings.\nSetup reference: Local-only mode and network settings | https://docs.ollama.com/faq\nSetup reference: Compatible chat endpoint and local API | https://docs.ollama.com/api/openai-chat-completions\nOfficial source: https://docs.ollama.com/quickstart"
+      "accessibility": "Laptop | Low-code | Runs locally | GGUF models",
+      "why_foundational": "A local model runner with optional cloud features. Import compatible GGUF weights using a Modelfile or choose a local catalog model and check its memory, license and runtime requirements. The local API needs no API key; keep it bound to localhost unless secured appropriately. Disable cloud features for local-only mode; even a localhost client can select a cloud model. Review the model name and network settings.\nSetup reference: Local-only mode and network settings | https://docs.ollama.com/faq\nSetup reference: Compatible chat endpoint and local API | https://docs.ollama.com/api/openai-chat-completions\nSetup reference: Import compatible GGUF weights | https://docs.ollama.com/import\nOfficial source: https://docs.ollama.com/quickstart"
     },
     {
       "tool_id": "lm-studio",
       "tool_name": "LM Studio",
       "category": "Local models",
-      "core_use_case": "Download and chat with local models in a desktop GUI or run its local API server",
-      "accessibility": "Laptop | No-code | Runs locally",
-      "why_foundational": "Desktop GUI and local model serving, distinct from standalone llmster and the lms control CLI; download compatible weights first. External integrations may use network services. The API does not require authentication by default; enable API-token authentication when needed, restrict server binding and review MCP permissions. Model discovery and downloads, updates and external providers may use network access.\nSetup reference: Local server setup and settings | https://lmstudio.ai/docs/developer/core/server/settings\nSetup reference: API-token authentication | https://lmstudio.ai/docs/developer/core/authentication\nSetup reference: CLI server binding and CORS | https://lmstudio.ai/docs/cli/serve/server-start\nSetup reference: Desktop, headless daemon and CLI differences | https://lmstudio.ai/docs/app/basics/lmstudio-vs-llmster-vs-lms\nOfficial source: https://lmstudio.ai/docs/app/offline"
+      "core_use_case": "Download and chat with compatible GGUF or Apple Silicon MLX models, or run a local API server",
+      "accessibility": "Laptop | No-code | Runs locally | GGUF models | MLX models",
+      "why_foundational": "Desktop GUI and local model serving, distinct from standalone llmster and the lms control CLI; download compatible GGUF or, on Apple Silicon, MLX weights first. External integrations may use network services. The API does not require authentication by default; enable API-token authentication when needed, restrict server binding and review MCP permissions. Model discovery and downloads, updates and external providers may use network access.\nSetup reference: Local server setup and settings | https://lmstudio.ai/docs/developer/core/server/settings\nSetup reference: API-token authentication | https://lmstudio.ai/docs/developer/core/authentication\nSetup reference: CLI server binding and CORS | https://lmstudio.ai/docs/cli/serve/server-start\nSetup reference: Desktop, headless daemon and CLI differences | https://lmstudio.ai/docs/app/basics/lmstudio-vs-llmster-vs-lms\nOfficial source: https://lmstudio.ai/docs/app/offline"
     },
     {
       "tool_id": "llmster",
@@ -95,7 +95,7 @@
       "tool_name": "MLX Audio",
       "category": "Speech",
       "core_use_case": "Speech synthesis and transcription on Apple silicon",
-      "accessibility": "Laptop | Code | Runs locally | Apple Silicon-focused",
+      "accessibility": "Laptop | Code | Runs locally | Apple Silicon-focused | MLX models",
       "why_foundational": "MLX audio pipelines for supported Mac hardware include separate speech synthesis and transcription models. Its documented Drama 3 implementation is distinct from the NVIDIA-only original Fish runtime, with converted and quantized weights available in its guide. Check the exact model, license, required memory and setup; no benchmark or 64 GB fit guarantee. Use voices with permission.\nSetup reference: CLI synthesis and transcription | https://github.com/Neywa-Labs/mlx-audio/blob/main/docs/getting-started/quickstart-cli.md\nSetup reference: Python synthesis and transcription | https://github.com/Neywa-Labs/mlx-audio/blob/main/docs/getting-started/quickstart-python.md\nSetup reference: Separate Drama 3 MLX implementation | https://github.com/Neywa-Labs/mlx-audio/blob/main/docs/models/tts/fish-drama3.md\nOfficial source: https://github.com/Neywa-Labs/mlx-audio"
     },
     {
@@ -143,8 +143,8 @@
       "tool_name": "PocketPal AI",
       "category": "Local models",
       "core_use_case": "Chat with compatible downloaded language models on your phone",
-      "accessibility": "Phone | No-code | Runs locally",
-      "why_foundational": "On-device model chat on supported iOS/Android phones after model download. Check device memory, model license and supported format; optional store upgrades, online voice/search or remote-server features may involve payment or network use. No guarantee every model fits your phone.\nOfficial source: https://github.com/a-ghorbani/pocketpal-ai"
+      "accessibility": "Phone | No-code | Runs locally | GGUF models",
+      "why_foundational": "On-device model chat on supported iOS/Android phones after compatible GGUF language model download. Check device memory, model license and supported format; optional store upgrades, online voice/search or remote-server features may involve payment or network use. No guarantee every model fits your phone.\nOfficial source: https://github.com/a-ghorbani/pocketpal-ai"
     },
     {
       "tool_id": "anythingllm",
@@ -175,7 +175,7 @@
       "tool_name": "oMLX",
       "category": "Local models",
       "core_use_case": "Serve compatible MLX models with Apple Silicon batching and RAM/SSD cache options",
-      "accessibility": "Laptop | Low-code | Runs locally | Apple Silicon-focused",
+      "accessibility": "Laptop | Low-code | Runs locally | Apple Silicon-focused | MLX models",
       "why_foundational": "Apple Silicon inference server with a macOS menu-bar interface and compatible local model endpoints. Check release-specific macOS and model support, RAM/SSD cache size, disk usage and server access settings; model downloads, external engines or integrations may need network access. No speed or 64GB hardware-fit guarantee.\nOfficial source: https://github.com/jundot/omlx"
     },
     {
@@ -183,7 +183,7 @@
       "tool_name": "MLX-VLM",
       "category": "Local models",
       "core_use_case": "Local multimodal model inference for images, documents and model-dependent OCR",
-      "accessibility": "Laptop | Code | Runs locally | Apple Silicon-focused",
+      "accessibility": "Laptop | Code | Runs locally | Apple Silicon-focused | MLX models",
       "why_foundational": "Open-source MLX-based vision-language model toolkit with a CLI and local server. Useful for experimenting with image and document understanding; OCR, video, audio and other modalities depend on the selected supported model. Obtain weights separately and review model terms, memory needs, code trust and server binding; local inference is not a guarantee of offline setup, accuracy or model fit.\nOfficial source: https://github.com/Neywa-Labs/mlx-vlm"
     },
     {
@@ -207,7 +207,7 @@
       "tool_name": "llama.cpp",
       "category": "Local models",
       "core_use_case": "Run compatible GGUF language models and serve local inference",
-      "accessibility": "Laptop | Code | Runs locally",
+      "accessibility": "Laptop | Code | Runs locally | GGUF models",
       "why_foundational": "C/C++ inference engine with CLI and local server, including supported macOS/Metal builds. Compatible GGUF weights must be obtained separately; memory and context requirements vary by model and runtime. Review model licenses, server binding, network access and tool permissions (especially file read/write); no guaranteed hardware fit or offline setup. The server documentation distinguishes local inference from optional agent/file access; do not enable file tools for an untrusted client or expose a server broadly.\nSetup reference: HTTP server, binding and agent tools | https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md\nOfficial source: https://github.com/ggml-org/llama.cpp"
     },
     {
@@ -231,7 +231,7 @@
       "tool_name": "MLX-LM",
       "category": "Local models",
       "core_use_case": "Run, quantize and experiment with compatible language models on Apple Silicon",
-      "accessibility": "Laptop | Code | Runs locally | Apple Silicon-focused",
+      "accessibility": "Laptop | Code | Runs locally | Apple Silicon-focused | MLX models",
       "why_foundational": "Python and CLI toolkit for Apple Silicon text generation, supported model conversion, prompt caching and fine-tuning. Obtain compatible weights separately; RAM, context and tuning needs vary. Check model licenses, remote-code trust and installed macOS/runtime requirements. The optional HTTP server is not recommended for production because its security checks are basic; keep access restricted. No hardware-fit or offline-setup guarantee.\nSetup reference: Local HTTP server and security limitations | https://github.com/ml-explore/mlx-lm/blob/main/mlx_lm/SERVER.md\nOfficial source: https://github.com/ml-explore/mlx-lm"
     },
     {
@@ -247,7 +247,7 @@
       "tool_name": "Jan Desktop",
       "category": "Assistant",
       "core_use_case": "Chat with downloaded GGUF or MLX language models and use a local compatible API server",
-      "accessibility": "Laptop | No-code | Runs locally",
+      "accessibility": "Laptop | No-code | Runs locally | GGUF models | MLX models",
       "why_foundational": "Desktop chat and model management with llama.cpp/GGUF and MLX on Apple Silicon. Current desktop local inference on Mac requires Apple Silicon; MLX requires macOS 14+ per its engine guide. Model weights and memory/context choices vary. For scripts, Jan offers a local OpenAI-compatible server; keep it on localhost, restrict CORS and tool permissions, and review provider selection. Remote providers, web search and model downloads use network access and can have costs. No verified hardware fit or offline setup.\nSetup reference: Mac installation requirements | https://docs.jan.ai/desktop/install/mac\nSetup reference: MLX engine setup | https://docs.jan.ai/desktop/local-engine/mlx\nSetup reference: Local API server and network settings | https://docs.jan.ai/desktop/api-server\nOfficial source: https://docs.jan.ai/desktop"
     },
     {
@@ -303,7 +303,7 @@
       "tool_name": "Locally AI by LM Studio",
       "category": "Local models",
       "core_use_case": "On-device MLX chat and image understanding; optionally access models running on a linked computer",
-      "accessibility": "Both | No-code | Runs locally | Apple Silicon-focused | Remote model access",
+      "accessibility": "Both | No-code | Runs locally | Apple Silicon-focused | Remote model access | MLX models",
       "why_foundational": "The App Store lists iOS/iPadOS 18.1+ and macOS 26.0+; download compatible models first and verify memory fit. The local chat mode does not need LM Link. Optional LM Link connects Locally on mobile to LM Studio on a reachable computer, not another Locally app. Both need the same account and internet to establish the encrypted connection; a backgrounded mobile app may disconnect. Remote inference uses the computer's resources, not the phone's, and is not remote agent control. Check the chosen model, storage and data settings.\nSetup reference: Apple availability and device requirements | https://apps.apple.com/us/app/locally-ai-by-lm-studio/id6741426692\nSetup reference: Link mobile to desktop model inference | https://lmstudio.ai/docs/lmlink/lmlink-in-locally\nSetup reference: LM Link connection and privacy boundaries | https://lmstudio.ai/docs/lmlink/basics/faq\nOfficial source: https://lmstudio.ai/locally"
     },
     {
@@ -311,8 +311,8 @@
       "tool_name": "Google AI Edge Gallery",
       "category": "Local models",
       "core_use_case": "Explore downloaded models with chat, image prompts, speech demos and device-specific benchmarks",
-      "accessibility": "Both | No-code | Runs locally",
-      "why_foundational": "Google's experimental showcase documents iOS 17 and Android 12 minimums and a separate macOS application. After compatible model downloads, try chat, image prompts, Audio Scribe and on-device benchmarks where supported. Agent Skills, tool calls, network-backed skills and available demos vary by platform/model; review permissions and attachments before enabling them. A demo does not imply arbitrary native phone control or tested performance on any particular device.\nSetup reference: Project requirements and app downloads | https://github.com/google-ai-edge/gallery/blob/main/README.md\nSetup reference: Gemma deployment guide | https://github.com/google-gemma/docs/blob/main/docs/deployment/ai-edge-gallery.md\nSetup reference: Local speech recognition and synthesis | https://developers.googleblog.com/on-device-speech-recognition-and-text-to-speech-in-google-ai-edge-gallery/\nSetup reference: macOS showcase and separate local code demos | https://developers.googleblog.com/bringing-gemma-4-12b-to-your-laptop-unlocking-local-agentic-workflows-with-google-ai-edge/\nOfficial source: https://github.com/google-ai-edge/gallery"
+      "accessibility": "Both | No-code | Runs locally | .litertlm models",
+      "why_foundational": "Google's experimental showcase documents iOS 17 and Android 12 minimums plus a separate macOS app. Import supported .litertlm weights; chat, images, Audio Scribe and benchmarking depend on the model and device. iOS App Store 1.0.19 and Android GitHub APK 1.0.25 were separately dated Dec 17, 2026; do not equate versions. The App Store privacy label lists possible analytics and diagnostics, and optional network skills can use the Internet. Review permissions and attachments. No arbitrary phone control or tested hardware fit.\nSetup reference: iOS listing and independent version history | https://apps.apple.com/us/app/google-ai-edge-gallery/id6749645337\nSetup reference: Project releases and platform downloads | https://github.com/google-ai-edge/gallery/blob/main/README.md\nSetup reference: Gemma deployment and custom model weights | https://github.com/google-gemma/docs/blob/main/docs/deployment/ai-edge-gallery.md\nSetup reference: Separate macOS showcase | https://developers.googleblog.com/bringing-gemma-4-12b-to-your-laptop-unlocking-local-agentic-workflows-with-google-ai-edge/\nOfficial source: https://github.com/google-ai-edge/gallery"
     },
     {
       "tool_id": "google-ai-edge-eloquent",
@@ -321,6 +321,14 @@
       "core_use_case": "Dictate and polish text locally; transcribe audio or video files and review original text",
       "accessibility": "Both | No-code | Runs locally",
       "why_foundational": "The iOS listing requires iOS/iPadOS 16.0+ and documents local speech recognition and automatic rewriting, plus a copy-original option and media import. Polished text can change wording; use the original transcript and check against the recording where fidelity matters. Optional advanced cloud features and account-derived dictionary are separate; review privacy settings. The separately released Mac app supports hotkey dictation, voice editing and local file transcription. Check model downloads, OS and hardware requirements; no guarantee of verbatim output or device fit.\nSetup reference: iOS requirements, original text and file import | https://apps.apple.com/us/app/google-ai-edge-eloquent/id6756505519\nSetup reference: macOS dictation, voice editing and local transcription | https://developers.googleblog.com/bringing-gemma-4-12b-to-your-laptop-unlocking-local-agentic-workflows-with-google-ai-edge/\nOfficial source: https://developers.google.com/edge/eloquent"
+    },
+    {
+      "tool_id": "litert-lm",
+      "tool_name": "LiteRT-LM",
+      "category": "Local models",
+      "core_use_case": "Run compatible .litertlm models through a CLI or local HTTP endpoints, distinct from the Gallery app",
+      "accessibility": "Laptop | Code | Runs locally | .litertlm models",
+      "why_foundational": "Google's edge model runtime supports compatible .litertlm weights and device-specific backends. The v0.21.0 release requires Python 3.11+ for wheels (older installation docs say 3.10+). CLI can run models and serve chat or embedding endpoints; the documented default binds 0.0.0.0:9379, so for local-only use explicitly bind 127.0.0.1 and do not expose it without verified authentication and access controls. Local tool presets can execute Python. Model downloads and licenses, backend support, memory and modality vary. No tested hardware fit or client compatibility.\nSetup reference: CLI installation and release-specific version requirements | https://developers.google.com/edge/litert-lm/cli/installation\nSetup reference: Current release notes | https://github.com/google-ai-edge/LiteRT-LM/releases\nSetup reference: Local model and backend usage | https://developers.google.com/edge/litert-lm/cli/usage\nSetup reference: Server binding and supported endpoints | https://developers.google.com/edge/litert-lm/cli/openai_server\nOfficial source: https://developers.google.com/edge/litert-lm"
     }
   ]
 }

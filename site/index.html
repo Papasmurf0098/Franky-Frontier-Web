@@ -1662,7 +1662,7 @@
               <div class="field tool-filter">
                 <label for="toolAccessFilter">Access or setup</label>
                 <select id="toolAccessFilter" aria-describedby="toolAccessHint"><option value="">Any access</option></select>
-                <p class="filter-hint" id="toolAccessHint">Curated device, platform focus and setup labels, not a compatibility test.</p>
+                <p class="filter-hint" id="toolAccessHint">Curated device, platform and model format/runtime labels; not exhaustive or a compatibility test.</p>
                 <button class="btn" id="clearToolFilters" type="button" hidden>Clear tool filters</button>
               </div>
               <div class="share-view">
@@ -6184,7 +6184,10 @@
       ["Preview/nightly","stage:preview",["Preview/nightly"]],
       ["Remote agent host","execution:remote-host",["Remote agent host"]],
       ["Remote agent control","execution:remote-control",["Remote agent control"]],
-      ["Remote model access","execution:remote-model",["Remote model access"]]
+      ["Remote model access","execution:remote-model",["Remote model access"]],
+      ["GGUF models","model:gguf",["GGUF models"]],
+      ["MLX models","model:mlx",["MLX models"]],
+      [".litertlm models","model:litertlm",[".litertlm models"]]
     ];
 
     function matchesToolAccess(tool, filter) {
@@ -6258,7 +6261,7 @@
         ["ollama","Local model runner with optional cloud modes"],["lm-studio","Desktop model management and local API server"],
         ["llmster","Standalone headless model-serving daemon"],["lm-studio-cli","Manage models, server and daemon lifecycle; not a separate engine"],
         ["jan-desktop","Desktop chat and local API server"],["llama-cpp","GGUF inference engine and HTTP server"],
-        ["omlx","Apple Silicon model-serving and cache manager"],["mlx-lm","Apple Silicon text generation and experimental server"]]}],
+        ["omlx","Apple Silicon model-serving and cache manager"],["mlx-lm","Apple Silicon text generation and experimental server"],["litert-lm","Compatible .litertlm model CLI and local HTTP serving"]]}],
       ["workflow:visual",{label:"Local image and video generation",roles:[
         ["draw-things","Apple-device diffusion app"],["comfyui","Node-based generation workflows"]]}]
     ]);
@@ -6336,7 +6339,7 @@
       ["chatgpt","ChatGPT"], ["claude","Claude"], ["gemini","Gemini"], ["zapier","Zapier"],
       ["hugging-face","Hugging Face"], ["ollama","Ollama"], ["lm-studio","LM Studio"], ["llmster","llmster"], ["lm-studio-cli","LM Studio CLI"], ["whisper","Whisper"],
       ["fish-speech","Fish Audio"], ["mlx-audio","MLX Audio"], ["transformers-js","Transformers.js"], ["n8n","n8n"],
-      ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"], ["llm-cli","LLM CLI"], ["open-interpreter-rust","Open Interpreter"], ["omlx","oMLX"], ["mlx-vlm","MLX-VLM"], ["docling","Docling"], ["qwen-code","Qwen Code"], ["llama-cpp","llama.cpp"], ["open-webui","Open WebUI"], ["comfyui","ComfyUI"], ["mlx-lm","MLX-LM"], ["whisper-cpp","whisper.cpp"], ["jan-desktop","Jan Desktop"], ["draw-things","Draw Things"], ["local-code","Local Code"], ["jan-agent","Jan Agent"], ["bionic-desktop","LM Studio Bionic"], ["bionic-ios","Bionic for iOS"], ["locally-ai","Locally AI"], ["google-ai-edge-gallery","Google AI Edge Gallery"], ["google-ai-edge-eloquent","Google AI Edge Eloquent"]
+      ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"], ["llm-cli","LLM CLI"], ["open-interpreter-rust","Open Interpreter"], ["omlx","oMLX"], ["mlx-vlm","MLX-VLM"], ["docling","Docling"], ["qwen-code","Qwen Code"], ["llama-cpp","llama.cpp"], ["open-webui","Open WebUI"], ["comfyui","ComfyUI"], ["mlx-lm","MLX-LM"], ["whisper-cpp","whisper.cpp"], ["jan-desktop","Jan Desktop"], ["draw-things","Draw Things"], ["local-code","Local Code"], ["jan-agent","Jan Agent"], ["bionic-desktop","LM Studio Bionic"], ["bionic-ios","Bionic for iOS"], ["locally-ai","Locally AI"], ["google-ai-edge-gallery","Google AI Edge Gallery"], ["google-ai-edge-eloquent","Google AI Edge Eloquent"], ["litert-lm","LiteRT-LM"]
     ]);
     const TOOL_RELEASE_SOURCES = new Map([["lm-studio","LM Studio Stable Changelog"],["bionic-desktop","Bionic Stable Changelog"],["piper","Piper Releases"],["mcp-inspector","MCP Inspector Releases"],["mlx-audio","MLX Audio Releases"],["hermes-agent","Hermes Agent Stable Releases"],["pocketpal","PocketPal AI Releases"],["anythingllm","AnythingLLM Releases"],["ollama","Ollama Releases"],["llm-cli","LLM CLI Releases"],["open-interpreter-rust","Open Interpreter Rust Releases"],["omlx","oMLX Releases"],["mlx-vlm","MLX-VLM Releases"],["docling","Docling Releases"],["qwen-code","Qwen Code Releases"],["open-webui","Open WebUI Releases"],["comfyui","ComfyUI Releases"]]);
 
@@ -6531,12 +6534,14 @@
 
     const TOOL_IMPLEMENTATIONS=new Map([
       ["fish-speech",{target:"mlx-audio",detail:"Separate Apple Silicon implementation documented by MLX Audio; not the original Fish runtime."}],
-      ["mlx-audio",{target:"fish-speech",detail:"Original Fish Speech runtime is distinct; official Drama 3 runtime is NVIDIA-only."}]
+      ["mlx-audio",{target:"fish-speech",detail:"Original Fish Speech runtime is distinct; official Drama 3 runtime is NVIDIA-only."}],
+      ["google-ai-edge-gallery",{target:"litert-lm",label:"Related model runtime",detail:"LiteRT-LM is a related model runtime for supported Gallery weights; Gallery is the app, not the CLI server. Verify model and platform support separately."}],
+      ["litert-lm",{target:"google-ai-edge-gallery",label:"Related showcase app",detail:"Google AI Edge Gallery is a separate showcase app for supported models using the LiteRT-LM model runtime, not a remote server client or a required install."}]
     ]);
     function toolImplementation(tool) {
       const relation=TOOL_IMPLEMENTATIONS.get(tool.id);
       const target=relation&&exactTool(relation.target);
-      return exactTool(tool.id)&&target?{target,detail:relation.detail}:null;
+      return exactTool(tool.id)&&target?{target,detail:relation.detail,label:relation.label||"Separate implementation"}:null;
     }
     function toolImplementationMarkup(tool) {
       const relation=toolImplementation(tool);
@@ -6556,7 +6561,7 @@
         ["Guide and caveats",tool.why],["Configured release tracking",releaseText],
         ...(lead?[["Most recent recorded release headline",`${displayHeadline(lead.item)} · ${lead.date} · ${lead.scope}; not a verified latest version`]]:[]),
         [toolConnectionHeading(connections),connected||"No curated connection recorded; not proof none exists"],
-        ...(implementation?[["Separate implementation",implementation.detail]]:[])];
+        ...(implementation?[[implementation.label,implementation.detail]]:[])];
     }
 
     function toolOfficialLink(tool) { return secureToolUrl(tool.officialUrl); }
@@ -6753,6 +6758,12 @@
         const docs=toolOfficialLink(tool);
         if(docs)lines.push(`    Official documentation: ${docs}`);
         for(const {label,url} of validToolReferences(tool.references,tool.officialUrl))lines.push(`    ${shortlistLine(label,80)}: ${url}`);
+        const related=toolImplementation(tool);
+        if(related&&related.label!=="Separate implementation"){
+          const outside=!rows.some(row=>row.id===related.target.id);
+          const relatedUrl=toolOfficialLink(related.target);
+          lines.push(`    ${related.label}: ${shortlistLine(related.target.name)}${outside?" (related guide outside visible guides)":""} — ${shortlistLine(related.detail)}${relatedUrl?" · "+relatedUrl:""}`);
+        }
       }
       const visible=new Set(rows.map(tool=>tool.id)),seen=new Set(),connections=[];
       for(const tool of rows)for(const row of toolConnectionRows(tool)) {

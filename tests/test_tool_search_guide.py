@@ -10,7 +10,7 @@ class MLXVLMToolConfig(unittest.TestCase):
         tools=load_tools(Path(__file__).resolve().parents[1]/"config"/"foundational_tools.json")
         t=next(x for x in tools if x["tool_id"]=="mlx-vlm")
         self.assertEqual(t["category"],"Local models")
-        self.assertEqual(t["accessibility"],"Laptop | Code | Runs locally | Apple Silicon-focused")
+        self.assertEqual(t["accessibility"],"Laptop | Code | Runs locally | Apple Silicon-focused | MLX models")
         self.assertIn("https://github.com/Neywa-Labs/mlx-vlm",t["why_foundational"])
         self.assertIn("model",t["why_foundational"].lower())
         self.assertIn("OCR",t["core_use_case"])
