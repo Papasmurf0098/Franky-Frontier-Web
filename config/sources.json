@@ -146,6 +146,24 @@
       "negative_keywords": []
     },
     {
+      "name": "Bionic Stable Changelog",
+      "company": "LM Studio",
+      "url": "https://lmstudio.ai/changelog",
+      "kind": "bionic_changelog",
+      "enabled": true,
+      "trust_tier": "Tier 1",
+      "desk": "Releases",
+      "wire_only": true,
+      "read_articles": false,
+      "category": "Releases",
+      "cadence_hours": 24,
+      "max_items": 3,
+      "device_access": "Laptop",
+      "technical_barrier": "Low-code",
+      "positive_keywords": [],
+      "negative_keywords": []
+    },
+    {
       "name": "LM Studio Announcements",
       "company": "LM Studio",
       "url": "https://lmstudio.ai/rss.xml",

@@ -22,12 +22,16 @@ from typing import Dict, List, Optional, Tuple
 from . import scoring
 from .adapters import ADAPTERS, AdapterError
 from .fetcher import FetchError, Fetcher, RobotsBlocked, host_in_domain, site_domain
-from .lm_studio_changelog import LISTING as LM_CHANGELOG_URL, NAME as LM_CHANGELOG_NAME, parse_changelog
+from .lm_studio_changelog import (LISTING as LM_CHANGELOG_URL, NAME as LM_CHANGELOG_NAME,
+                                  BIONIC_LISTING, BIONIC_NAME, parse_changelog, parse_bionic_changelog)
 from .parsing import FeedError, canonical_url, external_url, key_sentences, looks_like_feed, parse_feed, parse_page, web_url_parts
 from .report import render_report
 from .scoring import assess, freshness_evidence, has_any, similarity
 from .store import Store
 from .timeutil import iso, now_utc, parse_ts
+
+CHANGELOG_SOURCES = {"lm_studio_changelog": (LM_CHANGELOG_URL, LM_CHANGELOG_NAME, parse_changelog),
+                     "bionic_changelog": (BIONIC_LISTING, BIONIC_NAME, parse_bionic_changelog)}
 
 CLUSTER_THRESHOLD = 0.55
 CIRCUIT_FAILURE_LIMIT = 3
@@ -101,13 +105,13 @@ def load_sources(path: Path) -> List[Dict]:
             value = source.get(key, default)
             if not isinstance(value, int) or isinstance(value, bool) or value < 1:
                 raise ConfigError("source %s needs %s to be a whole number above 0" % (name, key))
-        if source["kind"] not in ("feed", "page", "api", "lm_studio_changelog"):
+        if source["kind"] not in ("feed", "page", "api", *CHANGELOG_SOURCES):
             raise ConfigError("source %s has unknown kind %s" % (name, source["kind"]))
-        if source["kind"] == "lm_studio_changelog" and (
-                source["url"] != LM_CHANGELOG_URL or name != LM_CHANGELOG_NAME or
+        if source["kind"] in CHANGELOG_SOURCES and (
+                (source["url"], name) != CHANGELOG_SOURCES[source["kind"]][:2] or
                 source.get("wire_only") is not True or source.get("read_articles") is not False or
                 source.get("max_items", 8) > 3 or source.get("cadence_hours", 24) < 24):
-            raise ConfigError("LM Studio changelog requires the exact official URL/name, Wire-only, no article reads, daily cadence and at most three versions")
+            raise ConfigError("Stable changelog requires the exact official URL/name, Wire-only, no article reads, daily cadence and at most three versions")
         if source["kind"] == "api" and source.get("adapter") not in ADAPTERS:
             raise ConfigError("source %s needs an adapter, one of: %s" % (name, ", ".join(sorted(ADAPTERS))))
         for key in ("require_keywords", "exclude_keywords"):
@@ -491,25 +495,27 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
     }
 
 
-def _collect_lm_changelog(source: Dict, text: str, final_url: str, store: Store, today: date) -> Dict:
-    if final_url != LM_CHANGELOG_URL:
-        raise FeedError("LM Studio changelog redirected away from its exact stable listing")
-    rows, rejected = parse_changelog(text, today)
+def _collect_changelog(source: Dict, text: str, final_url: str, store: Store, today: date) -> Dict:
+    expected_url, name, parser = CHANGELOG_SOURCES[source["kind"]]
+    is_build = source["kind"] == "lm_studio_changelog"
+    if final_url != expected_url:
+        raise FeedError(name + " redirected away from its exact stable listing")
+    rows, rejected = parser(text, today)
     if not rows:
-        raise FeedError("LM Studio changelog had no valid stable version cards")
+        raise FeedError(name + " had no valid stable version cards")
     # The source date is the publisher-listed build date, not the original
     # version release date. The first Wire event date is immutable; newer
     # builds update the title/summary plus explicit latest build date signal.
     with store.reader() as conn:
         prior = {row["url"]: dict(row) for row in conn.execute(
-            "SELECT url, headline, signal FROM headlines WHERE source_name = ?", (LM_CHANGELOG_NAME,))}
+            "SELECT url, headline, signal FROM headlines WHERE source_name = ?", (name,))}
     items = []
     cutoff = (today - timedelta(days=scoring.MAX_FRESHNESS_DAYS)).isoformat()
     candidates = [row for row in rows if row["published"] >= cutoff][:source.get("max_items", 3)]
     for row in candidates:
         url, title, day = row["link"], row["title"], row["published"]
         old = prior.get(url)
-        if old:
+        if old and is_build:
             build_match = re.search(r"\(Build ([1-9][0-9]{0,5})\)$", old["headline"])
             date_match = re.search(r"Publisher listing: Build [1-9][0-9]{0,5} dated ([0-9]{4}-[0-9]{2}-[0-9]{2})", old["signal"])
             if (build_match and row["build"] < int(build_match[1])) or (date_match and day < date_match[1]):
@@ -518,9 +524,15 @@ def _collect_lm_changelog(source: Dict, text: str, final_url: str, store: Store,
         if skip or (seen and seen["outcome"] == "wire" and not old):
             # Already-retained version aged out; do not recapture its URL as a new release.
             continue
+        if is_build:
+            provenance = "changelog:listed_build_day"
+            signal = f"Publisher listing: Build {row['build']} dated {day}. First recorded build date retained; builds share this version URL. Not first release timestamp."
+        else:
+            provenance = "changelog:listed_version_day"
+            signal = f"Publisher listing: {title} dated {day}. First recorded version date retained. No exact release time or iOS app build inferred."
         items.append({"title": title, "description": row["summary"], "text": "", "url": url,
-                      "published": day, "published_at": "", "published_source": "changelog:listed_build_day",
-                      "signal": f"Publisher listing: Build {row['build']} dated {day}. First recorded build date retained; builds share this version URL. Not first release timestamp.",
+                      "published": day, "published_at": "", "published_source": provenance,
+                      "signal": signal,
                       "status": "updated" if seen and not recover_stale else "new",
                       "fingerprint": mark, "promote_wire": False})
     return {"items": items, "seen": len(rows), "article_errors": 0, "first_error": "",
@@ -635,8 +647,8 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
         if source["kind"] == "api":
             # No results is a normal answer here, unlike a feed or page with nothing readable.
             collected = _collect_api(source, fetched.text, store, today=today or now.astimezone().date())
-        elif source["kind"] == "lm_studio_changelog":
-            collected = _collect_lm_changelog(source, fetched.text, fetched.final_url, store,
+        elif source["kind"] in CHANGELOG_SOURCES:
+            collected = _collect_changelog(source, fetched.text, fetched.final_url, store,
                                               today or now.astimezone().date())
         elif source["kind"] == "feed" or looks_like_feed(fetched.text):
             collected = _collect_feed(source, fetched.text, fetched.final_url, domain, store, fetcher,
@@ -661,7 +673,7 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
             result.update(etag="", last_modified="")
         notes = []
         if collected.get("changelog_rejected"):
-            notes.append("%d invalid or ambiguous LM Studio changelog cards omitted" % collected["changelog_rejected"])
+            notes.append("%d invalid or ambiguous %s cards omitted" % (collected["changelog_rejected"], source["name"]))
         if collected.get("recent_gap_candidates"):
             notes.append("%d recent unseen feed candidates selected beyond the quiet cap" % collected["recent_gap_candidates"])
         if collected["article_errors"]:

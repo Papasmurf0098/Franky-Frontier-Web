@@ -1,4 +1,4 @@
-"""Bounded extraction from the official LM Studio stable-version listing only."""
+"""Bounded extraction from the separate official LM Studio and Bionic stable listings."""
 from __future__ import annotations
 
 import re
@@ -11,8 +11,11 @@ from .parsing import FeedError
 
 LISTING = "https://lmstudio.ai/changelog/lmstudio"
 NAME = "LM Studio Stable Changelog"
+BIONIC_LISTING = "https://lmstudio.ai/changelog"
+BIONIC_NAME = "Bionic Stable Changelog"
 ORIGIN = "https://lmstudio.ai"
 VERSION_PATH = re.compile(r"/changelog/lmstudio/lmstudio-v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})", re.ASCII)
+BIONIC_VERSION_PATH = re.compile(r"/changelog/bionic-v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})", re.ASCII)
 BUILD = re.compile(r"Build ([1-9][0-9]{0,5})", re.ASCII)
 DATE = re.compile(r"(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) ([1-9]|[12][0-9]|3[01]), ([0-9]{4})", re.ASCII)
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
@@ -63,7 +66,7 @@ class ListingParser(HTMLParser):
             if self.ignore or tag != "article":
                 return
             if len(self.cards) + self.invalid >= MAX_CARDS:
-                raise FeedError("LM Studio changelog exceeds bounded card limit")
+                raise FeedError("Stable changelog exceeds bounded card limit")
             self.depth, self.nodes, self.chars, self.bad = 1, 1, 0, False
             self.stack = [Node("article")]
             return
@@ -119,21 +122,28 @@ class ListingParser(HTMLParser):
                 self.stack[-1].parts.append(data)
 
 
-def _parse_card(card: Node, today: date):
+def _version_link(card: Node, pattern):
+    first = next(iter(card.children), None)
+    if first is None or first.tag != "a":
+        return "", None
+    href = first.attrs.get("href") or ""
+    if href.startswith(ORIGIN + "/"):
+        href = href[len(ORIGIN):]
+    return href, pattern.fullmatch(href)
+
+
+def _card_fields(card: Node, today: date, pattern, product: str):
     # Observed shape: direct anchor + wrapper; wrapper has content and a
     # dedicated final date div. Do not search arbitrary prose for dates.
     children = card.children
     if len(children) != 2 or [n.tag for n in children] != ["a", "div"]:
         return None
     anchor, wrapper = children
-    href = anchor.attrs.get("href") or ""
-    if href.startswith(ORIGIN + "/"):
-        href = href[len(ORIGIN):]
-    version_match = VERSION_PATH.fullmatch(href)
+    href, version_match = _version_link(card, pattern)
     if not version_match:
         return None
     version = ".".join(version_match.groups())
-    title = "LM Studio " + version
+    title = product + " " + version
     pieces = wrapper.children
     if len(pieces) != 2 or any(n.tag != "div" for n in pieces):
         return None
@@ -154,7 +164,16 @@ def _parse_card(card: Node, today: date):
     markdown = [n for n in content.descendants("div") if "markdown-body" in (n.attrs.get("class") or "").split()]
     if len(markdown) != 1:
         return None
-    blocks = markdown[0].children
+    return ({"link": ORIGIN + href, "title": title, "published": day.isoformat(),
+             "published_at": "", "version": tuple(int(v) for v in version_match.groups())},
+            markdown[0].children)
+
+
+def _parse_card(card: Node, today: date):
+    fields = _card_fields(card, today, VERSION_PATH, "LM Studio")
+    if fields is None:
+        return None
+    row, blocks = fields
     if len(blocks) < 2 or blocks[0].tag != "p" or blocks[1].tag != "ul":
         return None
     build_labels = [BUILD.fullmatch(n.text()) for n in blocks if n.tag == "p"]
@@ -169,34 +188,58 @@ def _parse_card(card: Node, today: date):
     if not latest_notes:
         return None
     notes = " ".join(latest_notes[:2])[:220]
-    day_text = day.isoformat()
-    return {"link": ORIGIN + href, "title": f"{title} (Build {build})",
-            "summary": f"Publisher lists Build {build} on {day_text}. {notes}",
-            "published": day_text, "published_at": "", "build": build,
-            "version": tuple(int(v) for v in version_match.groups())}
+    return {**row, "title": f"{row['title']} (Build {build})",
+            "summary": f"Publisher lists Build {build} on {row['published']}. {notes}", "build": build}
 
 
-def parse_changelog(html: str, today: date) -> Tuple[List[Dict], int]:
-    """Return strict, unique stable-version records plus rejected card count."""
+def _parse_bionic_card(card: Node, today: date):
+    fields = _card_fields(card, today, BIONIC_VERSION_PATH, "Bionic")
+    if fields is None:
+        return None
+    row, blocks = fields
+    # Bionic's observed listing has version-level bullets, not native build
+    # sections. Never satisfy the desktop build parser from these cards.
+    if len(blocks) != 1 or blocks[0].tag != "ul":
+        return None
+    bullets = blocks[0].children
+    if not bullets or any(n.tag != "li" or not n.text() for n in bullets):
+        return None
+    notes = " ".join(n.text() for n in bullets[:2])[:220]
+    return {**row, "summary": f"Publisher lists {row['title']} on {row['published']}. {notes}"}
+
+
+def _parse_listing(html: str, today: date, pattern, parse_card, product: str) -> Tuple[List[Dict], int]:
     if not isinstance(html, str) or len(html) > 5_000_000:
-        raise FeedError("LM Studio changelog exceeds bounded response size")
+        raise FeedError(product + " changelog exceeds bounded response size")
     parser = ListingParser()
     try:
         parser.feed(html)
         parser.close()
     except (AssertionError, ValueError, RecursionError):
-        raise FeedError("LM Studio changelog markup could not be parsed") from None
+        raise FeedError(product + " changelog markup could not be parsed") from None
     rejected = parser.invalid + bool(parser.depth)
-    records = {}
     counts = {}
+    # A malformed duplicate of an otherwise valid version is still ambiguous.
     for card in parser.cards:
-        row = _parse_card(card, today)
+        href, valid = _version_link(card, pattern)
+        if valid:
+            counts[href] = counts.get(href, 0) + 1
+    rows = []
+    for card in parser.cards:
+        href, valid = _version_link(card, pattern)
+        row = parse_card(card, today) if valid and counts[href] == 1 else None
         if row is None:
             rejected += 1
-            continue
-        link = row["link"]
-        counts[link] = counts.get(link, 0) + 1
-        records[link] = row
-    rejected += sum(count for count in counts.values() if count > 1)
-    rows = [row for link, row in records.items() if counts[link] == 1]
+        else:
+            rows.append(row)
     return sorted(rows, key=lambda row: (row["published"], row["version"]), reverse=True), rejected
+
+
+def parse_changelog(html: str, today: date) -> Tuple[List[Dict], int]:
+    """Return only LM Studio desktop version/build cards."""
+    return _parse_listing(html, today, VERSION_PATH, _parse_card, "LM Studio")
+
+
+def parse_bionic_changelog(html: str, today: date) -> Tuple[List[Dict], int]:
+    """Return only Bionic app version cards; no desktop build claims."""
+    return _parse_listing(html, today, BIONIC_VERSION_PATH, _parse_bionic_card, "Bionic")
