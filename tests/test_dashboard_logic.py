@@ -112,3 +112,84 @@ class DashboardLogic(unittest.TestCase):
             state.filters.search = 'missing';
             assert.ok(!matchesSearch(item));
         """)
+
+    def test_radar_device_barrier_and_category_can_be_combined(self):
+        self.check("""
+            const rows = [
+              {id:"1", access:"Both | No-code", category:"Automation / Workflow Updates"},
+              {id:"2", access:"Laptop | Code", category:"Automation / Workflow Updates"},
+              {id:"3", access:"Phone | No-code", category:"Automation / Workflow Updates"},
+              {id:"4", access:"Laptop | No-code", category:"Local Models"},
+              {id:"5", access:"Laptop | Low-code", category:"Automation / Workflow Updates"}
+            ];
+            state.filters.access = "Laptop";
+            state.filters.barrier = "No-code";
+            state.filters.category = "Automation / Workflow Updates";
+            assert.deepEqual(rows.filter(r => matchesFilters(r, "")).map(r=>r.id), ["1"]);
+            state.filters.category = "";
+            assert.deepEqual(rows.filter(r => matchesFilters(r, "")).map(r=>r.id), ["1","4"]);
+            state.filters.barrier = "Code";
+            assert.deepEqual(rows.filter(r => matchesFilters(r, "")).map(r=>r.id), ["2"]);
+            state.filters.access = "";
+            state.filters.barrier = "";
+            state.filters.category = "Local Models";
+            assert.ok(isFilteringRadar());
+            state.filters.category = "";
+            state.filters.barrier = "Low-code";
+            assert.ok(isFilteringRadar());
+        """)
+
+    def test_latest_findings_view_ignores_watchlist_only_and_quiet_scans(self):
+        self.check("""
+            state.findings = [{runId:"2026-11-01"}, {runId:"2026-11-03"}, {runId:"2026-11-02"}];
+            state.summaries = [{runId:"2026-11-05", findingsCount:0}, {runId:"2026-11-04", watchCount:1}];
+            state.watchlist = [{runId:"2026-11-04"}];
+            assert.equal(getLatestFindingRunId(), "2026-11-03");
+            assert.equal(getLatestRunId(), "2026-11-04");
+            state.filters.view = "latest";
+            assert.deepEqual(state.findings.filter(r => matchesFilters(r,getLatestFindingRunId())).map(r=>r.runId),
+                             ["2026-11-03"]);
+            state.findings = [];
+            assert.equal(getLatestFindingRunId(), "");
+        """)
+
+    def test_source_health_distinguishes_unchanged_failed_and_unchecked(self):
+        self.check("""
+            const rows = ["ok","not_modified","circuit_open","error","offline","not_checked","constructor"]
+                         .map(status => ({status}));
+            assert.deepEqual(sourceHealthCounts(rows), {read:1, unchanged:1, attention:5});
+            assert.equal(sourceInfo({status:"constructor"}).tone, "warn");
+            assert.equal(sourceInfo({status:"not_checked"}).label, "Not checked");
+        """)
+
+    def test_unhealthy_source_card_explains_recency_failure_count_and_safe_text(self):
+        self.check("""
+            const source = {name:"<img src=x>", status:"circuit_open", last_checked:"2026-11-03T10:00:00Z",
+                            last_success:"2026-10-01T12:00:00Z", consecutive_failures:24,
+                            circuit_open_until:"2026-11-04T11:00:00Z", detail:"<script>bad</script>"};
+            const html = sourceCard(source, 3);
+            assert.match(html, /Last successful check:/);
+            assert.match(html, /24 consecutive failures/);
+            assert.match(html, /2026-10-01T12:00:00Z/);
+            assert.match(html, /3 on the wire/);
+            assert.ok(!/<img|<script/.test(html));
+            assert.ok(html.includes("&lt;script&gt;"));
+            assert.match(sourceCard({name:"New source",status:"not_checked"},0), /No successful check recorded/);
+            assert.doesNotMatch(sourceCard({name:"Healthy",status:"ok",consecutive_failures:0},0), /consecutive failures/);
+        """)
+
+    def test_category_filter_retains_selection_on_refresh_and_clears_missing_value(self):
+        self.check("""
+            globalThis.Option = function(label,value){ this.label=label; this.value=value; };
+            const selector = {value:"", options:[], replaceChildren(...opts){this.options=opts;}};
+            els.categoryFilter = selector;
+            state.findings = [{category:"Local Models"},{category:"Local Models"},{category:"<unsafe>"}];
+            state.filters.category = "Local Models";
+            populateCategoryFilter();
+            assert.deepEqual(selector.options.map(o=>o.value),["","<unsafe>","Local Models"]);
+            assert.equal(selector.value,"Local Models");
+            state.findings = [{category:"Other"}];
+            populateCategoryFilter();
+            assert.equal(selector.value,"");
+            assert.equal(state.filters.category,"");
+        """)

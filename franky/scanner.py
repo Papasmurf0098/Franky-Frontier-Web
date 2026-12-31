@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from .adapters import ADAPTERS, AdapterError
+from .catalog import catalog_candidates, is_hub_source, metadata_only, prune_observations, save_observations
+from .eligibility import ERROR_RETRY_HOURS, FAILED_STATUSES, cadence_due_at
 from .fetcher import FetchError, Fetcher, RobotsBlocked, host_in_domain, site_domain
 from .parsing import FeedError, canonical_url, external_url, key_sentences, looks_like_feed, parse_feed, parse_page
 from .report import render_report
@@ -30,7 +32,6 @@ from .timeutil import iso, now_utc, parse_ts
 CLUSTER_THRESHOLD = 0.55
 CIRCUIT_FAILURE_LIMIT = 3
 CIRCUIT_COOLDOWN = timedelta(hours=24)
-ERROR_RETRY_HOURS = 1
 SHORT_SUMMARY_CHARS = 80
 SUMMARY_LIMIT = 420
 TITLE_LIMIT = 240
@@ -42,7 +43,6 @@ FEED_READ_LIMIT = 50
 URL_DATE_TOKEN = re.compile(r"\{(epoch|date)_days_ago:(\d+)\}")
 # API sources must work with no account. A key in the config would also end up in a public repo.
 CREDENTIAL_IN_URL = re.compile(r"(api_?key|access_?token|client_secret|auth|password|token)=", re.I)
-FAILED_STATUSES = {"error", "robots_blocked", "empty", "offline"}
 # The sections of the news hub. Every source files its headlines under one of these.
 DESKS = ("Labs", "Industry", "Research", "Builders", "Community", "Releases")
 DEFAULT_DESK = "Industry"
@@ -151,8 +151,7 @@ def source_due(source: Dict, state: Dict, now: datetime) -> Tuple[bool, str]:
     last_checked = parse_ts(state.get("last_checked"))
     if not last_checked:
         return True, "first check"
-    hours = ERROR_RETRY_HOURS if state.get("status") in FAILED_STATUSES else int(source.get("cadence_hours", 24))
-    due_at = last_checked + timedelta(hours=hours)
+    due_at = cadence_due_at(source, state, last_checked)
     if now >= due_at:
         return True, "due"
     return False, "next check %s" % iso(due_at)
@@ -256,6 +255,7 @@ def _collect_api(source: Dict, text: str, store: Store) -> Dict:
                 "fingerprint": mark,
                 "signal": entry["signal"],
                 "strength": entry["strength"],
+                "discussion_id": entry.get("discussion_id", "") if source["adapter"] == "hacker_news" else "",
             }
         )
     return {"items": items, "seen": len(kept), "article_errors": 0, "first_error": "", "deferred": 0, "off_domain": 0}
@@ -458,6 +458,15 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
         if collected["off_domain"]:
             notes.append("%d off-domain links ignored" % collected["off_domain"])
         result["detail"] = "; ".join(notes)
+        if source["kind"] == "api" and is_hub_source(source):
+            # Re-use the one already-fetched response, including listings beyond
+            # the news cap. The adapter is pure; no model-card requests occur.
+            payload = json.loads(fetched.text)
+            accepted = _on_topic(_without_excluded_titles(ADAPTERS[source["adapter"]](payload), source), source)
+            result["catalog_candidates"] = catalog_candidates(source, payload, accepted)
+            result["items"] = [item for item in result["items"]
+                               if item.get("promote_wire") or not metadata_only(
+                                   store, source, store.seen_item(item["url"]), item["url"])]
     except RobotsBlocked as exc:
         result.update(status="robots_blocked", detail=exc.reason)
     except FetchError as exc:
@@ -511,6 +520,12 @@ def _save_entry(conn, entry: Dict, run_id: str, run_date: str, now: datetime) ->
     access = " | ".join(access_parts)
     summary = _shorten(item["description"])
     signal = item.get("signal", "")
+    # Preserve HN metadata in notes, even when the attention signal supplies the
+    # entire visible summary. Never include the technical ID in that summary.
+    discussion = (re.search(r"(?:^|\n)(HN discussion ID: [1-9][0-9]{0,19}(?:; posted: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)?)\Z", signal)
+                  if source.get("adapter") == "hacker_news" else None)
+    if discussion:
+        signal = signal[:discussion.start()]
     if not summary and signal:
         # API results link to pages we never read, so all we can report is the attention.
         summary, signal = "%s." % signal, ""
@@ -528,6 +543,8 @@ def _save_entry(conn, entry: Dict, run_id: str, run_date: str, now: datetime) ->
     if entry["also"]:
         note_parts.append("Also reported by %s" % ", ".join(sorted(set(entry["also"]))))
     notes = ". ".join(part.rstrip(".") for part in note_parts)
+    if discussion:
+        notes = ("%s\n" % notes if notes else "") + discussion.group(1)
     shown_date = item["published"] or run_date
     created: Dict = {"finding": None, "updated": None, "watch": None}
 
@@ -710,6 +727,22 @@ def _new_run_id(conn, moment: datetime) -> str:
 
 def _tidy_item(item: Dict, today: date) -> None:
     """Fix what a source got wrong before scoring trusts it."""
+    # Only the HN adapter supplies this validated ID. Encode it in the existing
+    # Wire signal after fingerprinting; Radar takes it out before visible summary.
+    story_id = item.get("discussion_id", "")
+    if isinstance(story_id, str) and re.fullmatch(r"[1-9][0-9]{0,19}", story_id):
+        marker = "HN discussion ID: " + story_id
+        # Bind the exact posted time to this discussion ID, not to the Wire
+        # row's immutable first source event. Reject the same far-future dates
+        # that the ordinary date sanity check removes below.
+        posted = parse_ts(item.get("published_at"))
+        day = item.get("published") or ""
+        if (posted is not None and posted.tzinfo is not None and day
+                and day <= (today + timedelta(days=1)).isoformat() and iso(posted)[:10] == day):
+            marker += "; posted: " + iso(posted)
+        signal = item.get("signal", "")
+        if signal != marker and not signal.endswith("\n" + marker):
+            item["signal"] = ("%s\n" % signal if signal else "") + marker
     item["title"] = _shorten(item["title"], TITLE_LIMIT)
     published = item.get("published")
     # One day ahead is normal, because feeds use UTC. Further ahead is a typo or scheduling.
@@ -867,7 +900,9 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
                 new_headlines += 1 if _save_headline(conn, entry, run_id, moment) else 0
             conn.execute("DELETE FROM headlines WHERE captured_at < ?", (iso(moment - timedelta(days=WIRE_KEEP_DAYS)),))
             for result in results:
+                save_observations(conn, result, moment)
                 _save_source_state(conn, result, states[result["source"]["url"]], moment)
+            prune_observations(conn)
             for item in skipped:
                 if item["status"] == "circuit_open":
                     conn.execute("UPDATE source_state SET status = 'circuit_open', detail = ? WHERE url = ?", (item["detail"], item["url"]))
@@ -903,7 +938,7 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
                     len(new_watch),
                     new_headlines,
                     json.dumps(
-                        [{"name": r["source"]["name"], "status": r["status"], "detail": r.get("detail", ""), "seen": r.get("seen", 0), "emitted": len(r["items"])} for r in results] + skipped
+                        [{"name": r["source"]["name"], "url": r["source"]["url"], "status": r["status"], "detail": r.get("detail", ""), "seen": r.get("seen", 0), "emitted": len(r["items"])} for r in results] + skipped
                     ),
                     run_id,
                 ),
