@@ -58,6 +58,10 @@ jobs:
             python3 -m franky run --state-dir .state --out dist
           fi
 
+      - name: Verify complete site snapshot
+        # Do not advance either public branch if the generated files disagree.
+        run: python3 -m franky.verify_site dist --state-dir .state
+
       - name: Save scan history
         run: ci/state.sh save .state
 
