@@ -109,3 +109,46 @@ exact configured source and release URL shape against the primary publisher
 and consider a distinct, source-scoped evidence type rather than broadening
 ambiguous product-word matching. Keep shared publisher announcements separate
 and preserve the two-reference bound.
+
+## Source-scoped recorded release evidence
+
+The configured source identity, unique current source configuration, exact HTTPS
+release path and unique curated guide must all agree. The 17 mapped channels
+have explicit URL rules kept in sync with the source configuration by a test.
+The LM Studio and Bionic changelogs are distinct version paths; explicit
+stable-only feed routes retain strict version shapes, while ordinary official
+release feeds can have recorded prereleases. No version-support or present-day
+availability claim follows from the link, and there is no extra publisher
+request. Shared publisher coverage and generic words such as Piper remain
+insufficient. The ComfyUI old/new repository allowance is supported by the
+[official repository move announcement](https://github.com/Comfy-Org/ComfyUI/discussions/11558).
+Other crucial primary references: [Bionic recorded version](https://lmstudio.ai/changelog/bionic-v1.2.9),
+[Piper recorded version](https://github.com/OHF-Voice/piper1-gpl/releases/tag/v1.9.0),
+[Open Interpreter releases](https://github.com/openinterpreter/openinterpreter/releases),
+[oMLX releases](https://github.com/jundot/omlx/releases).
+
+Exact guide reference URL has first priority; the matching release channel
+then precedes title/summary mentions. If they point to the same guide, the
+single reference explicitly records both evidence types. The two-reference
+cap remains. The raw URL must already be canonical and cannot contain an
+unaccepted tag, extra path, credentials, query, fragment or encoded traversal.
+Changes in the current configured source name/URL, duplicate source/guide
+identity, or the saved record source invalidate cached evidence.
+
+The existing Radar and Wire guide selectors now support **Exact guide release
+evidence**, with the same predicate for prospective counts, matches, active
+chips, shared version-1 links (`guide=release`) and export text. This is narrower
+than the event-type facet: an official release channel without a valid unique
+curated guide/path does not match this filter. Reciprocal guide links pick up
+the newly associated records, without an automatic archive request.
+
+Saved edition FF-2026-12-31-071652 replay (3,356 retained, 891 latest, 481 Radar):
+87→104 retained records with guide references, 90→108 retained guide links,
+69→86 latest records. All 18 previously missing exact product associations
+were recovered (17 newly related records; one already had another guide).
+All 87 retained rows across the 16 mapped channels present in the archive
+have exact source/URL release evidence, including the four target groups:
+Bionic 3, Piper 4, Open Interpreter Rust 6, oMLX 5. LLM CLI has no retained
+record in this edition. New exact-release filter returns 87 retained, 82 latest,
+and 24 saved Radar records. The latter are historical saved findings, not a
+claim that currently Wire-only sources are being newly scored.

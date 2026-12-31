@@ -2754,7 +2754,7 @@
       let watchLinked = 0, watchUnlinked = 0, licenseTotal = 0, licenseAny = 0, licenseMissing = 0, licenseConflict = 0, gateTotal = 0, gateObserved = 0, gateCaptureOnly = 0;
       const { source, family, tier, status, mention, task, watch, license, gate, homeScore, context, guide } = state.filters;
       const guideCounts=new Map(),guideIndex=directGuideIndex();
-      let guideTotal=0,guideAny=0;
+      let guideTotal=0,guideAny=0,guideRelease=0;
       for (const item of items) {
         if (!matchesRadarBase(item, latestRunId)) continue;
         const mentions = sourceMentions(item);
@@ -2776,6 +2776,7 @@
         if ((!context||context===contextGroup) && familyOK && homeOK && sourceOK && tierOK && statusOK && taskOK && mentionOK && watchOK && licenseOK && gateOK) {
           guideTotal++;
           if(guideRefs.length)guideAny++;
+          if(guideRefs.some(ref=>ref.officialRelease))guideRelease++;
           for(const ref of guideRefs)guideCounts.set(ref.id,(guideCounts.get(ref.id)||0)+1);
         }
         if(!guideMatches(guideRefs,guide))continue;
@@ -2838,7 +2839,7 @@
           if (statusOK) matches.push(item);
         }
       }
-      return { matches, guideCounts, guideTotal, guideAny, counts, total, any, taskCounts, taskTotal, taskAny, sourceCounts, sourceTotal, tierCounts, tierTotal, statusCounts, statusTotal, watchLinked, watchUnlinked, licenseCounts, licenseTotal, licenseAny, licenseMissing, licenseConflict, gateTotal, gateCounts, gateObserved, gateCaptureOnly, homeScoreCounts, homeScoreTotal, familyCounts, familyTotal, contextCounts, contextTotal };
+      return { matches, guideCounts, guideTotal, guideAny, guideRelease, counts, total, any, taskCounts, taskTotal, taskAny, sourceCounts, sourceTotal, tierCounts, tierTotal, statusCounts, statusTotal, watchLinked, watchUnlinked, licenseCounts, licenseTotal, licenseAny, licenseMissing, licenseConflict, gateTotal, gateCounts, gateObserved, gateCaptureOnly, homeScoreCounts, homeScoreTotal, familyCounts, familyTotal, contextCounts, contextTotal };
     }
 
     function radarSourceChoices(items, selection) {
@@ -4177,7 +4178,7 @@
       const sourceCounts = new Map(), familyCounts = new Map(), eventCounts = new Map(Object.keys(WIRE_EVENT_LABELS).map(key=>[key,0]));
       const taskCounts=new Map(TASK_GROUPS.map(group=>[group.id,0]));
       const guideCounts=new Map(),guideIndex=directGuideIndex();
-      let guideTotal=0,guideAny=0;
+      let guideTotal=0,guideAny=0,guideRelease=0;
       let scoredCount = 0, watchedCount = 0, observedCount = 0, potentialTotal = 0, familyTotal = 0, eventTotal = 0, taskTotal=0, taskAny=0;
       for (const item of items) {
         const name = item.sourceName, familyName = recordedPublisherFamily(item);
@@ -4197,6 +4198,7 @@
         if(taskMatches&&eventMatches&&familyMatches&&sourceMatches&&(!onlyScored||isScored)&&(!onlyWatched||isWatched)&&(!onlyObserved||isObserved)){
           guideTotal++;
           if(guideRefs.length)guideAny++;
+          if(guideRefs.some(ref=>ref.officialRelease))guideRelease++;
           for(const ref of guideRefs)guideCounts.set(ref.id,(guideCounts.get(ref.id)||0)+1);
         }
         if(!guideMatches(guideRefs,guide))continue;
@@ -4224,7 +4226,7 @@
           if (eventMatches) pool.push(item);
         }
       }
-      return { pool, guideCounts, guideTotal, guideAny, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal, familyCounts, familyTotal,eventCounts,eventTotal,taskCounts,taskTotal,taskAny };
+      return { pool, guideCounts, guideTotal, guideAny, guideRelease, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal, familyCounts, familyTotal,eventCounts,eventTotal,taskCounts,taskTotal,taskAny };
     }
 
     function renderWireOptions(sourceCounts, potentialTotal, familyCounts = new Map(), familyTotal = 0, eventCounts=new Map(),eventTotal=0,taskCounts=new Map(),taskTotal=0,taskAny=0) {
@@ -4734,7 +4736,7 @@
       const runId = state.wireRun, sinceRun = state.wireSince, recordUrl = state.wireRecordUrl, recordSource = state.wireRecordSource;
       const filtered = Boolean(searching || range || source || family || eventType || task || guide || deskId || onlyScored || onlyWatched || onlyObserved || runId || sinceRun || recordUrl);
       const items = wireHeadlines();
-      const { pool: matchedPool, guideCounts, guideTotal, guideAny, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal, familyCounts, familyTotal,eventCounts,eventTotal,taskCounts,taskTotal,taskAny } = selectWireRows(items, { source, family, eventType, task, guide, desk: deskId, range, onlyScored, onlyWatched, onlyObserved, runId, sinceRun, recordUrl, recordSource });
+      const { pool: matchedPool, guideCounts, guideTotal, guideAny, guideRelease, scoredCount, watchedCount, observedCount, sourceCounts, potentialTotal, familyCounts, familyTotal,eventCounts,eventTotal,taskCounts,taskTotal,taskAny } = selectWireRows(items, { source, family, eventType, task, guide, desk: deskId, range, onlyScored, onlyWatched, onlyObserved, runId, sinceRun, recordUrl, recordSource });
       const captureAvailable=state.timeline && Boolean(sinceRun), observationOrderAvailable=onlyObserved && observationAvailable;
       const byCapture=captureAvailable && state.wireObservationOrder==="capture";
       const byObservation = observationOrderAvailable && state.wireObservationOrder === "latest";
@@ -4769,7 +4771,7 @@
       }
       renderWireOptions(sourceCounts, potentialTotal, familyCounts, familyTotal,eventCounts,eventTotal,taskCounts,taskTotal,taskAny);
       const guideSelect=byId("wireGuide");
-      if(guideSelect)renderCountedOptions(guideSelect,guideFilterChoices({guideCounts,guideTotal,guideAny},guide,"headlines"),guide);
+      if(guideSelect)renderCountedOptions(guideSelect,guideFilterChoices({guideCounts,guideTotal,guideAny,guideRelease},guide,"headlines"),guide);
       renderWireRefinement();
       const total = items.length;
       const sources = new Set(pool.map(item => item.sourceName).filter(Boolean)).size;
@@ -5061,12 +5063,46 @@
       new RegExp("(^|[^\\p{L}\\p{N}_])(?:"+terms.map(t=>t.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|")+")(?=$|[^\\p{L}\\p{N}_])","iu")
     ]));
 
+    // Source identity AND canonical release URL establish release-specific guide
+    // evidence. Never infer it from a publisher family, generic product term,
+    // repository URL or release-page lookalike. ComfyUI's documented org move
+    // permits its old and new release paths, not arbitrary GitHub repositories.
+    const RELEASE_VERSION = "(?:0|[1-9][0-9]{0,5})\\.(?:0|[1-9][0-9]{0,5})\\.(?:0|[1-9][0-9]{0,5})";
+    const RELEASE_TAG = "[A-Za-z0-9][A-Za-z0-9._+\\-]{0,127}";
+    function guideReleaseRule(configured,prefixes,tag) {
+      return {configured,patterns:prefixes.map(prefix=>new RegExp("^"+prefix.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+tag+"$"))};
+    }
+    function githubGuideRelease(repo,tag=RELEASE_TAG,alternate=[],configured="") {
+      const host="https://github.com/";
+      return guideReleaseRule(configured||host+repo+"/releases.atom",[repo,...alternate].map(name=>host+name+"/releases/tag/"),tag);
+    }
+    const DIRECT_GUIDE_RELEASE_RULES=new Map([
+      ["lm-studio",guideReleaseRule("https://lmstudio.ai/changelog/lmstudio",["https://lmstudio.ai/changelog/lmstudio/lmstudio-v"],RELEASE_VERSION)],
+      ["bionic-desktop",guideReleaseRule("https://lmstudio.ai/changelog",["https://lmstudio.ai/changelog/bionic-v"],RELEASE_VERSION)],
+      ["piper",githubGuideRelease("OHF-Voice/piper1-gpl","v?"+RELEASE_VERSION)],
+      ["mcp-inspector",githubGuideRelease("modelcontextprotocol/inspector")],
+      ["mlx-audio",githubGuideRelease("Neywa-Labs/mlx-audio")],
+      ["hermes-agent",githubGuideRelease("NousResearch/hermes-agent","v?"+RELEASE_VERSION,[],"https://api.github.com/repos/NousResearch/hermes-agent/releases/latest")],
+      ["pocketpal",githubGuideRelease("a-ghorbani/pocketpal-ai","v"+RELEASE_VERSION)],
+      ["anythingllm",githubGuideRelease("Mintplex-Labs/anything-llm","v"+RELEASE_VERSION)],
+      ["ollama",githubGuideRelease("ollama/ollama")],
+      ["llm-cli",githubGuideRelease("simonw/llm")],
+      ["open-interpreter-rust",githubGuideRelease("openinterpreter/openinterpreter","rust-v"+RELEASE_VERSION)],
+      ["omlx",githubGuideRelease("jundot/omlx","v"+RELEASE_VERSION)],
+      ["mlx-vlm",githubGuideRelease("Neywa-Labs/mlx-vlm","v"+RELEASE_VERSION)],
+      ["docling",githubGuideRelease("docling-project/docling","v"+RELEASE_VERSION)],
+      ["qwen-code",githubGuideRelease("QwenLM/qwen-code","v"+RELEASE_VERSION)],
+      ["open-webui",githubGuideRelease("open-webui/open-webui")],
+      ["comfyui",githubGuideRelease("comfyanonymous/ComfyUI",RELEASE_TAG,["Comfy-Org/ComfyUI"])]
+    ]);
+
     let directGuideIndexCache=null;
     function directGuideIndex() {
-      const cache=directGuideIndexCache,rows=state.tools;
+      const cache=directGuideIndexCache,rows=state.tools,sources=state.sources;
       // Snapshot replacement is the normal path. Also detect in-place guide,
       // URL/reference or duplicate changes before reusing the bounded index.
-      if(cache&&cache.rows===rows&&cache.inputs.length===rows.length&&rows.every((tool,i)=>{
+      if(cache&&cache.rows===rows&&cache.inputs.length===rows.length&&cache.sources===sources&&cache.sourceInputs.length===sources.length&&
+        sources.every((source,i)=>cache.sourceInputs[i][0]===source.name&&cache.sourceInputs[i][1]===source.url)&&rows.every((tool,i)=>{
         const old=cache.inputs[i],references=Array.isArray(tool.references)?tool.references:[];
         return old.id===tool.id&&old.name===tool.name&&old.url===tool.officialUrl&&old.refs.length===references.length&&
           references.every((ref,j)=>old.refs[j][0]===ref?.label&&old.refs[j][1]===ref?.url);
@@ -5078,7 +5114,13 @@
         const urls=[toolOfficialLink(tool),...validToolReferences(tool.references,tool.officialUrl).map(row=>row.url)];
         for(const url of urls)if(url)byUrl.set(url,byUrl.has(url)&&byUrl.get(url)!==tool?null:tool);
       }
-      directGuideIndexCache={rows,byId,byUrl,inputs:rows.map(tool=>({id:tool.id,name:tool.name,url:tool.officialUrl,
+      const releases=new Map();
+      for(const [id,rule] of DIRECT_GUIDE_RELEASE_RULES){
+        const name=TOOL_RELEASE_SOURCES.get(id),matching=sources.filter(row=>row.name===name),tool=byId.get(id);
+        if(tool&&name&&matching.length===1&&matching[0].url===rule.configured)
+          releases.set(name,{tool,patterns:rule.patterns});
+      }
+      directGuideIndexCache={rows,byId,byUrl,releases,sources,sourceInputs:sources.map(source=>[source.name,source.url]),inputs:rows.map(tool=>({id:tool.id,name:tool.name,url:tool.officialUrl,
         refs:(Array.isArray(tool.references)?tool.references:[]).map(ref=>[ref?.label,ref?.url])}))};
       return directGuideIndexCache;
     }
@@ -5088,22 +5130,30 @@
       if(!item||typeof item!=="object")return [];
       const raw=item.sourceUrl||item.url;
       const cached=directGuideReferenceCache.get(item);
-      if(cached&&cached.index===index&&cached.url===raw&&cached.headline===item.headline&&cached.summary===item.summary)return cached.refs;
+      if(cached&&cached.index===index&&cached.url===raw&&cached.sourceName===item.sourceName&&cached.headline===item.headline&&cached.summary===item.summary)return cached.refs;
       const refs=[],seen=new Set();
       const save=()=>{
         const result=Object.freeze(refs.map(Object.freeze));
-        directGuideReferenceCache.set(item,{index,url:raw,headline:item.headline,summary:item.summary,refs:result});
+        directGuideReferenceCache.set(item,{index,url:raw,sourceName:item.sourceName,headline:item.headline,summary:item.summary,refs:result});
         return result;
       };
       if(!safeUrl(raw))return save();
       const url=secureToolUrl(raw);
+      const release=index.releases.get(item.sourceName);
+      // The raw string must match, so URL normalization cannot turn a dot segment,
+      // credentials, query, encoded slash or lookalike into release evidence.
+      const releaseTool=url&&raw===url&&release?.patterns.some(pattern=>pattern.test(raw))?release.tool:null;
       const add=(tool,evidence)=>{
         if(!tool||seen.has(tool.id)||refs.length>=2)return;
         seen.add(tool.id);
         const filter="id:"+tool.id;
-        refs.push({id:tool.id,label:tool.name,evidence,filter,fragment:makeSharedFragment("tools",{filter})});
+        const officialRelease=tool===releaseTool;
+        refs.push({id:tool.id,label:tool.name,evidence:officialRelease&&evidence!=="Exact official release channel"?evidence+" / Official release channel":evidence,
+          filter,fragment:makeSharedFragment("tools",{filter}),...(officialRelease?{officialRelease:true}:{})});
       };
       if(url)add(index.byUrl.get(url),"Exact guide reference URL");
+      add(releaseTool,"Exact official release channel");
+      if(refs.length>=2)return save();
       for(const [field,evidence] of [["headline","Headline mention"],["summary","Summary mention"]]){
         if(typeof item[field]!=="string")continue;
         for(const [id,pattern] of DIRECT_GUIDE_PATTERNS){
@@ -5115,19 +5165,19 @@
     }
 
     function validGuideChoice(choice) {
-      return choice==="any"||(typeof choice==="string"&&choice.startsWith("id:")&&validToolId(choice.slice(3)));
+      return choice==="any"||choice==="release"||(typeof choice==="string"&&choice.startsWith("id:")&&validToolId(choice.slice(3)));
     }
 
     function guideMatches(refs,choice) {
-      return !choice||(choice==="any"?refs.length>0:refs.some(ref=>ref.filter===choice));
+      return !choice||(choice==="any"?refs.length>0:choice==="release"?refs.some(ref=>ref.officialRelease):refs.some(ref=>ref.filter===choice));
     }
 
     function guideFilterLabel(choice) {
-      return choice==="any"?"Any related tool guide":`Guide: ${exactTool(choice.slice(3))?.name||choice.slice(3)}`;
+      return choice==="any"?"Any related tool guide":choice==="release"?"Exact guide release evidence":`Guide: ${exactTool(choice.slice(3))?.name||choice.slice(3)}`;
     }
 
     function guideFilterChoices(selection,current,noun) {
-      const choices=[[`Tool guide: all ${noun} (${selection.guideTotal})`,""],[`Has related tool guide (${selection.guideAny})`,"any"]];
+      const choices=[[`Tool guide: all ${noun} (${selection.guideTotal})`,""],[`Has related tool guide (${selection.guideAny})`,"any"],[`Exact guide release evidence (${selection.guideRelease||0})`,"release"]];
       const index=directGuideIndex();
       const rows=[...index.byId.values()].filter(tool=>selection.guideCounts.get(tool.id)||current==="id:"+tool.id).sort((a,b)=>a.name.localeCompare(b.name));
       for(const tool of rows)choices.push([`Guide: ${tool.name} (${selection.guideCounts.get(tool.id)||0})`,"id:"+tool.id]);
@@ -5149,10 +5199,10 @@
 
     function guideNewsMarkup(tool,row) {
       if(!row)return "";
-      const couldMatch=DIRECT_GUIDE_TERMS.has(tool.id)||[...directGuideIndex().byUrl.values()].some(candidate=>candidate?.id===tool.id);
+      const couldMatch=DIRECT_GUIDE_TERMS.has(tool.id)||[...directGuideIndex().releases.values()].some(row=>row.tool.id===tool.id)||[...directGuideIndex().byUrl.values()].some(candidate=>candidate?.id===tool.id);
       if(!row.radar&&!row.wire&&!row.retained&&(row.retained!==null||!couldMatch))return "";
       const link=(kind,label)=>`<a class="btn tool-news-action" data-guide-news="${safeText(tool.id)}:${kind}" aria-label="${safeText(tool.name+": "+label)}" href="${safeText(guideNewsRoute(tool,kind))}">${safeText(label)}</a>`;
-      return `<p class="tool-access">Related guide evidence · recorded source links or mentions, not verified compatibility. Opening a view replaces its news filters; your tool search and comparison stay available.</p>
+      return `<p class="tool-access">Related guide evidence · recorded source links, release channels or mentions, not verified compatibility. Opening a view replaces its news filters; your tool search and comparison stay available.</p>
         ${link("radar", `Radar (${row.radar})`)} ${link("wire", `Latest Wire (${row.wire})`)}
         ${link("retained",row.retained===null?"Retained Wire (load to count)":`Retained Wire (${row.retained})`)}`;
     }
@@ -5161,7 +5211,7 @@
       const key=from==="wire"?wirePickKey(item):compareKey(item),refs=directGuideReferences(item);
       if(!key||!refs.length)return "";
       return `<div class="mention-actions" data-workflow-actions>
-        <p class="section-note">Related tool guides from recorded references or mentions; not verified compatibility.</p>
+        <p class="section-note">Related tool guides from recorded references, release channels or mentions; not verified compatibility.</p>
         ${refs.map(ref=>`<a class="btn" data-workflow-reference data-workflow-key="${safeText(key)}" data-workflow-filter="${safeText(ref.filter)}" data-workflow-from="${safeText(from)}"${from==="wire"?` data-guide-wire="${safeText(JSON.stringify([key,ref.filter]))}"`:""} href="${safeText(workflowReferenceCopyUrl(ref.fragment))}" title="${safeText(ref.evidence)}">Guide: ${safeText(ref.label)} <span class="watch-meta">(${safeText(ref.evidence)})</span></a>`).join("")}
         <p class="section-note" data-workflow-status role="status" hidden></p>
       </div>`;
