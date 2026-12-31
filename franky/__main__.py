@@ -25,6 +25,20 @@ SITE_SOURCE = REPO_ROOT / "site"
 FAILED = ("error", "empty", "robots_blocked", "offline", "circuit_open")
 
 
+def _source_status_label(source: Dict) -> str:
+    status = source["status"]
+    if status == "ok" and source.get("coverage_partial") is True:
+        return status + " (partial content coverage)"
+    if source.get("timing_invalid"):
+        return status + " (invalid timing)"
+    if source.get("retry_deferred"):
+        return status + " (server wait)"
+    return status
+
+
+MEMO_WRITE_WARNING = "Memo was not written; saved findings are still available."
+
+
 def _print_result(result: Dict) -> None:
     # Feed headlines stay out of the log on purpose. GitHub runs "::" lines in a job's output as
     # commands, so text from the web doesn't get printed anywhere it could start a line.
@@ -34,24 +48,27 @@ def _print_result(result: Dict) -> None:
         % (result.get("findings", 0), result.get("updated", 0), result.get("watchlist", 0), result.get("headlines", 0), result.get("stale", 0), result.get("set_aside", 0))
     )
     for source in result["sources"]:
-        print("  %-28s %-15s %s" % (source["name"], source["status"], normalize_space(source.get("detail", ""))))
+        print("  %-28s %-15s %s" % (source["name"], _source_status_label(source), normalize_space(source.get("detail", ""))))
+    if result.get("report_warning"):
+        print(("::warning::" if os.environ.get("GITHUB_ACTIONS") else "Warning: ") + MEMO_WRITE_WARNING)
     if os.environ.get("GITHUB_ACTIONS"):
         for source in result["sources"]:
             if source.get("timing_invalid"):
                 print("::warning::Source %s: invalid saved timing; source not checked" % source["name"])
+            elif source["status"] == "ok" and source.get("coverage_partial") is True:
+                print("::warning::Source %s: partial content coverage" % source["name"])
             elif source["status"] in FAILED:
                 print("::warning::Source %s: %s" % (source["name"], source["status"]))
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_path:
-        def status_label(source):
-            return (source["status"] + " (invalid timing)" if source.get("timing_invalid") else
-                    source["status"] + " (server wait)" if source.get("retry_deferred") else source["status"])
-        rows = "\n".join("| %s | %s |" % (source["name"], status_label(source)) for source in result["sources"])
+        rows = "\n".join("| %s | %s |" % (source["name"], _source_status_label(source)) for source in result["sources"])
         with open(summary_path, "a", encoding="utf-8") as summary:
             summary.write(
                 "### Scan %s\n\n%s new, %s updated, %s on the watchlist, %s new headlines.\n\n| Source | Status |\n|---|---|\n%s\n"
                 % (result["status"], result.get("findings", 0), result.get("updated", 0), result.get("watchlist", 0), result.get("headlines", 0), rows)
             )
+            if result.get("report_warning"):
+                summary.write("\n" + MEMO_WRITE_WARNING + "\n")
 
 
 def cmd_run(args: argparse.Namespace) -> int:

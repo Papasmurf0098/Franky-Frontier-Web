@@ -119,3 +119,34 @@ read cleared current warnings while retaining historical partials. Two
 data fetches, no DOM errors; not physical-device testing.
 
 Latest-state batch: 834 complete tests passed in each timezone, doctor ready.
+
+## Operator and memo visibility
+
+The dashboard and recorded outcome were correct, but the actual CLI replay
+of a partial article read displayed plain "ok" in the Actions source table,
+with no warning, and the generated memo's confidence section did not name
+the affected source. A separate real memo-write failure (a directory at the
+target file path) preserved the finding, but the CLI discarded the existing
+report_warning. These are three different output surfaces of the same scan,
+not new source errors or evidence of production report failure.
+
+Use the existing explicit partial outcome across the scanner return, job
+log/summary and memo. Keep the underlying status ok for a partial read;
+do not change retry policy or discard usable news. The memo identifies
+partially read source names separately from unread/paused sources. A
+failed memo write emits a static warning without dumping the exception or
+path. The published site still has the saved finding and no broken report
+link. No output shape, source configuration or history rewrite.
+
+Synthetic feed replay with one usable item and a deferred article: one Wire
+and one Radar item survived; the job summary changed from plain ok to
+ok (partial content coverage), Actions received a warning and the memo
+named the source. A later eligible complete read yielded zero duplicates
+and no stale warning. A skipped check made zero requests and retained the
+previous latest-source warning without claiming a new partial read; a
+subsequent total failure was classified only as error. The forced local
+memo-path write failure left the same finding available in a disposable
+site build with both report links empty and a separate static warning.
+Three tests failed before the correction, all six now pass; 24 focused
+coverage, memo, scheduling and CLI tests passed before the final two
+additional cases. No publisher requests, production scan or deployment.
