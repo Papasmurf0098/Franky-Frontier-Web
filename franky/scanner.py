@@ -19,15 +19,21 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from . import scoring
 from .adapters import ADAPTERS, AdapterError
 from .catalog import catalog_candidates, is_hub_source, metadata_only, prune_observations, save_observations
 from .eligibility import ERROR_RETRY_HOURS, FAILED_STATUSES, cadence_due_at
 from .fetcher import FetchError, Fetcher, RobotsBlocked, host_in_domain, site_domain
-from .parsing import FeedError, canonical_url, external_url, key_sentences, looks_like_feed, parse_feed, parse_page
+from .lm_studio_changelog import (LISTING as LM_CHANGELOG_URL, NAME as LM_CHANGELOG_NAME,
+                                  BIONIC_LISTING, BIONIC_NAME, parse_changelog, parse_bionic_changelog)
+from .parsing import FeedError, canonical_url, external_url, key_sentences, looks_like_feed, parse_feed, parse_page, web_url_parts
 from .report import render_report
 from .scoring import assess, freshness_evidence, has_any, similarity
 from .store import Store
 from .timeutil import iso, now_utc, parse_ts
+
+CHANGELOG_SOURCES = {"lm_studio_changelog": (LM_CHANGELOG_URL, LM_CHANGELOG_NAME, parse_changelog),
+                     "bionic_changelog": (BIONIC_LISTING, BIONIC_NAME, parse_bionic_changelog)}
 
 CLUSTER_THRESHOLD = 0.55
 CIRCUIT_FAILURE_LIMIT = 3
@@ -68,6 +74,7 @@ def load_sources(path: Path) -> List[Dict]:
     if not isinstance(sources, list) or not sources:
         raise ConfigError("%s has no sources" % path)
     seen = set()
+    visible_names = set()
     for source in sources:
         if not isinstance(source, dict):
             raise ConfigError("%s has a source that isn't an object: %r" % (path, source))
@@ -75,21 +82,38 @@ def load_sources(path: Path) -> List[Dict]:
         for key in ("name", "company", "url", "kind", "category", "trust_tier"):
             if not source.get(key):
                 raise ConfigError("source %s is missing %s" % (name, key))
-        if not str(source["url"]).startswith(("http://", "https://")):
-            raise ConfigError("source %s needs a web address, not %s" % (name, source["url"]))
+        try:
+            web_url_parts(source["url"])
+            if source["url"] != source["url"].strip():
+                raise ValueError("source URL has surrounding whitespace")
+        except ValueError:
+            raise ConfigError("source %s needs a valid credential-free web address" % name) from None
+        if CREDENTIAL_IN_URL.search(source["url"]) or source.get("headers"):
+            raise ConfigError("source %s looks like it uses a credential. Sources must not need an account" % name)
         if source["url"] in seen:
-            raise ConfigError("duplicate source url: %s" % source["url"])
+            raise ConfigError("duplicate source URL for %s" % name)
         seen.add(source["url"])
+        # Headline ownership and dashboard facets use the configured visible name.
+        # Two URLs must not share indistinguishable publisher identities.
+        if not isinstance(source["name"], str) or not source["name"].strip() or source["name"] != source["name"].strip():
+            raise ConfigError("source name must be a nonempty string without surrounding whitespace")
+        name_key = source["name"].casefold()
+        if name_key in visible_names:
+            raise ConfigError("duplicate source name for %s" % name)
+        visible_names.add(name_key)
         for key, default in (("cadence_hours", 24), ("max_items", 8)):
             value = source.get(key, default)
             if not isinstance(value, int) or isinstance(value, bool) or value < 1:
                 raise ConfigError("source %s needs %s to be a whole number above 0" % (name, key))
-        if source["kind"] not in ("feed", "page", "api"):
+        if source["kind"] not in ("feed", "page", "api", *CHANGELOG_SOURCES):
             raise ConfigError("source %s has unknown kind %s" % (name, source["kind"]))
+        if source["kind"] in CHANGELOG_SOURCES and (
+                (source["url"], name) != CHANGELOG_SOURCES[source["kind"]][:2] or
+                source.get("wire_only") is not True or source.get("read_articles") is not False or
+                source.get("max_items", 8) > 3 or source.get("cadence_hours", 24) < 24):
+            raise ConfigError("Stable changelog requires the exact official URL/name, Wire-only, no article reads, daily cadence and at most three versions")
         if source["kind"] == "api" and source.get("adapter") not in ADAPTERS:
             raise ConfigError("source %s needs an adapter, one of: %s" % (name, ", ".join(sorted(ADAPTERS))))
-        if CREDENTIAL_IN_URL.search(source["url"]) or source.get("headers"):
-            raise ConfigError("source %s looks like it uses a credential. Sources must not need an account" % name)
         for key in ("require_keywords", "exclude_keywords"):
             value = source.get(key, [])
             if not isinstance(value, list) or not all(isinstance(term, str) for term in value):
@@ -102,6 +126,9 @@ def load_sources(path: Path) -> List[Dict]:
             raise ConfigError("source %s has unknown trust tier %s" % (name, source["trust_tier"]))
         if source["kind"] == "page" and not source.get("article_path"):
             raise ConfigError("page source %s needs article_path" % name)
+        if "recover_recent_feed_gaps" in source and (source["kind"] != "feed" or
+                not isinstance(source["recover_recent_feed_gaps"], bool)):
+            raise ConfigError("source %s needs recover_recent_feed_gaps to be boolean and feed-only" % name)
         feed_link_pattern = source.get("feed_link_pattern")
         if feed_link_pattern is not None:
             if source["kind"] != "feed" or not isinstance(feed_link_pattern, str) or not feed_link_pattern or len(feed_link_pattern)>512:
@@ -221,26 +248,87 @@ def _on_topic(entries: List[Dict], source: Dict) -> List[Dict]:
     return kept
 
 
-def _collect_api(source: Dict, text: str, store: Store) -> Dict:
+def _wire_promotion(store: Store, source: Dict, url: str, seen: Optional[Dict]) -> bool:
+    # A Wire-only report does not exhaust a URL's Radar eligibility. Only a
+    # configured Radar source independently reporting it may claim that lane.
+    # Older overlapping scans occasionally recorded "wire" for an already
+    # stored finding; never let such a row displace the existing Radar record.
+    return bool(seen and seen["outcome"] == "wire" and not source.get("wire_only")
+                and not store.has_radar_record(url))
+
+
+def _stale_date_recovery(
+    store: Store, source: Dict, url: str, seen: Optional[Dict], mark: str,
+    published: str, today: Optional[date],
+) -> bool:
+    """Reconsider a discarded URL only on its owner's explicit corrected date.
+
+    The content fingerprint intentionally excludes dates and attention counts.
+    A fresh, known source event can correct the original stale decision; an
+    unknown/modification-only/far-future date or other publisher cannot.
+    """
+    if (not seen or seen["outcome"] != "stale" or seen["source_url"] != source["url"]
+            or seen["fingerprint"] != mark or today is None or not published):
+        return False
+    try:
+        dated = date.fromisoformat(published)
+    except (TypeError, ValueError):
+        return False
+    if not today - timedelta(days=scoring.MAX_FRESHNESS_DAYS) <= dated <= today + timedelta(days=1):
+        return False
+    # Do not revise an existing visible record just because a subsequent
+    # observation marked its seen ledger stale.
+    return not store.has_visible_record(url)
+
+
+def _collect_api(source: Dict, text: str, store: Store, today: Optional[date] = None) -> Dict:
     try:
         data = json.loads(text)
     except ValueError as exc:
         raise AdapterError("response is not valid JSON: %s" % exc) from exc
     entries = _without_excluded_titles(ADAPTERS[source["adapter"]](data), source)
-    kept = _on_topic(entries, source)[: int(source.get("max_items", 8))]
-
-    items: List[Dict] = []
-    for entry in kept:
+    # The cap is on unique, valid, non-stale candidates in the source's own
+    # rank order, before checking history. Known old dates must not displace
+    # a fresh result lower in the API response; keep old candidates for the
+    # ordinary stale decision/ledger, without spending a fresh candidate slot.
+    # Unknown dates remain eligible. Do not skip seen rows before counting slots.
+    kept = []
+    unique_urls = set()
+    invalid_links = 0
+    eligible = 0
+    old_dated = 0
+    cutoff = (today - timedelta(days=scoring.MAX_FRESHNESS_DAYS)).isoformat() if today is not None else ""
+    limit = int(source.get("max_items", 8))
+    for entry in _on_topic(entries, source):
         try:
             url = external_url(entry["link"])
         except ValueError:
-            # Not a web address, so it never becomes a link on the dashboard.
+            # Never retain or fetch a non-web, malformed or credentialed link.
+            invalid_links += 1
             continue
+        if url in unique_urls:
+            continue
+        unique_urls.add(url)
+        kept.append((entry, url))
+        # Adapter dates are normalized ISO days or empty, matching the scoring
+        # age gate's inclusive 60-day cutoff. No relevance score is needed.
+        published = entry.get("published") or ""
+        if cutoff and published and published < cutoff:
+            old_dated += 1
+            continue
+        eligible += 1
+        if eligible >= limit:
+            break
+
+    items: List[Dict] = []
+    for entry, url in kept:
         # Attention isn't in the fingerprint, or every new upvote would count as an edit.
         mark = fingerprint(entry["title"], entry["summary"])
         seen = store.seen_item(url)
-        if seen and (seen["fingerprint"] == mark or seen["source_url"] != source["url"]):
-            # Another source already has this page, and a community repost must not replace it.
+        promote_wire = _wire_promotion(store, source, url, seen)
+        recover_stale = _stale_date_recovery(store, source, url, seen, mark, entry["published"], today)
+        if seen and not promote_wire and not recover_stale and (seen["fingerprint"] == mark or seen["source_url"] != source["url"]):
+            # Another source already owns the Radar decision; a repost cannot replace it.
             continue
         items.append(
             {
@@ -251,14 +339,26 @@ def _collect_api(source: Dict, text: str, store: Store) -> Dict:
                 "published": entry["published"],
                 "published_at": entry.get("published_at", ""),
                 "published_source": "api" if entry["published"] else "unknown",
-                "status": "updated" if seen else "new",
+                "status": "updated" if seen and not promote_wire and not recover_stale else "new",
                 "fingerprint": mark,
+                "promote_wire": promote_wire,
                 "signal": entry["signal"],
                 "strength": entry["strength"],
                 "discussion_id": entry.get("discussion_id", "") if source["adapter"] == "hacker_news" else "",
             }
         )
-    return {"items": items, "seen": len(kept), "article_errors": 0, "first_error": "", "deferred": 0, "off_domain": 0}
+    return {"items": items, "seen": len(kept), "article_errors": 0, "first_error": "", "deferred": 0, "off_domain": 0,
+            "invalid_links": invalid_links, "old_dated_api": old_dated}
+
+
+def _feed_candidate_state(source: Dict, store: Store, entry: Dict, url: str, today: Optional[date]):
+    mark = fingerprint(entry["title"], entry["summary"])
+    seen = store.seen_item(url)
+    promote_wire = _wire_promotion(store, source, url, seen)
+    recover_stale = _stale_date_recovery(store, source, url, seen, mark, entry["published"], today)
+    skip = bool(seen and not promote_wire and not recover_stale and
+                (seen["fingerprint"] == mark or seen["source_url"] != source["url"]))
+    return mark, seen, promote_wire, recover_stale, skip
 
 
 def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: Store, fetcher: Fetcher,
@@ -269,7 +369,62 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
     # out-of-scope links. That is a successful read, not an empty/broken feed.
     readable = len(parsed)
     entries = _with_feed_links(_without_excluded_titles(parsed, source), source)
-    entries = _on_topic(entries, source)[: int(source.get("max_items", 8))]
+    # A feed can publish the same canonical link with different titles or
+    # tracking parameters. Only valid, unique, same-domain URLs use up the
+    # source cap. A rejected link must not displace a genuine local article.
+    candidates = []
+    unique_urls = set()
+    invalid_links = 0
+    skipped_off_domain = 0
+    eligible = 0
+    old_dated = 0
+    cutoff = (today - timedelta(days=scoring.MAX_FRESHNESS_DAYS)).isoformat() if today is not None else ""
+    limit = int(source.get("max_items", 8))
+    recovery_enabled = source.get("recover_recent_feed_gaps") is True and today is not None
+    recent_cutoff = (today - timedelta(days=WIRE_KEEP_DAYS)).isoformat() if recovery_enabled else ""
+    recovery_pool = []
+    for entry in _on_topic(entries, source):
+        try:
+            url = canonical_url(entry["link"])
+        except ValueError:
+            invalid_links += 1
+            continue
+        if url in unique_urls:
+            continue
+        unique_urls.add(url)
+        if not host_in_domain(_host(url), domain):
+            skipped_off_domain += 1
+            continue
+        # An explicit old publication date cannot be replaced by an article
+        # fetch; record it as stale without using a fresh/unknown candidate slot.
+        # Modification-only and undated entries may still yield a real date on
+        # a permitted article page, so they remain eligible here.
+        published = entry.get("published") or ""
+        if eligible >= limit:
+            # Only an opted-in feed inspects the remaining already-fetched entries.
+            # Never recover an old, unknown/future, duplicate or previously seen URL.
+            if (recovery_enabled and recent_cutoff <= published <= today.isoformat()
+                    and store.seen_item(url) is None):
+                recovery_pool.append((entry, url, False))
+                if len(recovery_pool) >= min(2, limit):
+                    break
+            continue
+        known_old = bool(cutoff and published and published < cutoff)
+        candidates.append((entry, url, known_old))
+        if known_old:
+            old_dated += 1
+            continue
+        eligible += 1
+        if eligible >= limit and not recovery_enabled:
+            break
+    # A quiet primary cap has no actionable entries. Fill at most two unused
+    # slots from explicitly recent unseen feed entries, never on a busy scan.
+    # Normal conditional requests, source cadence, article and retry limits remain.
+    recovery_selected = 0
+    if recovery_pool and candidates and all(_feed_candidate_state(source, store, row, url, today)[4]
+                                            for row, url, _ in candidates):
+        candidates.extend(recovery_pool)
+        recovery_selected = len(recovery_pool)
     # Wire-only sources supply headlines, so their article pages are never read.
     read_articles = source.get("read_articles", not source.get("wire_only"))
     items: List[Dict] = []
@@ -277,15 +432,9 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
     failures_in_a_row = 0
     deferred = 0
     first_error = ""
-    skipped_off_domain = 0
-    for entry in entries:
-        url = canonical_url(entry["link"])
-        if not host_in_domain(_host(url), domain):
-            skipped_off_domain += 1
-            continue
-        mark = fingerprint(entry["title"], entry["summary"])
-        seen = store.seen_item(url)
-        if seen and seen["fingerprint"] == mark:
+    for entry, url, known_old in candidates:
+        mark, seen, promote_wire, recover_stale, skip = _feed_candidate_state(source, store, entry, url, today)
+        if skip:
             continue
         # A prefix gives bare titles meaning without duplicating an already
         # publisher-labelled release title. The raw feed fingerprint is unchanged.
@@ -303,11 +452,12 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
             "published": entry["published"],
             "published_at": entry.get("published_at", ""),
             "published_source": "feed:entry" if entry["published"] else "unknown",
-            "status": "updated" if seen else "new",
+            "status": "updated" if seen and not promote_wire and not recover_stale else "new",
             "fingerprint": mark,
+            "promote_wire": promote_wire,
         }
         # Some feeds carry only a title. Read the article only when the feed isn't enough.
-        if len(entry["summary"]) < SHORT_SUMMARY_CHARS and read_articles:
+        if not known_old and len(entry["summary"]) < SHORT_SUMMARY_CHARS and read_articles:
             if failures_in_a_row >= ARTICLE_FAILURE_LIMIT:
                 if not entry["summary"]:
                     deferred += 1
@@ -332,14 +482,61 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
                         continue
         items.append(item)
     return {
+        "old_dated_feed": old_dated,
+        "recent_gap_candidates": recovery_selected,
         "items": items,
         # A feed whose entries are all off topic was still read fine, so that isn't "empty".
-        "seen": len(entries) or readable,
+        "seen": len(candidates) or readable,
         "article_errors": article_errors,
         "first_error": first_error,
         "deferred": deferred,
+        "invalid_links": invalid_links,
         "off_domain": skipped_off_domain,
     }
+
+
+def _collect_changelog(source: Dict, text: str, final_url: str, store: Store, today: date) -> Dict:
+    expected_url, name, parser = CHANGELOG_SOURCES[source["kind"]]
+    is_build = source["kind"] == "lm_studio_changelog"
+    if final_url != expected_url:
+        raise FeedError(name + " redirected away from its exact stable listing")
+    rows, rejected = parser(text, today)
+    if not rows:
+        raise FeedError(name + " had no valid stable version cards")
+    # The source date is the publisher-listed build date, not the original
+    # version release date. The first Wire event date is immutable; newer
+    # builds update the title/summary plus explicit latest build date signal.
+    with store.reader() as conn:
+        prior = {row["url"]: dict(row) for row in conn.execute(
+            "SELECT url, headline, signal FROM headlines WHERE source_name = ?", (name,))}
+    items = []
+    cutoff = (today - timedelta(days=scoring.MAX_FRESHNESS_DAYS)).isoformat()
+    candidates = [row for row in rows if row["published"] >= cutoff][:source.get("max_items", 3)]
+    for row in candidates:
+        url, title, day = row["link"], row["title"], row["published"]
+        old = prior.get(url)
+        if old and is_build:
+            build_match = re.search(r"\(Build ([1-9][0-9]{0,5})\)$", old["headline"])
+            date_match = re.search(r"Publisher listing: Build [1-9][0-9]{0,5} dated ([0-9]{4}-[0-9]{2}-[0-9]{2})", old["signal"])
+            if (build_match and row["build"] < int(build_match[1])) or (date_match and day < date_match[1]):
+                continue
+        mark, seen, promote_wire, recover_stale, skip = _feed_candidate_state(source, store, row, url, today)
+        if skip or (seen and seen["outcome"] == "wire" and not old):
+            # Already-retained version aged out; do not recapture its URL as a new release.
+            continue
+        if is_build:
+            provenance = "changelog:listed_build_day"
+            signal = f"Publisher listing: Build {row['build']} dated {day}. First recorded build date retained; builds share this version URL. Not first release timestamp."
+        else:
+            provenance = "changelog:listed_version_day"
+            signal = f"Publisher listing: {title} dated {day}. First recorded version date retained. No exact release time or iOS app build inferred."
+        items.append({"title": title, "description": row["summary"], "text": "", "url": url,
+                      "published": day, "published_at": "", "published_source": provenance,
+                      "signal": signal,
+                      "status": "updated" if seen and not recover_stale else "new",
+                      "fingerprint": mark, "promote_wire": False})
+    return {"items": items, "seen": len(rows), "article_errors": 0, "first_error": "",
+            "deferred": rejected, "invalid_links": 0, "off_domain": 0, "changelog_rejected": rejected}
 
 
 def _collect_page(source: Dict, text: str, final_url: str, domain: str, store: Store, fetcher: Fetcher, force: bool) -> Dict:
@@ -348,8 +545,13 @@ def _collect_page(source: Dict, text: str, final_url: str, domain: str, store: S
     exclude = re.compile(source["article_path_exclude"]) if source.get("article_path_exclude") else None
     listing_url = canonical_url(final_url)
     candidates: List[str] = []
+    invalid_links = 0
     for href, _label in listing["links"]:
-        url = canonical_url(href)
+        try:
+            url = canonical_url(href)
+        except ValueError:
+            invalid_links += 1
+            continue
         path = re.sub(r"^https?://[^/]+", "", url)
         if url == listing_url or url in candidates:
             continue
@@ -367,7 +569,8 @@ def _collect_page(source: Dict, text: str, final_url: str, domain: str, store: S
     attempted = 0
     for url in candidates:
         seen = store.seen_item(url)
-        if seen and not force:
+        promote_wire = _wire_promotion(store, source, url, seen)
+        if seen and not promote_wire and (not force or seen["source_url"] != source["url"]):
             continue
         if failures_in_a_row >= ARTICLE_FAILURE_LIMIT:
             break
@@ -386,7 +589,7 @@ def _collect_page(source: Dict, text: str, final_url: str, domain: str, store: S
             continue
         description = _description(info, source, listing_description=str(listing["description"]))
         mark = fingerprint(str(info["title"]), description)
-        if seen and seen["fingerprint"] == mark:
+        if seen and not promote_wire and seen["fingerprint"] == mark:
             continue
         items.append(
             {
@@ -397,8 +600,9 @@ def _collect_page(source: Dict, text: str, final_url: str, domain: str, store: S
                 "published": str(info["published"]),
                 "published_at": "",
                 "published_source": str(info["published_source"]),
-                "status": "updated" if seen else "new",
+                "status": "updated" if seen and not promote_wire else "new",
                 "fingerprint": mark,
+                "promote_wire": promote_wire,
             }
         )
     return {
@@ -409,12 +613,12 @@ def _collect_page(source: Dict, text: str, final_url: str, domain: str, store: S
         "attempted": attempted,
         "deferred": 0,
         "off_domain": 0,
+        "invalid_links": invalid_links,
     }
 
 
 def _host(url: str) -> str:
-    match = re.match(r"^https?://([^/:]+)", url)
-    return match.group(1) if match else ""
+    return web_url_parts(url).hostname or ""
 
 
 def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, force: bool, now: datetime,
@@ -422,19 +626,30 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
     domain = site_domain(source["url"])
     result: Dict = {"source": source, "status": "ok", "detail": "", "items": [], "seen": 0, "network_error": False}
     try:
+        # Validators refer to a particular successful representation, not to
+        # every expanded URL under a common rolling source identity. All current
+        # rolling endpoints are queried once as usual, without stale validators.
+        rolling = bool(URL_DATE_TOKEN.search(source["url"]))
+        can_validate = not force and not rolling and bool(parse_ts(state.get("last_success")))
+        etag = (state.get("etag") or "") if can_validate else ""
+        last_modified = (state.get("last_modified") or "") if can_validate else ""
         fetched = fetcher.get(
-            expand_url(source["url"], now),
-            allowed_domain=domain,
-            etag="" if force else (state.get("etag") or ""),
-            last_modified="" if force else (state.get("last_modified") or ""),
+            expand_url(source["url"], now), allowed_domain=domain,
+            etag=etag, last_modified=last_modified,
         )
-        if fetched.not_modified:
-            result.update(status="not_modified", detail="Unchanged since last check.", etag=state.get("etag"), last_modified=state.get("last_modified"))
+        if fetched.not_modified or fetched.status == 304:
+            if fetched.status != 304 or not (etag or last_modified):
+                result.update(status="error", detail="HTTP 304 without a conditional request backed by a successful read; no content checked.")
+                return result
+            result.update(status="not_modified", detail="Server confirmed unchanged against the last successful read.", etag=etag, last_modified=last_modified)
             return result
-        result.update(etag=fetched.etag, last_modified=fetched.last_modified)
+        result.update(etag="" if rolling else fetched.etag, last_modified="" if rolling else fetched.last_modified)
         if source["kind"] == "api":
             # No results is a normal answer here, unlike a feed or page with nothing readable.
-            collected = _collect_api(source, fetched.text, store)
+            collected = _collect_api(source, fetched.text, store, today=today or now.astimezone().date())
+        elif source["kind"] in CHANGELOG_SOURCES:
+            collected = _collect_changelog(source, fetched.text, fetched.final_url, store,
+                                              today or now.astimezone().date())
         elif source["kind"] == "feed" or looks_like_feed(fetched.text):
             collected = _collect_feed(source, fetched.text, fetched.final_url, domain, store, fetcher,
                                       today=today or now.astimezone().date())
@@ -444,7 +659,10 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
         else:
             collected = _collect_page(source, fetched.text, fetched.final_url, domain, store, fetcher, force)
             if not collected["seen"]:
-                result.update(status="empty", detail="No article links found. The page layout may have changed.")
+                detail = "No article links found. The page layout may have changed."
+                if collected.get("invalid_links"):
+                    detail += " %d invalid web links ignored." % collected["invalid_links"]
+                result.update(status="empty", detail=detail)
                 return result
             if collected["attempted"] and collected["article_errors"] >= collected["attempted"]:
                 result.update(status="error", detail="All %d article pages failed to load (%s)." % (collected["attempted"], collected["first_error"]))
@@ -454,8 +672,18 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
             # Otherwise the next scan gets a 304 and never retries what failed here.
             result.update(etag="", last_modified="")
         notes = []
+        if collected.get("changelog_rejected"):
+            notes.append("%d invalid or ambiguous %s cards omitted" % (collected["changelog_rejected"], source["name"]))
+        if collected.get("recent_gap_candidates"):
+            notes.append("%d recent unseen feed candidates selected beyond the quiet cap" % collected["recent_gap_candidates"])
         if collected["article_errors"]:
             notes.append("%d article pages failed (%s)" % (collected["article_errors"], collected["first_error"]))
+        if collected.get("old_dated_api"):
+            notes.append("%d old-dated API candidates did not use eligible slots" % collected["old_dated_api"])
+        if collected.get("old_dated_feed"):
+            notes.append("%d explicitly old feed candidates did not use eligible slots or article requests" % collected["old_dated_feed"])
+        if collected.get("invalid_links"):
+            notes.append("%d invalid web links ignored" % collected["invalid_links"])
         if collected["off_domain"]:
             notes.append("%d off-domain links ignored" % collected["off_domain"])
         result["detail"] = "; ".join(notes)
@@ -479,15 +707,39 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
     return result
 
 
+# Explicit version markers and bare semver triplets are strong disagreement
+# evidence. A generic decimal price, elapsed time or IP address is not a version.
+PREFIXED_RELEASE_VERSION = re.compile(
+    r"(?<![a-z0-9_.])(?:v|version\s+)(\d+(?:\.\d+)+(?:[-+][a-z0-9]+(?:[.-][a-z0-9]+)*)?)(?![a-z0-9_]|\.\d)", re.I
+)
+SEMVER_TRIPLET = re.compile(
+    r"(?<![a-z0-9_.])(\d+\.\d+\.\d+(?:[-+][a-z0-9]+(?:[.-][a-z0-9]+)*)?)(?![a-z0-9_]|\.\d)", re.I
+)
+
+
+def release_versions(title: str) -> set:
+    return {match.lower() for pattern in (PREFIXED_RELEASE_VERSION, SEMVER_TRIPLET)
+            for match in pattern.findall(title)}
+
+
 def _cluster(assessed: List[Dict]) -> Tuple[List[Dict], List[Dict]]:
-    """Merge the same story from different sources. Strongest source's copy wins."""
+    """Group exact URLs, or compatible similar titles from distinct publishers.
+
+    A different URL from the same configured source is a distinct record.
+    Conflicting explicit version labels are evidence against fuzzy merging.
+    """
     ordered = sorted(assessed, key=lambda entry: entry["assessment"]["score"], reverse=True)
+    versions = {id(entry): release_versions(entry["item"]["title"]) for entry in ordered}
     kept: List[Dict] = []
     merged: List[Dict] = []
     for entry in ordered:
         for existing in kept:
             same_page = existing["item"]["url"] == entry["item"]["url"]
-            if same_page or similarity(existing["item"]["title"], entry["item"]["title"]) >= CLUSTER_THRESHOLD:
+            different_source = existing["source"]["url"] != entry["source"]["url"]
+            left, right = versions[id(existing)], versions[id(entry)]
+            versions_compatible = not left or not right or bool(left & right)
+            if same_page or (different_source and versions_compatible
+                             and similarity(existing["item"]["title"], entry["item"]["title"]) >= CLUSTER_THRESHOLD):
                 if entry["source"]["name"] != existing["source"]["name"]:
                     existing["also"].append(entry["source"]["name"])
                 merged.append(entry)
@@ -651,13 +903,18 @@ def _save_headline(conn, entry: Dict, run_id: str, now: datetime) -> bool:
 
 def _remember(conn, entry: Dict, outcome: str, now: datetime) -> None:
     item = entry["item"]
+    # The Wire row and its original publisher remain intact. A fresh Radar
+    # decision may take ownership of the dedup ledger exactly once.
+    promote = item.get("promote_wire", False) and outcome in ("stored", "merged", "set_aside")
     conn.execute(
         """
         INSERT INTO seen_items (url, source_url, fingerprint, outcome, first_seen, last_seen)
         VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT(url) DO UPDATE SET fingerprint = excluded.fingerprint, outcome = excluded.outcome, last_seen = excluded.last_seen
+        ON CONFLICT(url) DO UPDATE SET source_url = excluded.source_url, fingerprint = excluded.fingerprint,
+                                      outcome = excluded.outcome, last_seen = excluded.last_seen
+        WHERE seen_items.source_url = excluded.source_url OR (? AND seen_items.outcome = 'wire')
         """,
-        (item["url"], entry["source"]["url"], item["fingerprint"], outcome, iso(now), iso(now)),
+        (item["url"], entry["source"]["url"], item["fingerprint"], outcome, iso(now), iso(now), bool(promote)),
     )
 
 
@@ -894,6 +1151,17 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
         checked = len(results)
         failed_note = " %d could not be read." % len(failed) if failed else ""
         with store.transaction() as conn:
+            remembered_urls = set()
+
+            def remember_once(entry: Dict, outcome: str) -> None:
+                # A ranked winner may share its exact URL with another source
+                # in the same run. Store its winning outcome and matching
+                # fingerprint together, not whichever loop happens to run last.
+                url = entry["item"]["url"]
+                if url not in remembered_urls:
+                    _remember(conn, entry, outcome, moment)
+                    remembered_urls.add(url)
+
             # The same order the dashboard uses, so the memo's top item matches its lead story.
             ranked = sorted(kept, key=lambda e: e["assessment"]["score"], reverse=True)
             ranked.sort(key=lambda e: e["item"].get("published") or "", reverse=True)
@@ -906,15 +1174,15 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
                     updated_findings.append(created["updated"])
                 if created["watch"]:
                     new_watch.append(created["watch"])
-                _remember(conn, entry, "stored", moment)
+                remember_once(entry, "stored")
             for entry in merged:
-                _remember(conn, entry, "merged", moment)
-            for entry in stale:
-                _remember(conn, entry, "stale", moment)
+                remember_once(entry, "merged")
             for entry in set_aside:
-                _remember(conn, entry, "set_aside", moment)
+                remember_once(entry, "set_aside")
             for entry in wire_only:
-                _remember(conn, entry, "wire", moment)
+                remember_once(entry, "wire")
+            for entry in stale:
+                remember_once(entry, "stale")
             for entry in wire:
                 new_headlines += 1 if _save_headline(conn, entry, run_id, moment) else 0
             conn.execute("DELETE FROM headlines WHERE captured_at < ?", (iso(moment - timedelta(days=WIRE_KEEP_DAYS)),))
