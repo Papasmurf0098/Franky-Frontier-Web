@@ -2574,7 +2574,11 @@
       { id: "coding", label: "Coding agents / code generation", patterns: [/\b(?:coding agents?|code generation|code completion|code assistants?|AI coding)\b/i], tags: [] },
       { id: "vision", label: "Image understanding", patterns: [/\b(?:image[- ]to[- ]text|image[- ]text[- ]to[- ]text|vision[- ]language models?|visual question answering|image captioning)\b/i], tags: ["image-to-text","image-text-to-text","visual-question-answering"] },
       { id: "document", label: "Document parsing / OCR / Q&A", patterns: [/\b(?:OCR|optical character recognition|document (?:parsing|conversion|extraction|question answering|layout analysis)|PDF (?:parsing|conversion|extraction))\b/i], tags: ["document-question-answering"] },
-      { id: "video", label: "Video generation", patterns: [/\b(?:text[- ]to[- ]video|image[- ]to[- ]video|image[- ]text[- ]to[- ]video|video generation|video synthesis)\b/i], tags: ["text-to-video","image-to-video","image-text-to-video"] }
+      { id: "video", label: "Video generation", patterns: [/\b(?:text[- ]to[- ]video|image[- ]to[- ]video|image[- ]text[- ]to[- ]video|video generation|video synthesis)\b/i], tags: ["text-to-video","image-to-video","image-text-to-video"] },
+      { id: "embedding", label: "Embeddings / semantic similarity", patterns: [/\b(?:text embeddings?|sentence embeddings?|embedding models?|semantic search|sentence similarity)\b/i], tags: ["sentence-similarity"] },
+      { id: "ranking", label: "Text retrieval / reranking", patterns: [/\b(?:rerank(?:ers?|ing)?|re-ranking|cross-encoders?|text retrieval|text ranking)\b/i], tags: ["text-ranking","text-retrieval"] },
+      { id: "text-generation", label: "Text generation", patterns: [/\b(?:text[- ]generation|text2text[- ]generation)\b/i], tags: ["text-generation","text2text-generation"] },
+      { id: "serving", label: "Model serving / inference engines", patterns: [/\b(?:language model inference|inference servers?|model serving|inference engines?)\b/i], tags: [] }
     ];
 
     function catalogTaskTag(item) {
@@ -4854,7 +4858,11 @@
       coding: "Coding agents: confirm tool permissions, sandboxing and whether changes require review.",
       vision: "Image understanding: confirm accepted image inputs and model/runtime requirements.",
       document: "Document parsing: confirm supported PDF/document formats, OCR and export options.",
-      video: "Video generation: confirm supported inputs, duration, runtime and memory requirements."
+      video: "Video generation: confirm supported inputs, duration, runtime and memory requirements.",
+      embedding: "Embeddings: confirm embedding dimensions, supported inputs and languages, index compatibility, license and where text is processed.",
+      ranking: "Text retrieval or reranking: confirm the retrieval/ranking interface and evaluate with your own non-sensitive examples.",
+      "text-generation": "Text generation: confirm model access, runtime and memory requirements, context limits and chat template.",
+      serving: "Model serving: confirm local bind address, authentication, API support and memory requirements; avoid exposing an unprotected server."
     });
 
     function guidanceFlags(item) {
@@ -4926,7 +4934,9 @@
     const TASK_WORKFLOW_REFERENCES = new Map([
       ["tts","workflow:narration"],["asr","workflow:transcription"],
       ["rag","workflow:documents"],["document","workflow:documents"],
-      ["coding","workflow:agents"],["image","workflow:visual"],["video","workflow:visual"]
+      ["coding","workflow:agents"],["image","workflow:visual"],["video","workflow:visual"],
+      ["embedding","workflow:documents"],["ranking","workflow:documents"],
+      ["text-generation","workflow:model-serving"],["serving","workflow:model-serving"]
     ]);
 
     function workflowReferences(item) {

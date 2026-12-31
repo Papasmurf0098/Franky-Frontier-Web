@@ -114,7 +114,7 @@ class RadarTaskLeads(unittest.TestCase):
             assert.deepEqual(taskEvidence({...item,sourceName:"Unrelated publisher"}),[]);
             assert.deepEqual(taskEvidence({...item,sourceUrl:"https://other.test/model"}),[]);
           }
-          assert.deepEqual(taskEvidence({headline:"Synthetic catalog row",sourceName:"Hugging Face: Trending GGUF",sourceUrl:"https://huggingface.co/synthetic/model",notes:"task tag: text-generation"}),[]);
+          assert.deepEqual(taskEvidence({headline:"Synthetic catalog row",sourceName:"Hugging Face: Trending GGUF",sourceUrl:"https://huggingface.co/synthetic/model",notes:"task tag: text-generation-extra"}),[]);
           assert.deepEqual(taskEvidence({headline:"Video-text-to-text",summary:"Video classification and document retrieval"}).map(x=>x.id),["rag"]);
           state.findings=[
             {...row,id:"a",access:"Laptop | Code"},
