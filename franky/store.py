@@ -4,11 +4,17 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections import Counter
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
-from typing import Dict, Iterator, List, Optional
+from typing import Dict, Iterator, List, Optional, Tuple
 
 from . import DATA_SCHEMA_VERSION
+from .catalog import is_hub_source, published_observation
+from .eligibility import authority_waits, eligibility
+from .scan_history import RECENT_SCAN_LIMIT, summarize_history, summarize_source_history, valid_run_id
+from .timeutil import iso, now_utc, parse_ts
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -106,6 +112,14 @@ CREATE TABLE IF NOT EXISTS seen_items (
   last_seen TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS catalog_observations (
+  url TEXT PRIMARY KEY,
+  source_url TEXT NOT NULL,
+  source_name TEXT NOT NULL,
+  observed_at TEXT NOT NULL,
+  metadata TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS source_state (
   url TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -128,6 +142,16 @@ CREATE INDEX IF NOT EXISTS idx_findings_run ON findings(run_id);
 # data.json carries at most this many headlines per desk, newest first, so one busy desk
 # can't crowd out the others and the page stays quick to load.
 HEADLINES_PER_DESK = 150
+
+
+def split_wire(wire: List[Dict]) -> Tuple[List[Dict], List[Dict]]:
+    """Split a newest-first snapshot without changing row order or identity."""
+    per_desk: Dict[str, int] = {}
+    latest, older = [], []
+    for row in wire:
+        per_desk[row["desk"]] = per_desk.get(row["desk"], 0) + 1
+        (latest if per_desk[row["desk"]] <= HEADLINES_PER_DESK else older).append(row)
+    return latest, older
 
 
 class Store:
@@ -157,6 +181,7 @@ class Store:
     def connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db_path), timeout=10.0, isolation_level=None)
         conn.row_factory = sqlite3.Row
+        conn.create_function("valid_run_id", 1, valid_run_id, deterministic=True)
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA foreign_keys=ON")
         conn.execute("PRAGMA busy_timeout=10000")
@@ -187,8 +212,8 @@ class Store:
 
     def latest_run_id(self) -> Optional[str]:
         with self.reader() as conn:
-            row = conn.execute("SELECT MAX(run_id) AS run_id FROM runs WHERE status != 'running'").fetchone()
-        return row["run_id"]
+            row = conn.execute("SELECT run_id FROM runs WHERE status != 'running' AND valid_run_id(run_id) ORDER BY started_at DESC, substr(run_id,1,20) DESC, CAST(substr(run_id,22) AS INTEGER) DESC, run_id DESC LIMIT 1").fetchone()
+        return row["run_id"] if row else None
 
     def source_state(self, url: str) -> Dict:
         with self.reader() as conn:
@@ -283,8 +308,21 @@ class Store:
                 added += cursor.rowcount
         return added
 
-    def dashboard_data(self) -> Dict:
+    def dashboard_data(self, *, include_all_headlines: bool = False,
+                       observation_sources: Optional[List[Dict]] = None,
+                       as_of: Optional[datetime] = None,
+                       include_configured_sources: bool = False) -> Dict:
         """The body of data.json. site/index.html depends on these exact keys. See AGENT.md."""
+        # A later ledger observation belongs to the Wire row only when the
+        # current enabled publisher name has one unambiguous exact source URL.
+        owners: Dict[str, set] = {}
+        for source in observation_sources or []:
+            if source.get("enabled", True) and source.get("name") and source.get("url"):
+                owners.setdefault(source["name"], set()).add(source["url"])
+        catalog_owners = {source["name"]: {source["url"]} for source in observation_sources or []
+                          if source.get("enabled", True) and is_hub_source(source) and source.get("url")
+                          and owners.get(source["name"]) == {source["url"]}}
+        as_of = as_of or now_utc()
         with self.reader() as conn:
             findings = [dict(r) for r in conn.execute("SELECT * FROM findings ORDER BY date DESC, score DESC")]
             watchlist = [dict(r) for r in conn.execute("SELECT * FROM watchlist ORDER BY date_added DESC")]
@@ -296,30 +334,58 @@ class Store:
                 for r in conn.execute(
                     """
                     SELECT * FROM runs
-                    WHERE status != 'running'
+                    WHERE status != 'running' AND valid_run_id(run_id)
                       AND (num_findings + num_updated + num_watchlist_items > 0
-                           OR run_id = (SELECT MAX(run_id) FROM runs WHERE status != 'running'))
-                    ORDER BY run_id DESC LIMIT 50
+                           OR run_id = (SELECT run_id FROM runs WHERE status != 'running' AND valid_run_id(run_id)
+                                        ORDER BY started_at DESC, substr(run_id,1,20) DESC, CAST(substr(run_id,22) AS INTEGER) DESC, run_id DESC LIMIT 1))
+                    ORDER BY started_at DESC, substr(run_id,1,20) DESC, CAST(substr(run_id,22) AS INTEGER) DESC, run_id DESC LIMIT 50
                     """
                 )
             ]
+            # Separate saved attempts from the memo-oriented run selection.
+            # Same-second suffixes are numeric in generation order.
+            history = [dict(r) for r in conn.execute("""
+                SELECT run_id, trigger, status, started_at, finished_at, num_headlines,
+                       num_findings, num_updated, num_watchlist_items, sources_json, report_name
+                FROM runs WHERE status != 'running' AND valid_run_id(run_id)
+                ORDER BY started_at DESC, substr(run_id,1,20) DESC, CAST(substr(run_id,22) AS INTEGER) DESC, run_id DESC LIMIT ?
+            """, (RECENT_SCAN_LIMIT,))]
             sources = [dict(r) for r in conn.execute("SELECT * FROM source_state ORDER BY name")]
+            catalog = {r["url"]: dict(r) for r in conn.execute(
+                "SELECT c.* FROM catalog_observations c JOIN seen_items s ON s.url=c.url AND s.source_url=c.source_url"
+            )} if catalog_owners else {}
             wire = [
                 dict(r)
                 for r in conn.execute(
                     """
-                    SELECT * FROM headlines
-                    ORDER BY COALESCE(NULLIF(published_at, ''), NULLIF(date, ''), captured_at) DESC, captured_at DESC, url
+                    SELECT h.*, s.source_url AS observation_owner, s.last_seen AS observation_time
+                    FROM headlines h LEFT JOIN seen_items s ON s.url = h.url
+                    ORDER BY COALESCE(NULLIF(h.published_at, ''), NULLIF(h.date, ''), h.captured_at) DESC,
+                             h.captured_at DESC, h.url
                     """
                 )
             ]
 
-        per_desk: Dict[str, int] = {}
-        headlines = []
         for row in wire:
-            per_desk[row["desk"]] = per_desk.get(row["desk"], 0) + 1
-            if per_desk[row["desk"]] <= HEADLINES_PER_DESK:
-                headlines.append(row)
+            owner = row.pop("observation_owner")
+            last_seen = parse_ts(row.pop("observation_time"))
+            captured = parse_ts(row["captured_at"])
+            row["later_observed_at"] = ""
+            if (owner and owners.get(row["source_name"]) == {owner}
+                    and last_seen is not None and last_seen.tzinfo is not None
+                    and captured is not None and captured.tzinfo is not None
+                    and as_of.tzinfo is not None and captured < last_seen <= as_of):
+                # This is a later processed ledger observation, not a verified
+                # revision or new source-event date. Never rewrite stored rows.
+                row["later_observed_at"] = iso(last_seen)
+
+        for row in wire + findings:
+            observation = published_observation(row, catalog.get(row.get("url") or row.get("source_url")),
+                                                catalog_owners, as_of)
+            if observation is not None:
+                row["catalog_observation"] = observation
+        scan_history = summarize_history(history, wire, findings, as_of)
+        headlines = wire if include_all_headlines else split_wire(wire)[0]
 
         for row in findings:
             row["score_breakdown"] = json.loads(row["score_breakdown"] or "{}")
@@ -329,6 +395,33 @@ class Store:
             report_name = run.pop("report_name", None)
             run["link_to_report"] = "reports/%s" % report_name if report_name else ""
             summaries.append(run)
+        if include_configured_sources and observation_sources is not None:
+            # Derive from the same state snapshot before removing private fields.
+            waits = authority_waits(sources)
+            source_history = summarize_source_history(history, observation_sources)
+            states = {row["url"]: row for row in sources}
+            active = []
+            # Count the full retained snapshot by exact recorded publisher
+            # name, not the current feed URL or the capped latest view.
+            retained = Counter(row["source_name"] for row in wire)
+            active_configs = [config for config in observation_sources if config.get("enabled", True)]
+            active_names = Counter(config["name"].casefold() for config in active_configs)
+            active_urls = Counter(config["url"] for config in active_configs)
+            for config in observation_sources:
+                if config.get("enabled", True):
+                    url = config["url"]
+                    row = states.get(url, {"url": url, "status": "", "last_checked": "", "detail": ""})
+                    item = dict(row, name=config["name"], eligibility=eligibility(config, row, waits))
+                    if url in source_history:
+                        item["recent_checks"] = source_history[url]
+                    family = config.get("company")
+                    if (isinstance(family, str) and family and family == family.strip()
+                            and len(family) <= 160 and not any(ord(ch)<32 or ord(ch)==127 for ch in family)):
+                        item["configured_family"] = family
+                    if active_names[config["name"].casefold()] == 1 and active_urls[url] == 1:
+                        item["retained_wire_count"] = retained[config["name"]]
+                    active.append(item)
+            sources = sorted(active, key=lambda row: row["name"])
         for source in sources:
             source.pop("etag", None)
             source.pop("last_modified", None)
@@ -339,6 +432,7 @@ class Store:
             "headlines": headlines,
             "findings": findings,
             "summaries": summaries,
+            "scanHistory": scan_history,
             "watchlist": watchlist,
             "foundationalTools": tools,
             "sources": sources,

@@ -79,14 +79,14 @@ CORPORATE = (
     "guest investigators", "xprize",
 )
 AT_HOME_THEMES = (
-    (("image", "images", "video", "videos", "photo", "photos", "animation"), "Make images or video for a project at home."),
-    (("voice", "speech", "audio", "transcription", "transcribe", "podcast"), "Work with voice or audio from home."),
-    (("agent", "agents", "automation", "automate", "workflow", "workflows", "integration", "zap"), "Hand a routine task to an automation or agent."),
-    (("code", "coding", "api", "sdk", "developer", "developers"), "Build a small tool or script around it."),
-    (("document", "documents", "notebook", "research", "search", "summarize", "writing"), "Speed up research, writing, or document work."),
+    (("image", "images", "video", "videos", "photo", "photos", "animation"), "image or video"),
+    (("voice", "speech", "audio", "transcription", "transcribe", "podcast"), "voice or audio"),
+    (("agent", "agents", "automation", "automate", "workflow", "workflows", "integration", "zap"), "automation or agent workflows"),
+    (("code", "coding", "api", "sdk", "developer", "developers"), "coding or APIs"),
+    (("document", "documents", "notebook", "research", "search", "summarize", "writing"), "research, writing or documents"),
 )
 NO_CLEAR_USE = "No clear at-home use yet. Skim it, then decide."
-TRY_IT = "Worth trying hands-on at home."
+TRY_IT = "Possible hands-on lead. Verify that a usable tool, access and setup instructions are actually available."
 STOP_WORDS = {"the", "and", "for", "with", "from", "that", "this", "new", "how", "your", "you", "are", "now", "into"}
 
 
@@ -188,7 +188,7 @@ def publisher_learning_format(item: Dict, source: Dict) -> str:
 
 def _at_home_use(headline: str, text: str, on_device: bool, usable: bool,
                  device: str, hosted_only: bool, local_hint: bool, unavailable: bool, discussion: bool,
-                 case_study: bool = False, learning_format: str = "") -> str:
+                 case_study: bool = False, learning_format: str = "", corporate: bool = False) -> str:
     if case_study:
         return "Read the publisher's customer example for workflow ideas; check separately which tools and access are available to you."
     if learning_format == "webinar":
@@ -197,6 +197,8 @@ def _at_home_use(headline: str, text: str, on_device: bool, usable: bool,
         return "Check availability before planning a hands-on trial."
     if discussion:
         return "Read the discussion for ideas; verify any concrete suggestion before trying it."
+    if corporate:
+        return "Business or organizational context, not a confirmed personal-use opportunity. Verify any separate tool release."
     if hosted_only:
         return "Check hosted API access, account requirements and usage limits before trying it."
     if learning_format == "demo":
@@ -206,11 +208,14 @@ def _at_home_use(headline: str, text: str, on_device: bool, usable: bool,
         return "Before running locally, check runtime and memory requirements for your %s." % target
     if local_hint:
         return "Check whether AI processing runs on your device or uses a provider; verify access and setup."
-    # The headline says what the item is about. The body is only a fallback.
-    for scope in (headline, text):
-        for terms, line in AT_HOME_THEMES:
-            if has_any(scope, terms):
-                return line
+    # Keyword themes are editorial leads, not evidence of a tool or access.
+    # Prefer the headline/description, and distinguish body-only context.
+    for scope, field in ((headline, "headline or description"), (text, "article text")):
+        topics = [label for terms, label in AT_HOME_THEMES if has_any(scope, terms)]
+        if topics:
+            label = "Multiple topic leads" if len(topics) > 1 else "Topic lead"
+            topic = "; ".join(topics[:2]) + ("; more" if len(topics) > 2 else "")
+            return "%s from %s: %s. Verify whether a usable tool, access and setup are actually offered." % (label, field, topic)
     return TRY_IT if usable else NO_CLEAR_USE
 
 
@@ -335,7 +340,7 @@ def assess(item: Dict[str, str], source: Dict, prior_headlines: Sequence[str], t
         "device_access": device,
         "technical_barrier": _barrier(text, source.get("technical_barrier", "Low-code")),
         "on_device": on_device,
-        "at_home_use": _at_home_use(headline, text, on_device, usable, device, hosted_only, local_hint, unavailable, discussion, case_study, learning_format),
+        "at_home_use": _at_home_use(headline, text, on_device, usable, device, hosted_only, local_hint, unavailable, discussion, case_study, learning_format, corporate),
         "repeat_marker": marker,
         "frontier": frontier,
         "freshness_days": freshness_days,

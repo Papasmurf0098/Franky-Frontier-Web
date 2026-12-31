@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "note": "Hand-kept starter shelf. The scanner never edits this file. Pricing is left out on purpose because it goes stale.",
+  "note": "Hand-kept starter shelf. The scanner never edits this file. Pricing is left out on purpose because it goes stale. An optional final Official source line in why_foundational supplies the documentation shortcut without a schema change. Optional contiguous Setup reference: label | HTTPS URL lines immediately before Official source provide bounded, labelled setup documentation links; the legacy text field and database schema remain unchanged.",
   "tools": [
     {
       "tool_id": "chatgpt",
@@ -8,7 +8,7 @@
       "category": "Assistant",
       "core_use_case": "General-purpose AI assistant and workflow drafting",
       "accessibility": "Both | No-code",
-      "why_foundational": "Carried over from the original Franky starter workbook."
+      "why_foundational": "General-purpose assistant for planning, writing and coding support. Features and account limits vary; check before sharing sensitive files.\nOfficial source: https://help.openai.com/en/articles/12677804-what-is-chatgpt-faq"
     },
     {
       "tool_id": "claude",
@@ -16,7 +16,7 @@
       "category": "Assistant",
       "core_use_case": "Long documents, writing, and coding help",
       "accessibility": "Both | No-code",
-      "why_foundational": "Everyday assistant with desktop and phone apps."
+      "why_foundational": "Useful for long-document and coding workflows. Hosted access and limits depend on the product and plan.\nOfficial source: https://support.claude.com/en/articles/8114491-get-started-with-claude"
     },
     {
       "tool_id": "gemini",
@@ -24,7 +24,7 @@
       "category": "Assistant",
       "core_use_case": "Assistant tied into Google apps and search",
       "accessibility": "Both | No-code",
-      "why_foundational": "Useful when your work already lives in Google apps."
+      "why_foundational": "Useful for workflows involving Google apps, with feature availability dependent on access and settings.\nOfficial source: https://support.google.com/gemini/answer/13275745"
     },
     {
       "tool_id": "zapier",
@@ -32,7 +32,7 @@
       "category": "Automation",
       "core_use_case": "Connect apps and automate routine steps",
       "accessibility": "Laptop | No-code",
-      "why_foundational": "A common way to automate without writing code."
+      "why_foundational": "No-code app triggers and actions. Cloud workflow availability and usage limits depend on the services and plan.\nOfficial source: https://help.zapier.com/hc/en-us/articles/8496181725453-Zapier-glossary"
     },
     {
       "tool_id": "hugging-face",
@@ -40,23 +40,39 @@
       "category": "Models",
       "core_use_case": "Find and try open models and demos",
       "accessibility": "Laptop | Low-code",
-      "why_foundational": "The main public library for open models."
+      "why_foundational": "Find model listings and read the model cards; check license, gating, runtime and memory requirements for each model.\nOfficial source: https://huggingface.co/docs/hub/model-cards"
     },
     {
       "tool_id": "ollama",
       "tool_name": "Ollama",
       "category": "Local models",
       "core_use_case": "Run open models on your own laptop",
-      "accessibility": "Laptop | Low-code | Runs locally",
-      "why_foundational": "A simple way to run models without a cloud service."
+      "accessibility": "Laptop | Low-code | Runs locally | GGUF models",
+      "why_foundational": "A local model runner with optional cloud features. Import compatible GGUF weights using a Modelfile or choose a local catalog model and check its memory, license and runtime requirements. The local API needs no API key; keep it bound to localhost unless secured appropriately. Disable cloud features for local-only mode; even a localhost client can select a cloud model. Review the model name and network settings.\nSetup reference: Local-only mode and network settings | https://docs.ollama.com/faq\nSetup reference: Compatible chat endpoint and local API | https://docs.ollama.com/api/openai-chat-completions\nSetup reference: Import compatible GGUF weights | https://docs.ollama.com/import\nOfficial source: https://docs.ollama.com/quickstart"
     },
     {
       "tool_id": "lm-studio",
       "tool_name": "LM Studio",
       "category": "Local models",
-      "core_use_case": "Download and chat with local models in a desktop app",
-      "accessibility": "Laptop | No-code | Runs locally",
-      "why_foundational": "Local models with no terminal needed."
+      "core_use_case": "Download and chat with compatible GGUF or Apple Silicon MLX models, or run a local API server",
+      "accessibility": "Laptop | No-code | Runs locally | GGUF models | MLX models",
+      "why_foundational": "Desktop GUI and local model serving, distinct from standalone llmster and the lms control CLI; download compatible GGUF or, on Apple Silicon, MLX weights first. External integrations may use network services. The API does not require authentication by default; enable API-token authentication when needed, restrict server binding and review MCP permissions. Model discovery and downloads, updates and external providers may use network access.\nSetup reference: Local server setup and settings | https://lmstudio.ai/docs/developer/core/server/settings\nSetup reference: API-token authentication | https://lmstudio.ai/docs/developer/core/authentication\nSetup reference: CLI server binding and CORS | https://lmstudio.ai/docs/cli/serve/server-start\nSetup reference: Desktop, headless daemon and CLI differences | https://lmstudio.ai/docs/app/basics/lmstudio-vs-llmster-vs-lms\nOfficial source: https://lmstudio.ai/docs/app/offline"
+    },
+    {
+      "tool_id": "llmster",
+      "tool_name": "llmster",
+      "category": "Local models",
+      "core_use_case": "Run LM Studio as a standalone headless model-serving daemon without opening the desktop GUI",
+      "accessibility": "Laptop | Code | Runs locally | Remote agent host",
+      "why_foundational": "Official standalone headless runtime for Mac, Linux and Windows; a separate option from the desktop GUI. Use lms to manage the daemon and compatible downloaded models. Stopping the HTTP server is separate from stopping llmster with daemon down. Check model license, available memory and network tools; use localhost and configure authentication before exposing a server. Downloads, updates and remote providers can use network access. Compatible headless Bionic agent hosting is a separate opt-in role through LM Link; check version, host permissions and remote-control setup. No tested hardware fit.\nSetup reference: Headless installation and launch | https://lmstudio.ai/docs/developer/core/headless\nSetup reference: Daemon stop and scope | https://lmstudio.ai/docs/cli/daemon/daemon-down\nSetup reference: API-token authentication | https://lmstudio.ai/docs/developer/core/authentication\nSetup reference: Server binding and CORS | https://lmstudio.ai/docs/cli/serve/server-start\nOfficial source: https://lmstudio.ai/docs/app/basics/lmstudio-vs-llmster-vs-lms"
+    },
+    {
+      "tool_id": "lm-studio-cli",
+      "tool_name": "lms (LM Studio CLI)",
+      "category": "Local models",
+      "core_use_case": "Script model load and unload, memory estimates, server and daemon lifecycle for LM Studio or llmster",
+      "accessibility": "Laptop | Code | Runs locally",
+      "why_foundational": "Local command-line control tool included with desktop LM Studio and llmster, not an inference engine. Use load and unload to manage memory between stages; TTL supports idle unloading and the load guide documents estimates without loading. server stop ends HTTP serving; daemon down applies only to llmster, not the GUI. A CLI command can start the runtime automatically. Request logs can expose prompts or output; review model fit, authentication and network settings before use.\nSetup reference: Load, context limits, TTL and memory estimate | https://lmstudio.ai/docs/cli/local-models/load\nSetup reference: Stop HTTP server | https://lmstudio.ai/docs/cli/serve/server-stop\nSetup reference: Stop headless daemon only | https://lmstudio.ai/docs/cli/daemon/daemon-down\nSetup reference: Desktop versus daemon and CLI | https://lmstudio.ai/docs/app/basics/lmstudio-vs-llmster-vs-lms\nOfficial source: https://lmstudio.ai/docs/cli"
     },
     {
       "tool_id": "whisper",
@@ -64,7 +80,287 @@
       "category": "Speech",
       "core_use_case": "Turn audio into text on your own machine",
       "accessibility": "Laptop | Code | Runs locally",
-      "why_foundational": "Open speech-to-text model that many tools build on."
+      "why_foundational": "Speech recognition for transcription and translation. Model choice and hardware affect speed; verify output before relying on it.\nOfficial source: https://github.com/openai/whisper"
+    },
+    {
+      "tool_id": "fish-speech",
+      "tool_name": "Fish Speech / Fish Audio Drama",
+      "category": "Speech",
+      "core_use_case": "Local speech synthesis and directed long-form narration",
+      "accessibility": "Laptop | Code | Runs locally",
+      "why_foundational": "Fish Audio's official Fish Speech runtime supports Drama and S2 model families. The official Drama 3 runtime is NVIDIA-only, not Apple MPS, CPU or AMD ROCm; a separate MLX Audio implementation documents Apple Silicon use. Check the specific runtime, weights, license and hardware requirements; use voices with permission. No claimed performance or hardware fit.\nSetup reference: Original Fish installation | https://speech.fish.audio/install/\nSetup reference: Original runtime and GPU limits | https://speech.fish.audio/inference/\nOfficial source: https://github.com/fishaudio/fish-speech"
+    },
+    {
+      "tool_id": "mlx-audio",
+      "tool_name": "MLX Audio",
+      "category": "Speech",
+      "core_use_case": "Speech synthesis and transcription on Apple silicon",
+      "accessibility": "Laptop | Code | Runs locally | Apple Silicon-focused | MLX models",
+      "why_foundational": "MLX audio pipelines for supported Mac hardware include separate speech synthesis and transcription models. Its documented Drama 3 implementation is distinct from the NVIDIA-only original Fish runtime, with converted and quantized weights available in its guide. Check the exact model, license, required memory and setup; no benchmark or 64 GB fit guarantee. Use voices with permission.\nSetup reference: CLI synthesis and transcription | https://github.com/Neywa-Labs/mlx-audio/blob/main/docs/getting-started/quickstart-cli.md\nSetup reference: Python synthesis and transcription | https://github.com/Neywa-Labs/mlx-audio/blob/main/docs/getting-started/quickstart-python.md\nSetup reference: Separate Drama 3 MLX implementation | https://github.com/Neywa-Labs/mlx-audio/blob/main/docs/models/tts/fish-drama3.md\nOfficial source: https://github.com/Neywa-Labs/mlx-audio"
+    },
+    {
+      "tool_id": "transformers-js",
+      "tool_name": "Transformers.js",
+      "category": "Browser AI",
+      "core_use_case": "Build browser-local text, speech, image and embedding pipelines using compatible ONNX models",
+      "accessibility": "Browser | Code | Runs locally | ONNX models",
+      "why_foundational": "Transformers.js uses ONNX Runtime for compatible task pipelines; a browser app can run with WASM or supported WebGPU, while Node.js can run server-side. Default setup can download model weights and WASM from remote hosting or a CDN. For a self-contained deployment, configure local assets, allowRemoteModels=false and local WASM paths; inspect the installed version, cache and actual network behavior. Model conversion, quantization, task and backend support vary. Do not promise offline setup or performance on a device.\nSetup reference: Custom models and remote asset controls | https://huggingface.co/docs/transformers.js/custom_usage\nSetup reference: WebGPU backend | https://huggingface.co/docs/transformers.js/guides/webgpu\nSetup reference: Environment and cache options | https://huggingface.co/docs/transformers.js/api/env\nOfficial source: https://huggingface.co/docs/transformers.js/index"
+    },
+    {
+      "tool_id": "n8n",
+      "tool_name": "n8n",
+      "category": "Automation",
+      "core_use_case": "Build configurable app and AI workflow automation",
+      "accessibility": "Laptop | Low-code | Self-host option",
+      "why_foundational": "Supports self-hosting or hosted access. Self-hosting requires maintenance; connected services may need accounts or send data outside the device.\nOfficial source: https://docs.n8n.io/"
+    },
+    {
+      "tool_id": "mcp-inspector",
+      "tool_name": "MCP Inspector",
+      "category": "Agent tools",
+      "core_use_case": "Inspect and test Model Context Protocol servers and tools",
+      "accessibility": "Laptop | Code | Runs locally",
+      "why_foundational": "Use the official Inspector to test your MCP server and understand its exposed tools before connecting it to an agent. Configured services can access network resources or require credentials; check permissions and server behavior.\nOfficial source: https://github.com/modelcontextprotocol/inspector"
+    },
+    {
+      "tool_id": "piper",
+      "tool_name": "Piper",
+      "category": "Speech",
+      "core_use_case": "Generate speech from text with a local voice model",
+      "accessibility": "Laptop | Code | Runs locally",
+      "why_foundational": "Local neural text-to-speech engine. Check release-specific setup, platform, voice availability and voice-model license terms; use voices with permission.\nSetup reference: Command-line synthesis | https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/CLI.md\nSetup reference: Python synthesis API | https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/API_PYTHON.md\nSetup reference: Voice files and model caveats | https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/VOICES.md\nOfficial source: https://github.com/OHF-Voice/piper1-gpl"
+    },
+    {
+      "tool_id": "hermes-agent",
+      "tool_name": "Hermes Agent",
+      "category": "Agent tools",
+      "core_use_case": "Run an agent with local or configured hosted models and tools",
+      "accessibility": "Laptop | Code | Runs locally",
+      "why_foundational": "Agent runtime can run on your machine and connect to a configured local or hosted model. Connected tools/providers can require network access, accounts or paid services; inspect tool permissions, model requirements and settings. No blanket offline or hardware-fit guarantee.\nOfficial source: https://github.com/NousResearch/hermes-agent"
+    },
+    {
+      "tool_id": "pocketpal",
+      "tool_name": "PocketPal AI",
+      "category": "Local models",
+      "core_use_case": "Chat with compatible downloaded language models on your phone",
+      "accessibility": "Phone | No-code | Runs locally | GGUF models",
+      "why_foundational": "On-device model chat on supported iOS/Android phones after compatible GGUF language model download. Check device memory, model license and supported format; optional store upgrades, online voice/search or remote-server features may involve payment or network use. No guarantee every model fits your phone.\nOfficial source: https://github.com/a-ghorbani/pocketpal-ai"
+    },
+    {
+      "tool_id": "anythingllm",
+      "tool_name": "AnythingLLM",
+      "category": "Document AI",
+      "core_use_case": "Ask questions about your own documents with configured local models and retrieval",
+      "accessibility": "Laptop | No-code | Runs locally",
+      "why_foundational": "Desktop document workspaces can use local LLM, embedding and vector-store providers. Retrieval supplies selected excerpts, not guaranteed full-document understanding. Downloads, cloud providers or connectors can use the network or paid services; inspect settings and model terms. Desktop v1.21.0 and later require macOS 13.3+; model memory and storage vary. Desktop network discovery is off by default; the documented enabled desktop backend lacks user authentication, so do not expose it to untrusted networks.\nSetup reference: Desktop privacy policy | https://docs.anythingllm.com/installation-desktop/privacy\nOfficial source: https://docs.anythingllm.com/installation-desktop/overview"
+    },
+    {
+      "tool_id": "llm-cli",
+      "tool_name": "LLM CLI",
+      "category": "Agent tools",
+      "core_use_case": "Script repeatable model prompts, structured outputs and local or hosted workflows",
+      "accessibility": "Laptop | Code | Runs locally",
+      "why_foundational": "Command-line and Python interface; local inference needs a compatible plugin or local endpoint and model. The default provider may be hosted and require a paid API key; explicitly select your provider. Prompts and responses are logged to local SQLite by default; review logs and plugin permissions before handling private text.\nSetup reference: Prompt templates | https://llm.datasette.io/en/stable/templates.html\nSetup reference: Configure compatible model endpoints | https://llm.datasette.io/en/stable/other-models.html\nSetup reference: Local prompt and response logs | https://llm.datasette.io/en/stable/logging.html\nOfficial source: https://llm.datasette.io/en/stable/"
+    },
+    {
+      "tool_id": "open-interpreter-rust",
+      "tool_name": "Open Interpreter (Rust)",
+      "category": "Agent tools",
+      "core_use_case": "Run a terminal agent with configured models and inspect tool and execution permissions",
+      "accessibility": "Laptop | Code | Runs locally",
+      "why_foundational": "Current Rust project is distinct from classic Python and the separate workstation application. Release 0.0.71 omits bundled llama-server and weights; local GGUF requires a compatible llama-server supplied separately. Hosted providers may require accounts, API usage or fees. Review platform setup, sandbox, tool permissions and model memory.\nOfficial source: https://github.com/openinterpreter/openinterpreter"
+    },
+    {
+      "tool_id": "omlx",
+      "tool_name": "oMLX",
+      "category": "Local models",
+      "core_use_case": "Serve compatible MLX models with Apple Silicon batching and RAM/SSD cache options",
+      "accessibility": "Laptop | Low-code | Runs locally | Apple Silicon-focused | MLX models",
+      "why_foundational": "Apple Silicon inference server with a macOS menu-bar interface and compatible local model endpoints. Check release-specific macOS and model support, RAM/SSD cache size, disk usage and server access settings; model downloads, external engines or integrations may need network access. No speed or 64GB hardware-fit guarantee.\nOfficial source: https://github.com/jundot/omlx"
+    },
+    {
+      "tool_id": "mlx-vlm",
+      "tool_name": "MLX-VLM",
+      "category": "Local models",
+      "core_use_case": "Local multimodal model inference for images, documents and model-dependent OCR",
+      "accessibility": "Laptop | Code | Runs locally | Apple Silicon-focused | MLX models",
+      "why_foundational": "Open-source MLX-based vision-language model toolkit with a CLI and local server. Useful for experimenting with image and document understanding; OCR, video, audio and other modalities depend on the selected supported model. Obtain weights separately and review model terms, memory needs, code trust and server binding; local inference is not a guarantee of offline setup, accuracy or model fit.\nOfficial source: https://github.com/Neywa-Labs/mlx-vlm"
+    },
+    {
+      "tool_id": "docling",
+      "tool_name": "Docling",
+      "category": "Document AI",
+      "core_use_case": "Convert PDF, Office, EPUB and other supported documents to structured Markdown or JSON",
+      "accessibility": "Laptop | Code | Runs locally",
+      "why_foundational": "Local document conversion toolkit with a CLI and Python API. PDF layout, OCR and some other modes require compatible separately obtained model weights; optional URL inputs, remote services and enrichment modes may use network access. Check the installed release's supported file types, dependencies, licenses and conversion fidelity. Distinct from docling.rs and Docling Serve; no verified accuracy or hardware fit.\nSetup reference: EPUB conversion example | https://docling-project.github.io/docling/_generated/examples/epub_conversion/\nSetup reference: CLI output and error-handling reference | https://docling-project.github.io/docling/reference/cli/\nOfficial source: https://github.com/docling-project/docling"
+    },
+    {
+      "tool_id": "qwen-code",
+      "tool_name": "Qwen Code",
+      "category": "Agent tools",
+      "core_use_case": "Terminal coding agent for files, commands and development workflows",
+      "accessibility": "Laptop | Code | Runs locally",
+      "why_foundational": "Open-source coding client; a compatible local server and model can be configured instead of hosted inference. Ollama and LM Studio are documented local providers. Hosted providers and account options vary; review tool permissions, code execution, model support, network/telemetry settings and costs. Local client does not guarantee offline operation, privacy or hardware fit.\nOfficial source: https://github.com/QwenLM/qwen-code"
+    },
+    {
+      "tool_id": "llama-cpp",
+      "tool_name": "llama.cpp",
+      "category": "Local models",
+      "core_use_case": "Run compatible GGUF language models and serve local inference",
+      "accessibility": "Laptop | Code | Runs locally | GGUF models",
+      "why_foundational": "C/C++ inference engine with CLI and local server, including supported macOS/Metal builds. Compatible GGUF weights must be obtained separately; memory and context requirements vary by model and runtime. Review model licenses, server binding, network access and tool permissions (especially file read/write); no guaranteed hardware fit or offline setup. The server documentation distinguishes local inference from optional agent/file access; do not enable file tools for an untrusted client or expose a server broadly.\nSetup reference: HTTP server, binding and agent tools | https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md\nOfficial source: https://github.com/ggml-org/llama.cpp"
+    },
+    {
+      "tool_id": "open-webui",
+      "tool_name": "Open WebUI",
+      "category": "Assistant",
+      "core_use_case": "Self-host a chat and document workspace connected to local model servers",
+      "accessibility": "Laptop | Low-code | Runs locally",
+      "why_foundational": "Self-hosted browser interface with chat, knowledge retrieval and configurable model providers. Ollama, llama.cpp and LM Studio local servers are documented options. Chats and uploads are stored by the server unless configured otherwise; hosted providers, search, extraction and embedding services may transmit data or incur charges. Review access controls, storage encryption, server exposure, plugin permissions and separately downloaded models.\nOfficial source: https://docs.openwebui.com/"
+    },
+    {
+      "tool_id": "comfyui",
+      "tool_name": "ComfyUI",
+      "category": "Visual AI",
+      "core_use_case": "Build repeatable node-based workflows for image and supported multimodal generation",
+      "accessibility": "Laptop | Low-code | Runs locally",
+      "why_foundational": "Visual workflow editor and inference engine with supported local Desktop/manual setups, including Apple Silicon. Workflows need compatible model files, assets, custom nodes and dependencies; hardware and runtime support depend on the workflow. Custom nodes execute code, so use trusted packages and review permissions; partner API nodes and Comfy Cloud can transmit data or require credits. No verified model fit, output quality or offline setup.\nOfficial source: https://docs.comfy.org/"
+    },
+    {
+      "tool_id": "mlx-lm",
+      "tool_name": "MLX-LM",
+      "category": "Local models",
+      "core_use_case": "Run, quantize and experiment with compatible language models on Apple Silicon",
+      "accessibility": "Laptop | Code | Runs locally | Apple Silicon-focused | MLX models",
+      "why_foundational": "Python and CLI toolkit for Apple Silicon text generation, supported model conversion, prompt caching and fine-tuning. Obtain compatible weights separately; RAM, context and tuning needs vary. Check model licenses, remote-code trust and installed macOS/runtime requirements. The optional HTTP server is not recommended for production because its security checks are basic; keep access restricted. No hardware-fit or offline-setup guarantee.\nSetup reference: Local HTTP server and security limitations | https://github.com/ml-explore/mlx-lm/blob/main/mlx_lm/SERVER.md\nOfficial source: https://github.com/ml-explore/mlx-lm"
+    },
+    {
+      "tool_id": "whisper-cpp",
+      "tool_name": "whisper.cpp",
+      "category": "Speech",
+      "core_use_case": "Transcribe compatible audio locally using the C/C++ implementation of Whisper",
+      "accessibility": "Laptop | Code | Runs locally",
+      "why_foundational": "Distinct from the original Python Whisper implementation: C/C++ local automatic speech recognition with supported CPU/GPU builds, including Apple Silicon Metal and optional Core ML. Obtain supported model files and check the installed CLI's audio format and dependencies; quantization and language/model choices can affect accuracy. A local server or recording integration needs appropriate access controls. No measured speed, accuracy or hardware-fit claim.\nOfficial source: https://github.com/ggml-org/whisper.cpp"
+    },
+    {
+      "tool_id": "jan-desktop",
+      "tool_name": "Jan Desktop",
+      "category": "Assistant",
+      "core_use_case": "Chat with downloaded GGUF or MLX language models and use a local compatible API server",
+      "accessibility": "Laptop | No-code | Runs locally | GGUF models | MLX models",
+      "why_foundational": "Desktop chat and model management with llama.cpp/GGUF and MLX on Apple Silicon. Current desktop local inference on Mac requires Apple Silicon; MLX requires macOS 14+ per its engine guide. Model weights and memory/context choices vary. For scripts, Jan offers a local OpenAI-compatible server; keep it on localhost, restrict CORS and tool permissions, and review provider selection. Remote providers, web search and model downloads use network access and can have costs. No verified hardware fit or offline setup.\nSetup reference: Mac installation requirements | https://docs.jan.ai/desktop/install/mac\nSetup reference: MLX engine setup | https://docs.jan.ai/desktop/local-engine/mlx\nSetup reference: Local API server and network settings | https://docs.jan.ai/desktop/api-server\nOfficial source: https://docs.jan.ai/desktop"
+    },
+    {
+      "tool_id": "draw-things",
+      "tool_name": "Draw Things",
+      "category": "Visual AI",
+      "core_use_case": "Generate and edit images locally on compatible iPhone, iPad or Mac using downloaded diffusion models",
+      "accessibility": "Both | No-code | Runs locally | Apple Silicon-focused",
+      "why_foundational": "Apple-device image and supported video diffusion app, distinct from Local Code. Local generation uses downloaded compatible models; model downloads need connectivity, and model support, available memory, storage and output size depend on the device. Optional cloud compute and server offload send work outside the device and may require an account or payment; choose on-device compute for local work. Review model licenses and imported weights.\nSetup reference: Download and import compatible models | https://docs.drawthings.ai/documentation/documentation/2.models/\nOfficial source: https://drawthings.ai/"
+    },
+    {
+      "tool_id": "local-code",
+      "tool_name": "Local Code by Draw Things",
+      "category": "Agent tools",
+      "core_use_case": "Use downloaded local language models with a built-in agent runtime for permitted files, documents and coding",
+      "accessibility": "Both | No-code | Runs locally | Apple Silicon-focused",
+      "why_foundational": "Separate from Draw Things image-generation app. Official downloads cover Mac, iPad and iPhone; Mac requires Apple Silicon, macOS 26.0+ and at least 8 GB, with actual model memory/storage needs varying substantially. Built-in Python, Node.js and shell run within the app sandbox and allowed workspace. Review permitted folders and personal-data access; optional cloud inference, search and network tools can send data outward. Local model selection is not a promise of offline workflows or safe unrestricted automation. Check device listing and model fit before download.\nSetup reference: Offline and cloud boundaries | https://getlocalcode.app/guides/offline-privacy/\nSetup reference: Workspace and personal-data permissions | https://getlocalcode.app/docs/permissions/\nOfficial source: https://getlocalcode.app/about/"
+    },
+    {
+      "tool_id": "jan-agent",
+      "tool_name": "Jan Agent",
+      "category": "Agent tools",
+      "core_use_case": "Preview terminal agent for project files, shell commands and optional MCP tools using a configured model provider",
+      "accessibility": "Laptop | Code | Runs locally | Preview/nightly",
+      "why_foundational": "Standalone agent-nightly preview, not Jan Desktop or a stable release; locally running client with no inference engine. Plain jan auto-approves tools and shell is unconfined by default. Start in a disposable project; --safe requests tool approval while --sandbox separately confines shell execution. Jan Desktop local API requires its own loaded model and endpoint configuration. Hosted providers, web search or external MCP can send data outside your machine. Review grants, overrides and model limits; no tested compatibility or hardware fit.\nSetup reference: Preview installation and local provider setup | https://docs.jan.ai/agent/quickstart\nSetup reference: Provider setup and data boundaries | https://docs.jan.ai/agent/providers\nSetup reference: Tool permissions and sandbox | https://docs.jan.ai/agent/permissions\nOfficial source: https://docs.jan.ai/agent"
+    },
+    {
+      "tool_id": "aider",
+      "tool_name": "Aider",
+      "category": "Agent tools",
+      "core_use_case": "Terminal pair programming with repository context, code edits, tests and Git review/undo",
+      "accessibility": "Laptop | Code | Runs locally",
+      "why_foundational": "Git-aware coding client with documented local Ollama and LM Studio options; the selected model receives code/context. Review main, editor and weak model settings, since a weak model may receive diffs/history for commit messages. By default Aider makes automatic Git commits; --no-auto-commits disables that behavior. Review diffs, test commands and local logs; analytics can be turned off. Do not infer model quality or continued release activity; use a disposable checkout first.\nSetup reference: Ollama local configuration | https://aider.chat/docs/llms/ollama.html\nSetup reference: LM Studio local configuration | https://aider.chat/docs/llms/lm-studio.html\nSetup reference: Git commits and undo | https://aider.chat/docs/git.html\nSetup reference: Analytics controls | https://aider.chat/docs/more/analytics.html\nOfficial source: https://aider.chat/docs/usage"
+    },
+    {
+      "tool_id": "bionic-desktop",
+      "tool_name": "Bionic Desktop",
+      "category": "Agent tools",
+      "core_use_case": "Run coding and document agents with downloaded local models, linked remote models or hosted inference, and optionally host remote agent sessions",
+      "accessibility": "Laptop | No-code | Runs locally | Remote agent host | Remote agent control",
+      "why_foundational": "Bionic is a separate app from LM Studio. Local models need compatible downloaded weights and memory; LM Link remote models run inference on a linked device, while remote agent control runs tools on the selected host. Cloud models require sign-in, billing and credits. Code projects can run shell commands; external files may be changed directly. Start in a disposable project, use manual review of commands/diffs, restrict folders and remote control, and review web/MCP access. No tested compatibility or hardware fit.\nSetup reference: Local, remote and cloud model selection | https://lmstudio.ai/docs/bionic/models\nSetup reference: Code project and file permissions | https://lmstudio.ai/docs/bionic/agent/code-project\nSetup reference: Shell review boundaries | https://lmstudio.ai/blog/how-auto-review-works\nSetup reference: Host setup for remote agent control | https://lmstudio.ai/blog/agent-remote-control\nOfficial source: https://lmstudio.ai/docs/bionic"
+    },
+    {
+      "tool_id": "bionic-ios",
+      "tool_name": "Bionic for iOS",
+      "category": "Agent tools",
+      "core_use_case": "Start, inspect and continue linked computer agent sessions from iPhone or iPad; choose chat and dictation modes separately",
+      "accessibility": "Phone | No-code | Remote agent control",
+      "why_foundational": "Publisher launched Bionic for iOS on Dec 22, 2026. Remote projects execute on the linked host, not the phone; not arbitrary native iPhone control. Sign in on both devices, enable remote agent control on a compatible desktop Bionic or llmster host, and keep it reachable. Inspect diffs and permissions from the phone. Apple Foundation model chat and compatible on-device dictation are separate options; computer dictation streams audio to a linked device. Hosted cloud models require account/credits. Review network, host permissions and transcript storage; local chat does not prove offline agent execution.\nSetup reference: iPhone launch and remote project setup | https://lmstudio.ai/blog/bionic-ios\nSetup reference: Host remote agent control | https://lmstudio.ai/blog/agent-remote-control\nSetup reference: LM Link model and device boundaries | https://lmstudio.ai/docs/lmlink/basics/faq\nSetup reference: Cloud billing and credits | https://lmstudio.ai/docs/bionic/accounts-plans-and-billing\nOfficial source: https://bionic.com/download/ios"
+    },
+    {
+      "tool_id": "locally-ai",
+      "tool_name": "Locally AI by LM Studio",
+      "category": "Local models",
+      "core_use_case": "On-device MLX chat and image understanding; optionally access models running on a linked computer",
+      "accessibility": "Both | No-code | Runs locally | Apple Silicon-focused | Remote model access | MLX models",
+      "why_foundational": "The App Store lists iOS/iPadOS 18.1+ and macOS 26.0+; download compatible models first and verify memory fit. The local chat mode does not need LM Link. Optional LM Link connects Locally on mobile to LM Studio on a reachable computer, not another Locally app. Both need the same account and internet to establish the encrypted connection; a backgrounded mobile app may disconnect. Remote inference uses the computer's resources, not the phone's, and is not remote agent control. Check the chosen model, storage and data settings.\nSetup reference: Apple availability and device requirements | https://apps.apple.com/us/app/locally-ai-by-lm-studio/id6741426692\nSetup reference: Link mobile to desktop model inference | https://lmstudio.ai/docs/lmlink/lmlink-in-locally\nSetup reference: LM Link connection and privacy boundaries | https://lmstudio.ai/docs/lmlink/basics/faq\nOfficial source: https://lmstudio.ai/locally"
+    },
+    {
+      "tool_id": "google-ai-edge-gallery",
+      "tool_name": "Google AI Edge Gallery",
+      "category": "Local models",
+      "core_use_case": "Explore downloaded models with chat, image prompts, speech demos and device-specific benchmarks",
+      "accessibility": "Both | No-code | Runs locally | .litertlm models",
+      "why_foundational": "Google's experimental showcase documents iOS 17 and Android 12 minimums plus a separate macOS app. Import supported .litertlm weights; chat, images, Audio Scribe and benchmarking depend on the model and device. iOS App Store 1.0.19 and Android GitHub APK 1.0.25 were separately dated Dec 17, 2026; do not equate versions. The App Store privacy label lists possible analytics and diagnostics, and optional network skills can use the Internet. Review permissions and attachments. No arbitrary phone control or tested hardware fit.\nSetup reference: iOS listing and independent version history | https://apps.apple.com/us/app/google-ai-edge-gallery/id6749645337\nSetup reference: Project releases and platform downloads | https://github.com/google-ai-edge/gallery/blob/main/README.md\nSetup reference: Gemma deployment and custom model weights | https://github.com/google-gemma/docs/blob/main/docs/deployment/ai-edge-gallery.md\nSetup reference: Separate macOS showcase | https://developers.googleblog.com/bringing-gemma-4-12b-to-your-laptop-unlocking-local-agentic-workflows-with-google-ai-edge/\nOfficial source: https://github.com/google-ai-edge/gallery"
+    },
+    {
+      "tool_id": "google-ai-edge-eloquent",
+      "tool_name": "Google AI Edge Eloquent",
+      "category": "Speech",
+      "core_use_case": "Dictate and polish text locally; transcribe audio or video files and review original text",
+      "accessibility": "Both | No-code | Runs locally",
+      "why_foundational": "The iOS listing requires iOS/iPadOS 16.0+ and documents local speech recognition and automatic rewriting, plus a copy-original option and media import. Polished text can change wording; use the original transcript and check against the recording where fidelity matters. Optional advanced cloud features and account-derived dictionary are separate; review privacy settings. The separately released Mac app supports hotkey dictation, voice editing and local file transcription. Check model downloads, OS and hardware requirements; no guarantee of verbatim output or device fit.\nSetup reference: iOS requirements, original text and file import | https://apps.apple.com/us/app/google-ai-edge-eloquent/id6756505519\nSetup reference: macOS dictation, voice editing and local transcription | https://developers.googleblog.com/bringing-gemma-4-12b-to-your-laptop-unlocking-local-agentic-workflows-with-google-ai-edge/\nOfficial source: https://developers.google.com/edge/eloquent"
+    },
+    {
+      "tool_id": "litert-lm",
+      "tool_name": "LiteRT-LM",
+      "category": "Local models",
+      "core_use_case": "Run compatible .litertlm models through a CLI or local HTTP endpoints, distinct from the Gallery app",
+      "accessibility": "Laptop | Code | Runs locally | .litertlm models",
+      "why_foundational": "Google's edge model runtime supports compatible .litertlm weights and device-specific backends. The v0.21.0 release requires Python 3.11+ for wheels (older installation docs say 3.10+). CLI can run models and serve chat or embedding endpoints; the documented default binds 0.0.0.0:9379, so for local-only use explicitly bind 127.0.0.1 and do not expose it without verified authentication and access controls. Local tool presets can execute Python. Model downloads and licenses, backend support, memory and modality vary. No tested hardware fit or client compatibility.\nSetup reference: CLI installation and release-specific version requirements | https://developers.google.com/edge/litert-lm/cli/installation\nSetup reference: Current release notes | https://github.com/google-ai-edge/LiteRT-LM/releases\nSetup reference: Local model and backend usage | https://developers.google.com/edge/litert-lm/cli/usage\nSetup reference: Server binding and supported endpoints | https://developers.google.com/edge/litert-lm/cli/openai_server\nOfficial source: https://developers.google.com/edge/litert-lm"
+    },
+    {
+      "tool_id": "webllm",
+      "tool_name": "WebLLM",
+      "category": "Browser AI",
+      "core_use_case": "Build local browser chat/streaming apps with compatible MLC models and WebGPU",
+      "accessibility": "Browser | Code | Runs locally | MLC models",
+      "why_foundational": "WebLLM provides an in-browser WebGPU model engine and OpenAI-style JavaScript chat interface, not a hosted API server. Its model records require compatible MLC weights and library; the initial uncached download may be large. Browser storage and GPU memory can limit reuse. Optional text-only resumable generation journals full prompts and output unencrypted in same-origin OPFS; review the opt-in, retention and deletion controls. Clearing browser data can erase recovery; use matching model/configuration. A research chat demo is separate from application integration. Do not infer every phone supports it.\nSetup reference: Model loading and chat API | https://webllm.mlc.ai/docs/user/basic_usage.html\nSetup reference: Opt-in prompt journal and recovery limits | https://webllm.mlc.ai/docs/user/resumable_generation.html\nSetup reference: Project and supported model records | https://github.com/mlc-ai/web-llm\nOfficial source: https://webllm.mlc.ai/docs/"
+    },
+    {
+      "tool_id": "chrome-built-in-ai",
+      "tool_name": "Chrome built-in AI",
+      "category": "Browser AI",
+      "core_use_case": "Use browser-managed local AI APIs for supported text and other tasks",
+      "accessibility": "Browser | Code | Runs locally | Browser-managed models",
+      "why_foundational": "Chrome manages the foundation and expert models. Foundation-model APIs require eligible desktop/laptop Chrome, not iOS or Android; Google documents macOS 13+, 22 GB free disk and either more than 4 GB VRAM or 16 GB RAM with four CPU cores (audio Prompt API needs GPU). Initial model download needs unmetered connectivity and unused models may be removed. Android expert translation/detection has separate version requirements. Check each API's current status and availability() instead of assuming stable access. Review optional cloud fallbacks and app data handling; no device fit or Safari support guarantee.\nSetup reference: Hardware, download and availability checks | https://developer.chrome.com/docs/ai/get-started\nSetup reference: Per-API status and platform scope | https://developer.chrome.com/docs/ai/built-in-apis\nOfficial source: https://developer.chrome.com/docs/ai/built-in"
+    },
+    {
+      "tool_id": "onnx-runtime-web",
+      "tool_name": "ONNX Runtime Web",
+      "category": "Browser AI",
+      "core_use_case": "Run compatible ONNX graph inference in a browser via WASM or supported GPU backends",
+      "accessibility": "Browser | Code | Runs locally | ONNX models",
+      "why_foundational": "The browser runtime exposes ONNX inference sessions; it is a lower-level engine used by Transformers.js, not a required remote server. WASM CPU support differs from experimental WebGPU/WebNN providers. The official support table lists WASM for Safari/iOS but not WebGPU there for the documented runtime. Check browser, model operators, tensor sizes and exact package build; supply trusted model and runtime assets and inspect network/cache behavior. Avoid assuming browser inference means every model runs offline or on every phone.\nSetup reference: Runtime installation and browser/backend matrix | https://onnxruntime.ai/docs/get-started/with-javascript/web.html\nOfficial source: https://onnxruntime.ai/docs/tutorials/web/"
+    },
+    {
+      "tool_id": "diffusers-js",
+      "tool_name": "Diffusers.js",
+      "category": "Visual AI",
+      "core_use_case": "Experiment with browser-local image generation, editing, upscaling and supported video diffusion",
+      "accessibility": "Browser | Code | Runs locally | Preview/nightly",
+      "why_foundational": "Hugging Face's Dec 15, 2026 launch is a preview, not the Python Diffusers runtime or Transformers.js. Compatible model checkpoints run with WebGPU; use checkAvailability before downloading and pin the tested package release. Initial weights may be several GB and cached; model licensing, account-gated downloads, browser and GPU memory vary. Use supported stable browser settings rather than experimental unsafe WebGPU flags. GPU resources can be released with the documented pipeline dispose operation. Publisher timing is single denoising steps on an M4 Max, not total generation or M1 Max/iPhone performance. No device or accuracy test.\nSetup reference: Preview launch, supported models and caveats | https://huggingface.co/blog/diffusersjs\nSetup reference: Availability and resource release | https://github.com/huggingface/diffusers.js/blob/main/README.md\nOfficial source: https://github.com/huggingface/diffusers.js"
     }
   ]
 }

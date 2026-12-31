@@ -173,9 +173,31 @@ def parse_timestamp(value: Optional[str]) -> str:
     return parsed.replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+ATOM_NS = "{http://www.w3.org/2005/Atom}"
+RDF_NS = "{http://www.w3.org/1999/02/22-rdf-syntax-ns#}"
+RSS1_NS = "{http://purl.org/rss/1.0/}"
+XML_BASE = "{http://www.w3.org/XML/1998/namespace}base"
+_FEED_ROOT = re.compile(r"(?:[a-z][\w.-]*:)?(?:rss|feed|rdf)(?=[\s/>])", re.I)
+
+
+def _document_head(text: str) -> str:
+    """Inspect only the bounded start, ignoring leading comments and processing instructions."""
+    head = text[:8192].lstrip("\ufeff \r\n\t")
+    while head.startswith(("<!--", "<?")):
+        closing = "-->" if head.startswith("<!--") else "?>"
+        end = head.find(closing)
+        if end < 0:
+            return ""
+        head = head[end + len(closing):].lstrip()
+    return head
+
+
 def looks_like_feed(text: str) -> bool:
-    head = text[:1500].lower()
-    return "<rss" in head or "<feed" in head or "<rdf:rdf" in head
+    head = _document_head(text)
+    if re.match(r"<!DOCTYPE\s+", head, re.I):
+        # Still route explicitly feed-shaped declarations to the DTD rejection.
+        head = re.sub(r"^<!DOCTYPE\s+", "<", head, count=1, flags=re.I)
+    return head.startswith("<") and bool(_FEED_ROOT.match(head, 1))
 
 
 def _local(tag: str) -> str:
@@ -195,24 +217,29 @@ def _child_text(node: ET.Element, *names: str) -> str:
     return ""
 
 
-def _entry_link(node: ET.Element) -> str:
+def _entry_link(node: ET.Element, base_url: str, atom: bool = False) -> str:
     fallback = ""
     for child in node:
         if _local(child.tag) != "link":
             continue
-        href = child.attrib.get("href")
+        if atom and (child.tag != node.tag.removesuffix("entry") + "link"
+                     or child.attrib.get("rel", "alternate") not in ("alternate", "")):
+            continue
+        child_base = urljoin(base_url, child.attrib.get(XML_BASE, "")) if atom else base_url
+        href = (child.attrib.get("href") or "").strip()
         if href and child.attrib.get("rel", "alternate") in ("alternate", ""):
-            return href.strip()
+            return urljoin(child_base, href)
         if child.text and child.text.strip():
-            fallback = child.text.strip()
+            fallback = urljoin(child_base, child.text.strip())
     if fallback:
         return fallback
     # RSS allows a guid to be the permalink, and it is one unless it says otherwise.
-    for child in node:
-        if _local(child.tag) == "guid" and child.attrib.get("isPermaLink", "true").lower() != "false":
-            value = (child.text or "").strip()
-            if value.startswith(("http://", "https://")):
-                return value
+    if not atom:
+        for child in node:
+            if _local(child.tag) == "guid" and child.attrib.get("isPermaLink", "true").lower() != "false":
+                value = (child.text or "").strip()
+                if value.startswith(("http://", "https://")):
+                    return value
     return ""
 
 
@@ -259,25 +286,47 @@ def _single_feed_category(node) -> str:
 def parse_feed(text: str, feed_url: str, max_items: int = 8, today: Optional[date] = None) -> List[Dict[str, str]]:
     """Parse RSS, Atom, or RDF into entries, newest first."""
     text = text.lstrip("﻿ \r\n\t")
+    head = _document_head(text)
+    # Classify obvious wrong representations without echoing potentially
+    # sensitive error-page content or attempting to scrape an alternative.
+    if re.match(r"<(?:!DOCTYPE\s+html|(?:[a-z][\w.-]*:)?html)(?=[\s/>])", head, re.I):
+        raise FeedError("expected a supported feed, received an HTML document")
+    if head.startswith(("{", "[")):
+        raise FeedError("expected a supported feed, received a JSON-like response")
     _refuse_dtd(text)
     try:
         root = ET.fromstring(text)
     except ET.ParseError as exc:
         raise FeedError("feed is not valid XML: %s" % exc) from exc
 
+    atom = root.tag in (ATOM_NS + "feed", "feed")
+    if atom:
+        nodes = root.findall(ATOM_NS + "entry" if root.tag.startswith(ATOM_NS) else "entry")
+    elif root.tag == "rss":
+        channels = root.findall("channel")
+        if len(channels) != 1:
+            raise FeedError("RSS feed must contain one direct channel")
+        nodes = channels[0].findall("item")
+    elif root.tag == RDF_NS + "RDF":
+        if len(root.findall(RSS1_NS + "channel")) != 1:
+            raise FeedError("RDF document is not a supported RSS 1.0 feed")
+        nodes = root.findall(RSS1_NS + "item")
+    else:
+        raise FeedError("XML document is not a supported feed")
+
     entries: List[Dict[str, str]] = []
     latest_day = (today + timedelta(days=1)).isoformat() if today is not None else None
-    for node in root.iter():
-        if _local(node.tag) not in ("item", "entry"):
-            continue
+    for node in nodes:
         title = strip_tags(_child_text(node, "title"))
-        link = _entry_link(node)
-        if not title or not link:
+        if not title:
             continue
         try:
-            link = urljoin(feed_url, link)
+            base = urljoin(urljoin(feed_url, root.attrib.get(XML_BASE, "")), node.attrib.get(XML_BASE, "")) if atom else feed_url
+            link = _entry_link(node, base, atom)
         except ValueError:
-            # One malformed link only costs that entry.
+            # One malformed link/base only costs that entry.
+            continue
+        if not link:
             continue
         # Atom's updated indicates a publisher-selected significant modification,
         # not initial availability (RFC 4287 sections 4.2.9 and 4.2.15).

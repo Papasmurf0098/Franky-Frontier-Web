@@ -132,8 +132,8 @@ class SiteBuild(Base):
         out, _ = self.build()
         data = json.loads((out / "data.json").read_text(encoding="utf-8"))
         self.assertTrue({"schema_version", "headlines", "findings", "summaries", "watchlist", "foundationalTools", "sources", "generated_at", "repository"} <= set(data))
-        self.assertEqual(data["schema_version"], 2)
-        self.assertTrue({"url", "headline", "summary", "source_name", "desk", "date", "published_at", "captured_at", "signal"} <= set(data["headlines"][0]))
+        self.assertEqual(data["schema_version"], 3)
+        self.assertTrue({"url", "headline", "summary", "source_name", "desk", "date", "published_at", "captured_at", "signal", "later_observed_at"} <= set(data["headlines"][0]))
         self.assertTrue({"finding_id", "date", "run_id", "headline", "summary", "at_home_use", "source_name", "source_tier", "source_url", "device_access_technical_barrier", "priority", "score", "status", "notes"} <= set(data["findings"][0]))
         self.assertTrue({"run_id", "run_date", "finished_at", "summary", "top_takeaway", "num_findings", "num_updated", "num_watchlist_items", "num_headlines", "status", "link_to_report"} <= set(data["summaries"][0]))
 
@@ -239,6 +239,24 @@ class Workflow(unittest.TestCase):
         self.assertRegex(WORKFLOW, r"(?m)^permissions:\n  contents: read$")
         self.assertIn("timeout-minutes:", WORKFLOW)
         self.assertNotIn("pull_request", WORKFLOW)
+
+    def test_pull_request_checks_are_isolated_from_publish_and_history(self):
+        path = REPO / ".github" / "workflows" / "validate.yml"
+        self.assertTrue(path.is_file(), "PRs need validation before review")
+        text = path.read_text(encoding="utf-8")
+        self.assertRegex(text, r"(?m)^  pull_request:$")
+        self.assertIn('branches: [main]', text)
+        self.assertRegex(text, r"(?m)^permissions:\n  contents: read$")
+        self.assertIn("persist-credentials: false", text)
+        self.assertIn("timeout-minutes:", text)
+        self.assertRegex(text, r"(?m)^        run: python3 -m franky doctor$")
+        self.assertRegex(text, r"(?m)^        run: python3 -m unittest discover -s tests -t \.$")
+        self.assertIn("node --version", text)
+        for action in re.findall(r"uses: (\S+)", text):
+            self.assertRegex(action, r"@[0-9a-f]{40}$")
+        for banned in ("pull_request_target:", "contents: write", "pages: write", "ci/state.sh",
+                       "ci/publish.sh", "franky run", "secrets.", "git push"):
+            self.assertNotIn(banned, text)
 
     def test_user_input_reaches_the_shell_through_an_env_var(self):
         # ${{ }} inside a run: block pastes text into the script, which is an injection risk.

@@ -22,7 +22,11 @@ from urllib.parse import urlsplit
 
 from . import scoring
 from .adapters import ADAPTERS, AdapterError
+from .catalog import catalog_candidates, is_hub_source, metadata_only, prune_observations, save_observations
+from .eligibility import ERROR_RETRY_HOURS, FAILED_STATUSES, cadence_due_at
 from .fetcher import FetchError, Fetcher, RobotsBlocked, host_in_domain, site_domain
+from .lm_studio_changelog import (LISTING as LM_CHANGELOG_URL, NAME as LM_CHANGELOG_NAME,
+                                  BIONIC_LISTING, BIONIC_NAME, parse_changelog, parse_bionic_changelog)
 from .parsing import FeedError, canonical_url, external_url, key_sentences, looks_like_feed, parse_feed, parse_page, web_url_parts
 from .report import memo_takeaway, render_report
 from .scoring import assess, freshness_evidence, has_any, similarity
@@ -30,10 +34,12 @@ from .store import Store
 from .timeutil import iso, now_utc, parse_ts
 from .timing_safety import aware_time, invalid_time, invalid_timing_note, retry_boundaries, retry_deferral_note, timing_issue
 
+CHANGELOG_SOURCES = {"lm_studio_changelog": (LM_CHANGELOG_URL, LM_CHANGELOG_NAME, parse_changelog),
+                     "bionic_changelog": (BIONIC_LISTING, BIONIC_NAME, parse_bionic_changelog)}
+
 CLUSTER_THRESHOLD = 0.55
 CIRCUIT_FAILURE_LIMIT = 3
 CIRCUIT_COOLDOWN = timedelta(hours=24)
-ERROR_RETRY_HOURS = 1
 SHORT_SUMMARY_CHARS = 80
 SUMMARY_LIMIT = 420
 TITLE_LIMIT = 240
@@ -45,7 +51,6 @@ FEED_READ_LIMIT = 50
 URL_DATE_TOKEN = re.compile(r"\{(epoch|date)_days_ago:(\d+)\}")
 # API sources must work with no account. A key in the config would also end up in a public repo.
 CREDENTIAL_IN_URL = re.compile(r"(api_?key|access_?token|client_secret|auth|password|token)=", re.I)
-FAILED_STATUSES = {"error", "robots_blocked", "empty", "offline"}
 # The sections of the news hub. Every source files its headlines under one of these.
 DESKS = ("Labs", "Industry", "Research", "Builders", "Community", "Releases")
 DEFAULT_DESK = "Industry"
@@ -102,8 +107,13 @@ def load_sources(path: Path) -> List[Dict]:
             value = source.get(key, default)
             if not isinstance(value, int) or isinstance(value, bool) or value < 1:
                 raise ConfigError("source %s needs %s to be a whole number above 0" % (name, key))
-        if source["kind"] not in ("feed", "page", "api"):
+        if source["kind"] not in ("feed", "page", "api", *CHANGELOG_SOURCES):
             raise ConfigError("source %s has unknown kind %s" % (name, source["kind"]))
+        if source["kind"] in CHANGELOG_SOURCES and (
+                (source["url"], name) != CHANGELOG_SOURCES[source["kind"]][:2] or
+                source.get("wire_only") is not True or source.get("read_articles") is not False or
+                source.get("max_items", 8) > 3 or source.get("cadence_hours", 24) < 24):
+            raise ConfigError("Stable changelog requires the exact official URL/name, Wire-only, no article reads, daily cadence and at most three versions")
         if source["kind"] == "api" and source.get("adapter") not in ADAPTERS:
             raise ConfigError("source %s needs an adapter, one of: %s" % (name, ", ".join(sorted(ADAPTERS))))
         for key in ("require_keywords", "exclude_keywords"):
@@ -176,8 +186,7 @@ def source_due(source: Dict, state: Dict, now: datetime) -> Tuple[bool, str]:
     last_checked = parse_ts(state.get("last_checked"))
     if not last_checked:
         return True, "first check"
-    hours = ERROR_RETRY_HOURS if state.get("status") in FAILED_STATUSES else int(source.get("cadence_hours", 24))
-    due_at = last_checked + timedelta(hours=hours)
+    due_at = cadence_due_at(source, state, last_checked)
     if now >= due_at:
         return True, "due"
     return False, "next check %s" % iso(due_at)
@@ -344,6 +353,7 @@ def _collect_api(source: Dict, text: str, store: Store, today: Optional[date] = 
                 "promote_wire": promote_wire,
                 "signal": entry["signal"],
                 "strength": entry["strength"],
+                "discussion_id": entry.get("discussion_id", "") if source["adapter"] == "hacker_news" else "",
             }
         )
     return {"items": items, "seen": len(kept), "article_errors": 0, "first_error": "", "deferred": 0, "off_domain": 0,
@@ -499,6 +509,50 @@ def _collect_feed(source: Dict, text: str, final_url: str, domain: str, store: S
     }
 
 
+def _collect_changelog(source: Dict, text: str, final_url: str, store: Store, today: date) -> Dict:
+    expected_url, name, parser = CHANGELOG_SOURCES[source["kind"]]
+    is_build = source["kind"] == "lm_studio_changelog"
+    if final_url != expected_url:
+        raise FeedError(name + " redirected away from its exact stable listing")
+    rows, rejected = parser(text, today)
+    if not rows:
+        raise FeedError(name + " had no valid stable version cards")
+    # The source date is the publisher-listed build date, not the original
+    # version release date. The first Wire event date is immutable; newer
+    # builds update the title/summary plus explicit latest build date signal.
+    with store.reader() as conn:
+        prior = {row["url"]: dict(row) for row in conn.execute(
+            "SELECT url, headline, signal FROM headlines WHERE source_name = ?", (name,))}
+    items = []
+    cutoff = (today - timedelta(days=scoring.MAX_FRESHNESS_DAYS)).isoformat()
+    candidates = [row for row in rows if row["published"] >= cutoff][:source.get("max_items", 3)]
+    for row in candidates:
+        url, title, day = row["link"], row["title"], row["published"]
+        old = prior.get(url)
+        if old and is_build:
+            build_match = re.search(r"\(Build ([1-9][0-9]{0,5})\)$", old["headline"])
+            date_match = re.search(r"Publisher listing: Build [1-9][0-9]{0,5} dated ([0-9]{4}-[0-9]{2}-[0-9]{2})", old["signal"])
+            if (build_match and row["build"] < int(build_match[1])) or (date_match and day < date_match[1]):
+                continue
+        mark, seen, promote_wire, recover_stale, skip = _feed_candidate_state(source, store, row, url, today)
+        if skip or (seen and seen["outcome"] == "wire" and not old):
+            # Already-retained version aged out; do not recapture its URL as a new release.
+            continue
+        if is_build:
+            provenance = "changelog:listed_build_day"
+            signal = f"Publisher listing: Build {row['build']} dated {day}. First recorded build date retained; builds share this version URL. Not first release timestamp."
+        else:
+            provenance = "changelog:listed_version_day"
+            signal = f"Publisher listing: {title} dated {day}. First recorded version date retained. No exact release time or iOS app build inferred."
+        items.append({"title": title, "description": row["summary"], "text": "", "url": url,
+                      "published": day, "published_at": "", "published_source": provenance,
+                      "signal": signal,
+                      "status": "updated" if seen and not recover_stale else "new",
+                      "fingerprint": mark, "promote_wire": False})
+    return {"items": items, "seen": len(rows), "article_errors": 0, "first_error": "",
+            "deferred": rejected, "invalid_links": 0, "off_domain": 0, "changelog_rejected": rejected}
+
+
 def _collect_page(source: Dict, text: str, final_url: str, domain: str, store: Store, fetcher: Fetcher, force: bool) -> Dict:
     listing = parse_page(text, final_url)
     include = re.compile(source["article_path"])
@@ -591,19 +645,30 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
     domain = site_domain(source["url"])
     result: Dict = {"source": source, "status": "ok", "detail": "", "items": [], "seen": 0, "network_error": False}
     try:
+        # Validators refer to a particular successful representation, not to
+        # every expanded URL under a common rolling source identity. All current
+        # rolling endpoints are queried once as usual, without stale validators.
+        rolling = bool(URL_DATE_TOKEN.search(source["url"]))
+        can_validate = not force and not rolling and bool(parse_ts(state.get("last_success")))
+        etag = (state.get("etag") or "") if can_validate else ""
+        last_modified = (state.get("last_modified") or "") if can_validate else ""
         fetched = fetcher.get(
-            expand_url(source["url"], now),
-            allowed_domain=domain,
-            etag="" if force else (state.get("etag") or ""),
-            last_modified="" if force else (state.get("last_modified") or ""),
+            expand_url(source["url"], now), allowed_domain=domain,
+            etag=etag, last_modified=last_modified,
         )
-        if fetched.not_modified:
-            result.update(status="not_modified", detail="Unchanged since last check.", etag=state.get("etag"), last_modified=state.get("last_modified"))
+        if fetched.not_modified or fetched.status == 304:
+            if fetched.status != 304 or not (etag or last_modified):
+                result.update(status="error", detail="HTTP 304 without a conditional request backed by a successful read; no content checked.")
+                return result
+            result.update(status="not_modified", detail="Server confirmed unchanged against the last successful read.", etag=etag, last_modified=last_modified)
             return result
-        result.update(etag=fetched.etag, last_modified=fetched.last_modified)
+        result.update(etag="" if rolling else fetched.etag, last_modified="" if rolling else fetched.last_modified)
         if source["kind"] == "api":
             # No results is a normal answer here, unlike a feed or page with nothing readable.
             collected = _collect_api(source, fetched.text, store, today=today or now.astimezone().date())
+        elif source["kind"] in CHANGELOG_SOURCES:
+            collected = _collect_changelog(source, fetched.text, fetched.final_url, store,
+                                              today or now.astimezone().date())
         elif source["kind"] == "feed" or looks_like_feed(fetched.text):
             collected = _collect_feed(source, fetched.text, fetched.final_url, domain, store, fetcher,
                                       today=today or now.astimezone().date())
@@ -628,6 +693,8 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
             # Otherwise the next scan gets a 304 and never retries what failed here.
             result.update(etag="", last_modified="")
         notes = []
+        if collected.get("changelog_rejected"):
+            notes.append("%d invalid or ambiguous %s cards omitted" % (collected["changelog_rejected"], source["name"]))
         if collected.get("recent_gap_candidates"):
             notes.append("%d recent unseen feed candidates selected beyond the quiet cap" % collected["recent_gap_candidates"])
         if collected["article_errors"]:
@@ -643,6 +710,15 @@ def collect_source(source: Dict, state: Dict, store: Store, fetcher: Fetcher, fo
         if collected.get("retry_not_before") and not any(collected["retry_not_before"] in note for note in notes):
             notes.append("Server Retry-After until %s" % collected["retry_not_before"])
         result["detail"] = "; ".join(notes)
+        if source["kind"] == "api" and is_hub_source(source):
+            # Re-use the one already-fetched response, including listings beyond
+            # the news cap. The adapter is pure; no model-card requests occur.
+            payload = json.loads(fetched.text)
+            accepted = _on_topic(_without_excluded_titles(ADAPTERS[source["adapter"]](payload), source), source)
+            result["catalog_candidates"] = catalog_candidates(source, payload, accepted)
+            result["items"] = [item for item in result["items"]
+                               if item.get("promote_wire") or not metadata_only(
+                                   store, source, store.seen_item(item["url"]), item["url"])]
     except RobotsBlocked as exc:
         result.update(status="robots_blocked", detail=exc.reason)
     except FetchError as exc:
@@ -721,6 +797,12 @@ def _save_entry(conn, entry: Dict, run_id: str, run_date: str, now: datetime) ->
     access = " | ".join(access_parts)
     summary = _shorten(item["description"])
     signal = item.get("signal", "")
+    # Preserve HN metadata in notes, even when the attention signal supplies the
+    # entire visible summary. Never include the technical ID in that summary.
+    discussion = (re.search(r"(?:^|\n)(HN discussion ID: [1-9][0-9]{0,19}(?:; posted: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)?)\Z", signal)
+                  if source.get("adapter") == "hacker_news" else None)
+    if discussion:
+        signal = signal[:discussion.start()]
     if not summary and signal:
         # API results link to pages we never read, so all we can report is the attention.
         summary, signal = "%s." % signal, ""
@@ -738,6 +820,8 @@ def _save_entry(conn, entry: Dict, run_id: str, run_date: str, now: datetime) ->
     if entry["also"]:
         note_parts.append("Also reported by %s" % ", ".join(sorted(set(entry["also"]))))
     notes = ". ".join(part.rstrip(".") for part in note_parts)
+    if discussion:
+        notes = ("%s\n" % notes if notes else "") + discussion.group(1)
     shown_date = item["published"] or run_date
     created: Dict = {"finding": None, "updated": None, "watch": None}
 
@@ -933,6 +1017,22 @@ def _new_run_id(conn, moment: datetime) -> str:
 
 def _tidy_item(item: Dict, today: date) -> None:
     """Fix what a source got wrong before scoring trusts it."""
+    # Only the HN adapter supplies this validated ID. Encode it in the existing
+    # Wire signal after fingerprinting; Radar takes it out before visible summary.
+    story_id = item.get("discussion_id", "")
+    if isinstance(story_id, str) and re.fullmatch(r"[1-9][0-9]{0,19}", story_id):
+        marker = "HN discussion ID: " + story_id
+        # Bind the exact posted time to this discussion ID, not to the Wire
+        # row's immutable first source event. Reject the same far-future dates
+        # that the ordinary date sanity check removes below.
+        posted = parse_ts(item.get("published_at"))
+        day = item.get("published") or ""
+        if (posted is not None and posted.tzinfo is not None and day
+                and day <= (today + timedelta(days=1)).isoformat() and iso(posted)[:10] == day):
+            marker += "; posted: " + iso(posted)
+        signal = item.get("signal", "")
+        if signal != marker and not signal.endswith("\n" + marker):
+            item["signal"] = ("%s\n" % signal if signal else "") + marker
     item["title"] = _shorten(item["title"], TITLE_LIMIT)
     published = item.get("published")
     # One day ahead is normal, because feeds use UTC. Further ahead is a typo or scheduling.
@@ -1137,7 +1237,9 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
                 new_headlines += 1 if _save_headline(conn, entry, run_id, moment) else 0
             conn.execute("DELETE FROM headlines WHERE captured_at < ?", (iso(moment - timedelta(days=WIRE_KEEP_DAYS)),))
             for result in results:
+                save_observations(conn, result, moment)
                 _save_source_state(conn, result, states[result["source"]["url"]], moment)
+            prune_observations(conn)
             for item in skipped:
                 if item["status"] == "circuit_open":
                     conn.execute("UPDATE source_state SET status = 'circuit_open', detail = ? WHERE url = ?", (item["detail"], item["url"]))
@@ -1181,7 +1283,7 @@ def _run_locked(store, sources, fetcher, trigger, force, moment, local_day) -> D
                     len(new_watch),
                     new_headlines,
                     json.dumps(
-                        [{"name": r["source"]["name"], "status": r["status"], "detail": r.get("detail", ""), "seen": r.get("seen", 0), "emitted": len(r["items"])} for r in results] + skipped
+                        [{"name": r["source"]["name"], "url": r["source"]["url"], "status": r["status"], "detail": r.get("detail", ""), "seen": r.get("seen", 0), "emitted": len(r["items"])} for r in results] + skipped
                     ),
                     run_id,
                 ),
