@@ -1779,6 +1779,44 @@
       "technical_barrier": "Code",
       "positive_keywords": [],
       "negative_keywords": []
+    },
+    {
+      "name": "MLX PyPI packages",
+      "company": "Apple MLX",
+      "url": "https://pypi.org/rss/project/mlx/releases.xml",
+      "kind": "feed",
+      "enabled": true,
+      "trust_tier": "Tier 1",
+      "desk": "Releases",
+      "wire_only": true,
+      "read_articles": false,
+      "category": "Releases",
+      "cadence_hours": 24,
+      "max_items": 3,
+      "device_access": "Laptop",
+      "technical_barrier": "Code",
+      "positive_keywords": [],
+      "negative_keywords": [],
+      "pypi_project": "mlx"
+    },
+    {
+      "name": "sherpa-onnx PyPI packages",
+      "company": "sherpa-onnx",
+      "url": "https://pypi.org/rss/project/sherpa-onnx/releases.xml",
+      "kind": "feed",
+      "enabled": true,
+      "trust_tier": "Tier 1",
+      "desk": "Releases",
+      "wire_only": true,
+      "read_articles": false,
+      "category": "Releases",
+      "cadence_hours": 24,
+      "max_items": 3,
+      "device_access": "Laptop",
+      "technical_barrier": "Code",
+      "positive_keywords": [],
+      "negative_keywords": [],
+      "pypi_project": "sherpa-onnx"
     }
   ]
 }

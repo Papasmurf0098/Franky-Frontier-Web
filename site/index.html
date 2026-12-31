@@ -3193,6 +3193,8 @@
     /* ---------- Headline times ---------- */
 
     const SOURCE_EVENT_LABELS = new Map([
+      ["MLX PyPI packages", "Package listed"],
+      ["sherpa-onnx PyPI packages", "Package listed"],
       ["Hermes Agent Stable Releases", "Released"],
       ["LM Studio Stable Changelog", "First saved build date"],
       ["Bionic Stable Changelog", "First saved version date"],
@@ -3215,7 +3217,7 @@
       "MCP Inspector Releases","Piper Releases","Hermes Agent Stable Releases","PocketPal AI Releases","AnythingLLM Releases","Open Interpreter Rust Releases","oMLX Releases","MLX-VLM Releases","Docling Releases","Qwen Code Releases","LM Studio Stable Changelog","Bionic Stable Changelog"
     ]);
     const WIRE_EVENT_LABELS = {
-      release: "Official release channels", catalog: "Model catalog listings",
+      release: "Official release channels", package: "PyPI package listings", catalog: "Model catalog listings",
       paper: "Featured research papers", discussion: "Hacker News posts",
       repo: "GitHub repository creations", webinar:"Publisher webinars", demo:"Publisher demonstrations", guide:"Publisher guides", other: "Other recorded sources"
     };
@@ -3225,6 +3227,7 @@
       const format=wirePublisherLearningFormat(item);
       if (format) return format;
       const event=SOURCE_EVENT_LABELS.get(name);
+      if (event==="Package listed") return "package";
       if (event==="Listed" || event==="Hub repo created") return "catalog";
       if (event==="Featured") return "paper";
       if (event==="HN posted") return "discussion";
@@ -4676,7 +4679,7 @@
       }
       const publisherGuides=byId("wirePublisherGuides");
       if(publisherGuides) {
-        const markup=publisherGuideMarkup(source);
+        const markup=publisherGuideMarkup(source)+packageSetupMarkup(state.sources.find(row=>row.name===source)||{});
         publisherGuides.hidden=!markup;
         if(publisherGuides.innerHTML!==markup){
           const focused=publisherGuides.contains(document.activeElement)?document.activeElement.dataset.sourceToolGuide:"";
@@ -7334,6 +7337,23 @@
       return value!==null && value>=base ? value : null;
     }
 
+    // Exact reviewed package feed identities, not inferred publisher associations.
+    const PACKAGE_SETUP = new Map([
+      ["MLX PyPI packages",{url:"https://pypi.org/rss/project/mlx/releases.xml",
+        note:"MLX is the numerical framework, not MLX-LM or a model. Check the version-specific Python and macOS requirements.",
+        links:[["Official setup","https://ml-explore.github.io/mlx/build/html/install.html"],["PyPI version history","https://pypi.org/project/mlx/#history"]]}],
+      ["sherpa-onnx PyPI packages",{url:"https://pypi.org/rss/project/sherpa-onnx/releases.xml",
+        note:"Local speech recognition and synthesis; the documented Mac wheel route is CPU-only. Models are separately acquired and have their own requirements.",
+        links:[["Official setup","https://k2-fsa.github.io/sherpa/onnx/python/install.html"],["Speech synthesis models and setup","https://k2-fsa.github.io/sherpa/onnx/tts/faq.html"],["File transcription","https://k2-fsa.github.io/sherpa/onnx/tauri/vad-asr-file.html"],["PyPI version history","https://pypi.org/project/sherpa-onnx/#history"]]}]
+    ]);
+    function packageSetupMarkup(source) {
+      const profile=PACKAGE_SETUP.get(source.name);
+      if(!profile || profile.url!==source.url) return "";
+      return `<details class="scan-attention"><summary>Package setup references</summary>
+        <p class="source-history">PyPI package listings, not a compatibility or availability guarantee. ${safeText(profile.note)}</p>
+        <ul>${profile.links.map(([label,url])=>`<li><a class="text-link" href="${safeText(url)}" rel="noopener noreferrer" target="_blank">${safeText(label)} ${ICON_OUT}</a></li>`).join("")}</ul></details>`;
+    }
+
     function sourceCard(source, count, radarCount = 0, now = Date.now(), archiveCount = undefined) {
       const info = sourceInfo(source);
       const checked = sourceTime(source.last_checked) || "Never";
@@ -7359,6 +7379,7 @@
           ${radarCount ? `<p><button class="text-link" type="button" data-radar-source="${safeText(source.name)}">${radarCount} on Radar (all retained) ${ICON_OUT}</button></p>` : ""}
           ${guideLink ? `<p><a class="text-link" data-source-tool-guide="${safeText(guide.id)}" href="${safeText(guideLink)}">Open ${safeText(guide.name)} tool guide</a></p>` : ""}
           ${publisherGuideMarkup(source.name)}
+          ${packageSetupMarkup(source)}
         </li>`;
     }
 
