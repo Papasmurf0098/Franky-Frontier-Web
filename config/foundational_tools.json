@@ -54,9 +54,25 @@
       "tool_id": "lm-studio",
       "tool_name": "LM Studio",
       "category": "Local models",
-      "core_use_case": "Download and chat with local models in a desktop app",
+      "core_use_case": "Download and chat with local models in a desktop GUI or run its local API server",
       "accessibility": "Laptop | No-code | Runs locally",
-      "why_foundational": "Desktop chat and local model serving; download compatible weights first. External integrations may use network services. The API does not require authentication by default; enable API-token authentication when needed, restrict server binding and review MCP permissions. Model discovery and downloads, updates and external providers may use network access.\nSetup reference: Local server setup and settings | https://lmstudio.ai/docs/developer/core/server/settings\nSetup reference: API-token authentication | https://lmstudio.ai/docs/developer/core/authentication\nSetup reference: CLI server binding and CORS | https://lmstudio.ai/docs/cli/serve/server-start\nOfficial source: https://lmstudio.ai/docs/app/offline"
+      "why_foundational": "Desktop GUI and local model serving, distinct from standalone llmster and the lms control CLI; download compatible weights first. External integrations may use network services. The API does not require authentication by default; enable API-token authentication when needed, restrict server binding and review MCP permissions. Model discovery and downloads, updates and external providers may use network access.\nSetup reference: Local server setup and settings | https://lmstudio.ai/docs/developer/core/server/settings\nSetup reference: API-token authentication | https://lmstudio.ai/docs/developer/core/authentication\nSetup reference: CLI server binding and CORS | https://lmstudio.ai/docs/cli/serve/server-start\nSetup reference: Desktop, headless daemon and CLI differences | https://lmstudio.ai/docs/app/basics/lmstudio-vs-llmster-vs-lms\nOfficial source: https://lmstudio.ai/docs/app/offline"
+    },
+    {
+      "tool_id": "llmster",
+      "tool_name": "llmster",
+      "category": "Local models",
+      "core_use_case": "Run LM Studio as a standalone headless model-serving daemon without opening the desktop GUI",
+      "accessibility": "Laptop | Code | Runs locally",
+      "why_foundational": "Official standalone headless runtime for Mac, Linux and Windows; a separate option from the desktop GUI. Use lms to manage the daemon and compatible downloaded models. Stopping the HTTP server is separate from stopping llmster with daemon down. Check model license, available memory and network tools; use localhost and configure authentication before exposing a server. Downloads, updates and remote providers can use network access. No tested hardware fit.\nSetup reference: Headless installation and launch | https://lmstudio.ai/docs/developer/core/headless\nSetup reference: Daemon stop and scope | https://lmstudio.ai/docs/cli/daemon/daemon-down\nSetup reference: API-token authentication | https://lmstudio.ai/docs/developer/core/authentication\nSetup reference: Server binding and CORS | https://lmstudio.ai/docs/cli/serve/server-start\nOfficial source: https://lmstudio.ai/docs/app/basics/lmstudio-vs-llmster-vs-lms"
+    },
+    {
+      "tool_id": "lm-studio-cli",
+      "tool_name": "lms (LM Studio CLI)",
+      "category": "Local models",
+      "core_use_case": "Script model load and unload, memory estimates, server and daemon lifecycle for LM Studio or llmster",
+      "accessibility": "Laptop | Code | Runs locally",
+      "why_foundational": "Local command-line control tool included with desktop LM Studio and llmster, not an inference engine. Use load and unload to manage memory between stages; TTL supports idle unloading and the load guide documents estimates without loading. server stop ends HTTP serving; daemon down applies only to llmster, not the GUI. A CLI command can start the runtime automatically. Request logs can expose prompts or output; review model fit, authentication and network settings before use.\nSetup reference: Load, context limits, TTL and memory estimate | https://lmstudio.ai/docs/cli/local-models/load\nSetup reference: Stop HTTP server | https://lmstudio.ai/docs/cli/serve/server-stop\nSetup reference: Stop headless daemon only | https://lmstudio.ai/docs/cli/daemon/daemon-down\nSetup reference: Desktop versus daemon and CLI | https://lmstudio.ai/docs/app/basics/lmstudio-vs-llmster-vs-lms\nOfficial source: https://lmstudio.ai/docs/cli"
     },
     {
       "tool_id": "whisper",

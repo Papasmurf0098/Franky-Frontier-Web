@@ -6223,6 +6223,7 @@
         ["llm-cli","Repeatable model prompts and scripting"],["mcp-inspector","Inspect and test MCP tools"]]}],
       ["workflow:model-serving",{label:"Local model serving",roles:[
         ["ollama","Local model runner with optional cloud modes"],["lm-studio","Desktop model management and local API server"],
+        ["llmster","Standalone headless model-serving daemon"],["lm-studio-cli","Manage models, server and daemon lifecycle; not a separate engine"],
         ["jan-desktop","Desktop chat and local API server"],["llama-cpp","GGUF inference engine and HTTP server"],
         ["omlx","Apple Silicon model-serving and cache manager"],["mlx-lm","Apple Silicon text generation and experimental server"]]}],
       ["workflow:visual",{label:"Local image and video generation",roles:[
@@ -6299,7 +6300,7 @@
 
     const TOOL_NEWS_TERMS = new Map([
       ["chatgpt","ChatGPT"], ["claude","Claude"], ["gemini","Gemini"], ["zapier","Zapier"],
-      ["hugging-face","Hugging Face"], ["ollama","Ollama"], ["lm-studio","LM Studio"], ["whisper","Whisper"],
+      ["hugging-face","Hugging Face"], ["ollama","Ollama"], ["lm-studio","LM Studio"], ["llmster","llmster"], ["lm-studio-cli","LM Studio CLI"], ["whisper","Whisper"],
       ["fish-speech","Fish Audio"], ["mlx-audio","MLX Audio"], ["transformers-js","Transformers.js"], ["n8n","n8n"],
       ["mcp-inspector","MCP Inspector"], ["piper","Piper"], ["hermes-agent","Hermes Agent"], ["pocketpal","PocketPal AI"], ["anythingllm","AnythingLLM"], ["llm-cli","LLM CLI"], ["open-interpreter-rust","Open Interpreter"], ["omlx","oMLX"], ["mlx-vlm","MLX-VLM"], ["docling","Docling"], ["qwen-code","Qwen Code"], ["llama-cpp","llama.cpp"], ["open-webui","Open WebUI"], ["comfyui","ComfyUI"], ["mlx-lm","MLX-LM"], ["whisper-cpp","whisper.cpp"], ["jan-desktop","Jan Desktop"], ["draw-things","Draw Things"], ["local-code","Local Code"], ["jan-agent","Jan Agent"]
     ]);
@@ -6378,6 +6379,8 @@
 
     // Exact documented integration pairs, not inferred from product keywords.
     const TOOL_CONNECTIONS = [
+      {client:"lm-studio-cli",provider:"lm-studio",detail:"Official local control CLI included with the desktop GUI; manage models and HTTP serving, not an inference engine. Daemon down does not stop the GUI.",docs:"https://lmstudio.ai/docs/app/basics/lmstudio-vs-llmster-vs-lms"},
+      {client:"lm-studio-cli",provider:"llmster",detail:"Official CLI controls the standalone daemon and its model lifecycle; explicitly unload models or stop the server and daemon as appropriate. Not an inference engine.",docs:"https://lmstudio.ai/docs/developer/core/headless"},
       {client:"qwen-code",provider:"ollama",detail:"Configure Qwen Code with the documented compatible local Ollama server endpoint and supported model; model tool use varies.",docs:"https://qwenlm.github.io/qwen-code-docs/en/users/configuration/model-providers/"},
       {client:"qwen-code",provider:"lm-studio",detail:"Use the documented local LM Studio compatible endpoint with a supported model; review tool permissions and server settings.",docs:"https://qwenlm.github.io/qwen-code-docs/en/users/configuration/model-providers/"},
       {client:"anythingllm",provider:"ollama",detail:"Configure a separate Ollama local model provider. Choose an embedding provider separately.",docs:"https://docs.anythingllm.com/setup/llm-configuration/local/ollama"},
